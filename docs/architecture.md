@@ -46,6 +46,7 @@ The launcher also passes its extension explicitly.
 An ordinary Pi launch can select the profile through `PI_CODING_AGENT_DIR` without `PI_POLY_PROFILE`.
 [`scripts/cli.ts`](../scripts/cli.ts) forwards package management to the pinned Pi CLI.
 [`src/platform/pi-resources.ts`](../src/platform/pi-resources.ts) provides metadata-only resource inspection for doctor.
+Doctor prefixes Claude environment and executable check IDs with the selected provider, `claude-acp` or `claude-bridge`.
 There is no Poly package manager or executable integration loader.
 Retired configuration is ignored with one notice per profile per process.
 

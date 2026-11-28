@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bootstrap } from "../src/profile.ts";
@@ -172,4 +172,26 @@ test("doctor reports missing native packages without downloading or initializing
 	const report = await doctor(root, root);
 	assert.equal(report.resources?.packages[0].installedPath ? "ok" : "warning", "warning");
 	assert.equal(existsSync(join(root, "npm")), false);
+});
+
+test("doctor labels bridge environment and executable checks with the selected provider", async (t) => {
+	const profile = mkdtempSync(join(tmpdir(), "poly-doctor-bridge-"));
+	t.after(() => rmSync(profile, { recursive: true, force: true }));
+	bootstrap(profile);
+	const file = join(profile, "poly.json");
+	const policy = JSON.parse(readFileSync(file, "utf8"));
+	policy.claude = { enabled: true, mode: "bridge", path: join(profile, "missing-fixture-claude") };
+	writeFileSync(file, JSON.stringify(policy));
+	const previous = process.env.ANTHROPIC_API_KEY;
+	t.after(() => {
+		if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
+		else process.env.ANTHROPIC_API_KEY = previous;
+	});
+	process.env.ANTHROPIC_API_KEY = "fixture-sensitive-value";
+	const report = await doctor(profile, profile);
+	assert.equal(report.checks.find((c) => c.id === "claude-bridge-environment")?.status, "warning");
+	assert.equal(report.checks.find((c) => c.id === "claude-bridge-executable")?.status, "warning");
+	assert.ok(!report.checks.some((c) => c.id.startsWith("claude-acp-")));
+	assert.ok(!JSON.stringify(report).includes("fixture-sensitive-value"));
+	assert.ok(report.providers.some((p) => p.includes("openai-codex")));
 });

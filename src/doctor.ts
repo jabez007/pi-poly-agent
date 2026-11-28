@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { discoverMemPalace, assertNoSecrets } from "./memory.ts";
 import {
 	ACP_PROVIDER,
-	CLAUDE_ACP_PROVIDER,
 	claudeMode,
 	conflictingEnvironment,
 	providerStatus,
@@ -108,7 +107,7 @@ function providerChecks(report: DoctorReport, policy: Policy): void {
 		ACP_PROVIDER,
 	].map((id) => providerStatus(id, policy));
 	for (const [id, activation, command] of [
-		[CLAUDE_ACP_PROVIDER, policy.claude, "claude"],
+		[`claude-${claudeMode(policy)}`, policy.claude, "claude"],
 		[ACP_PROVIDER, policy.google, "agy"],
 	] as const) {
 		if (!activation.enabled) continue;
