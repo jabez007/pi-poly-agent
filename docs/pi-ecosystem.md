@@ -45,3 +45,10 @@ Native custom providers can be supplied through Pi's own extensions and model co
 Poly has no custom provider-instance registry in v0.6.
 Existing `platform.json`, `integrations.json` and orchestration-specific package contributions are no longer loaded.
 See [migration](migration-v060.md) for preserved files and removed interfaces.
+
+## Use the Poly command
+
+Run `npm link` once from the Poly checkout to put `poly` on your npm prefix's `PATH`.
+`poly launch` uses the same CLI as `npm start`.
+The bin loads `tsx` from the checkout, so it also works from other project directories.
+Keep the checkout and its installed dependencies available while the command is linked.

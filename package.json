@@ -2,6 +2,9 @@
 	"name": "pi-poly-agent",
 	"version": "0.6.2",
 	"private": true,
+	"bin": {
+		"poly": "bin/poly.mjs"
+	},
 	"type": "module",
 	"license": "GPL-3.0-or-later",
 	"engines": {

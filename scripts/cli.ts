@@ -211,8 +211,8 @@ async function spawnPi(args: string[], profile: string, project: string): Promis
 	});
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-	main(process.argv.slice(2)).catch((error) => {
+export async function runCli(input: string[]): Promise<void> {
+	await main(input).catch((error) => {
 		console.error(
 			error instanceof ResourceTrustRequired
 				? error.message
@@ -220,4 +220,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
 		);
 		process.exitCode = 1;
 	});
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+	void runCli(process.argv.slice(2));
 }
