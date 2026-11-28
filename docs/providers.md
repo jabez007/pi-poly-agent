@@ -71,7 +71,12 @@ These statements do not establish Anthropic approval of either Pi integration.
 
 Poly checks the following nonempty variables when preparing or requesting the corresponding runtime.
 A bridge startup refusal locks only the bridge and leaves Poly's other providers and commands available.
-The locked bridge reports conflicting variable names or a missing executable without importing the bridge package.
+Bridge startup refusals include billing environment overrides and an unavailable `claude` executable.
+Invalid `plan` or `longContextExtraUsage` values also lock the bridge.
+Configuration refusals include symlinked paths, unreadable or malformed configuration, and filesystem inspection or write errors.
+The bridge package is not imported when startup refuses.
+Models show `[off]` when the bridge is disabled or unselected.
+An enabled bridge with a startup refusal shows `[locked]`.
 It checks both inherited and per-request environments.
 Diagnostics show names rather than values.
 

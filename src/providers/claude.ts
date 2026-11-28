@@ -23,7 +23,7 @@ export async function registerClaudeBridge(
 		? bridgeStartupRefusal(profile, activation)
 		: "Claude bridge is off or unselected in poly.json";
 	if (refusal) {
-		registerLockedBridge(pi, check, refusal);
+		registerLockedBridge(pi, check, refusal, activation.enabled ? "locked" : "off");
 		return;
 	}
 	const bridgePath: string = "pi-claude-bridge/src/index.ts";
@@ -38,7 +38,12 @@ export async function registerClaudeBridge(
 	upstream.default(facade);
 }
 
-function registerLockedBridge(pi: ExtensionAPI, check: () => void, refusal: string): void {
+function registerLockedBridge(
+	pi: ExtensionAPI,
+	check: () => void,
+	refusal: string,
+	label: "off" | "locked",
+): void {
 	pi.registerProvider(BRIDGE_PROVIDER, {
 		baseUrl: "locked://claude-sdk",
 		apiKey: "runtime-owned",
@@ -46,7 +51,7 @@ function registerLockedBridge(pi: ExtensionAPI, check: () => void, refusal: stri
 		models: builtinProviders()
 			.find((p) => p.id === "anthropic")!
 			.getModels()
-			.map((m) => ({ ...m, name: `${m.name} [locked]` })),
+			.map((m) => ({ ...m, name: `${m.name} [${label}]` })),
 		streamSimple: () => {
 			check();
 			throw new Error(refusal);
