@@ -1,4 +1,5 @@
 import { assertNoSecrets } from "./secrets.ts";
+import { CLIENT_INFO } from "./client-info.ts";
 export { assertNoSecrets } from "./secrets.ts";
 import {
 	durableKnowledge,
@@ -238,8 +239,7 @@ export async function connectMemPalace(): Promise<MemoryTransport> {
 			ANONYMIZED_TELEMETRY: "false",
 		},
 	});
-	const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-	const client = new Client({ name: "pi-poly-agent", version });
+	const client = new Client(CLIENT_INFO);
 	try {
 		await client.connect(transport, { timeout: 8000 });
 	} catch {

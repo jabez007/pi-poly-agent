@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import { Readable, Writable } from "node:stream";
 import process from "node:process";
+import { writeFileSync } from "node:fs";
 import { agent, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 
 // Protocol fixture only. No provider runtime, account, or network connection.
 const app = agent({ name: "fixture" })
 	.onRequest("initialize", ({ params }) => {
 		if (params.clientInfo.name !== "pi-poly-agent") throw new Error("Unexpected client identity");
+		if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify(params));
 		return {
 			protocolVersion: PROTOCOL_VERSION,
 			agentCapabilities: {},

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { CLIENT_INFO } from "../client-info.ts";
 import { Readable, Writable } from "node:stream";
 import {
 	client,
@@ -8,6 +9,7 @@ import {
 	type RequestPermissionResponse,
 	type SessionNotification,
 	type NewSessionResponse,
+	type InitializeResponse,
 } from "@agentclientprotocol/sdk";
 import type { Activation } from "../policy.ts";
 import { runtimePath } from "../profile.ts";
@@ -103,11 +105,11 @@ export function officialAcpFactory(
 			child.once("exit", () => clearTimeout(timer));
 		};
 		try {
-			const initialized = await connection.agent.request(
+			const initialized = await connection.agent.request<InitializeResponse>(
 				"initialize",
 				{
 					protocolVersion: PROTOCOL_VERSION,
-					clientInfo: { name: "pi-poly-agent", version: "0.6.1" },
+					clientInfo: CLIENT_INFO,
 					clientCapabilities: {},
 				},
 				{ cancellationSignal: AbortSignal.timeout(15000), stopWaitingOnCancel: true },

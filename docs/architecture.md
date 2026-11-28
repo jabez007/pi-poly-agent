@@ -26,6 +26,8 @@ Poly contains no Herdr client or session database.
 [`src/extension.ts`](../src/extension.ts) registers native provider wrappers, Google ACP and memory commands.
 [`src/providers/claude-acp-extension.ts`](../src/providers/claude-acp-extension.ts) registers Claude ACP commands and models.
 [`src/providers/acp.ts`](../src/providers/acp.ts) owns transport, cancellation, permission UI and native ACP bindings.
+ACP and MemPalace share the `pi-poly-agent` client identity from [`src/client-info.ts`](../src/client-info.ts).
+That module reads the version from `package.json` at module load.
 A binding is saved in Pi history; restoration happens only after explicit discovery confirmation.
 A failed load preserves history and requires explicit authorization for a new session.
 
