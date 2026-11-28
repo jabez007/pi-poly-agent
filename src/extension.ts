@@ -1,3 +1,4 @@
+import { registerHerdr, selectAcpPermission } from "./herdr.ts";
 import { doctor, formatDoctor } from "./doctor.ts";
 import { draftHandoff, handoffMarkdown, parseHandoffMarkdown } from "./handoff.ts";
 import { registerClaudeBridge } from "./providers/claude.ts";
@@ -49,6 +50,7 @@ export default async function polyExtension(
 			context.ui.notify(formatDoctor(await doctor(profile, context.cwd)), "info"),
 	});
 	const policy = validateProfile(profile);
+	registerHerdr(pi);
 	const memoryEnabled = policy.memory.enabled;
 	const input = directPrompts(pi);
 	let ctx: ExtensionContext;
@@ -201,7 +203,7 @@ export default async function polyExtension(
 				acp = new AcpSession(
 					acpFactory || officialAcpFactory(loadPolicy(profile).google, context.cwd),
 					context.cwd,
-					(title, choices) => context.ui.select(title, choices),
+					(title, choices) => selectAcpPermission(pi, context, title, choices),
 					{
 						saved: acpBinding,
 						save: (binding) => {

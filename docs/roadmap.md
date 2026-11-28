@@ -8,7 +8,7 @@ Claude ACP is the default Claude mode; the bridge remains opt-in.
 Gemini uses official Antigravity ACP.
 Context handoffs remain user-reviewed, with optional MemPalace storage.
 Native Pi owns resource loading and configuration.
-Herdr integration uses its existing Pi extension.
+Poly reports its own Herdr state and launcher resume command.
 Workers, worktrees, review gates, agent recipes and workflow execution have been removed.
 
 ## Qualification still pending

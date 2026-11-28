@@ -21,7 +21,18 @@ Pi owns the TUI, agent loop, sessions, native providers and resource system.
 Its package manager installs packages and resolves extensions, skills, prompts and themes.
 Native Pi project trust controls project resources.
 [Herdr](herdr.md) hosts terminals and helpers independently of Poly.
-Poly contains no Herdr client or session database.
+Poly reports state and its launcher resume command through [`src/herdr.ts`](../src/herdr.ts) when running in a Herdr TUI pane.
+It keeps `pi` as the runtime identity and uses source-scoped display metadata to show `poly`.
+This matches Herdr's Pi process detection while keeping Poly's resume command under its own source.
+It has no session database.
+The reporter follows the official Pi integration's lifecycle events and ignores labels, prompts and model output.
+It sends only the latest pending state and bounds each socket request to 250 milliseconds.
+Quit waits for one bounded release request; session changes do not release the pane.
+[`src/herdr-resume.ts`](../src/herdr-resume.ts) validates the resume command and keeps explicit launch flags.
+The launcher sets `PI_POLY_LAUNCH` to its PID, `PI_POLY_EXPLICIT_PROFILE` to an explicitly selected profile, and `PI_POLY_TRUST_NATIVE_RESOURCES` to the explicit trust choice.
+The extension accepts launch provenance only when the PID matches its parent, so inherited flags do not turn an unrelated Pi process into a managed launch.
+Both ACP approval selectors emit balanced `herdr:blocked` events while their UI waits.
+Native ACP sessions still require discovery confirmation after Pi restores its local history.
 
 [`src/extension.ts`](../src/extension.ts) registers native provider wrappers, Google ACP and memory commands.
 [`src/providers/claude-acp-extension.ts`](../src/providers/claude-acp-extension.ts) registers Claude ACP commands and models.

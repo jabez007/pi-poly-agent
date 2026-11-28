@@ -1,3 +1,4 @@
+import { resumeProblem } from "./herdr-resume.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { discoverMemPalace, assertNoSecrets } from "./memory.ts";
@@ -78,6 +79,7 @@ export async function doctor(profile: string, project: string): Promise<DoctorRe
 		"Review resources, then launch with --trust-native-resources once.",
 	);
 	if (policy) providerChecks(report, policy);
+	herdrChecks(report, profile, project);
 	try {
 		if (policy) report.resources = await nativeResourceInventory(profile, project);
 	} catch {
@@ -156,4 +158,28 @@ export function formatDoctor(report: DoctorReport): string {
 		"Provider configuration only; credentials were not checked:",
 		...report.providers,
 	].join("\n");
+}
+
+function herdrChecks(report: DoctorReport, profile: string, project: string): void {
+	const problem = resumeProblem(["poly", "launch", "--project", project, "--profile", profile]);
+	if (problem)
+		report.checks.push({
+			id: "herdr-resume",
+			status: "warning",
+			summary: problem,
+			action:
+				"Poly can report state only. Use a path that meets Herdr's resume rules or restart the pane manually.",
+		});
+	try {
+		const file = join(profile, "extensions/herdr-agent-state.ts");
+		if (readFileSync(file, "utf8").includes("HERDR_INTEGRATION_ID=pi"))
+			report.checks.push({
+				id: "herdr-integration",
+				status: "warning",
+				summary: "The official Herdr Pi integration competes with Poly's state reporter.",
+				action: `PI_CODING_AGENT_DIR='${profile.replaceAll("'", "'\\''")}' herdr integration uninstall pi`,
+			});
+	} catch {
+		// A missing integration needs no uninstall. Inspection never executes it.
+	}
 }

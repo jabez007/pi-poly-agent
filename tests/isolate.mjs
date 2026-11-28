@@ -14,6 +14,8 @@ process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
 process.env.MEMPALACE_CONFIG_DIR = join(root, "memory-unavailable");
 process.env.PI_OFFLINE = "1";
 for (const key of Object.keys(process.env)) {
+	if (/^(HERDR_|PI_POLY_LAUNCH|PI_POLY_EXPLICIT_PROFILE|PI_POLY_TRUST_NATIVE_RESOURCES)/.test(key))
+		delete process.env[key];
 	if (
 		/^(ANTHROPIC_|GOOGLE_|GEMINI_|AGY_|PI_AGY_|CLAUDE_BRIDGE_|CLAUDE_CODE_OAUTH|OPENAI_API_KEY|KIMI_API_KEY|ZAI_API_KEY)/.test(
 			key,

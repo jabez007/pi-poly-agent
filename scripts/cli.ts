@@ -5,6 +5,7 @@ import {
 	validateProjectSafetySettings,
 } from "../src/profile.ts";
 import { doctor } from "../src/doctor.ts";
+import { launchResumeEnvironment, NO_POLY_LAUNCH } from "../src/herdr-resume.ts";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -150,7 +151,7 @@ export async function main(input: string[]): Promise<void> {
 	const launch = launchArguments(args.slice(1).filter((arg) => arg !== "--trust-native-resources"));
 	if (trusted) trustInteractiveResources(profile);
 	assertInteractiveResourceTrust(profile);
-	await spawnPi(launch, profile, project);
+	await spawnPi(launch, profile, project, launchResumeEnvironment(input, profile));
 }
 
 async function setupCommand(
@@ -186,12 +187,17 @@ export async function runNativePi(
 	}
 	await spawnPi(args, profile, project);
 }
-async function spawnPi(args: string[], profile: string, project: string): Promise<void> {
+async function spawnPi(
+	args: string[],
+	profile: string,
+	project: string,
+	launchEnv: NodeJS.ProcessEnv = NO_POLY_LAUNCH,
+): Promise<void> {
 	const cli = join(ROOT, "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
 	const child = spawn(process.execPath, [cli, ...args], {
 		stdio: "inherit",
 		cwd: project,
-		env: { ...process.env, PI_CODING_AGENT_DIR: profile, PI_POLY_PROFILE: profile },
+		env: { ...process.env, ...launchEnv, PI_CODING_AGENT_DIR: profile, PI_POLY_PROFILE: profile },
 	});
 	const forward = (signal: NodeJS.Signals) => {
 		if (child.exitCode === null) child.kill(signal);

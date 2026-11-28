@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import childProcess from "node:child_process";
+import { test } from "node:test";
+import { main } from "../scripts/cli.ts";
+import { bootstrap } from "../src/profile.ts";
+
+for (const trust of [false, true])
+	test(`managed launch forwards only explicit resume flags with trust=${trust}`, async (t) => {
+		const root = mkdtempSync(join(tmpdir(), "poly-launch-env-"));
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		const profile = join(root, "profile");
+		bootstrap(profile);
+		const original = childProcess.spawn;
+		let env: NodeJS.ProcessEnv = {};
+		childProcess.spawn = ((_command: string, _args: string[], options: any) => {
+			env = options.env;
+			const child: any = new EventEmitter();
+			child.exitCode = null;
+			child.kill = () => {};
+			setImmediate(() => child.emit("exit", 0));
+			return child;
+		}) as any;
+		syncBuiltinESMExports();
+		const input = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+		const output = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+		Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
+		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
+		t.after(() => {
+			childProcess.spawn = original;
+			syncBuiltinESMExports();
+			if (input) Object.defineProperty(process.stdin, "isTTY", input);
+			else delete (process.stdin as any).isTTY;
+			if (output) Object.defineProperty(process.stdout, "isTTY", output);
+			else delete (process.stdout as any).isTTY;
+		});
+		const flags = trust ? ["--trust-native-resources"] : [];
+		await main(["launch", "--project", root, "--profile", profile, ...flags]);
+		assert.equal(env.PI_POLY_LAUNCH, String(process.pid));
+		assert.equal(env.PI_POLY_EXPLICIT_PROFILE, profile);
+		assert.equal(env.PI_POLY_TRUST_NATIVE_RESOURCES, trust ? "1" : "0");
+		await main(["pi", "list", "--profile", profile]);
+		assert.equal(
+			env.PI_POLY_LAUNCH,
+			"",
+			"Native package commands must not claim managed launch provenance",
+		);
+	});

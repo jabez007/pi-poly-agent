@@ -1,3 +1,4 @@
+import { selectAcpPermission } from "../herdr.ts";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
@@ -63,7 +64,7 @@ export function registerClaudeAcp(
 				session = new AcpSession(
 					factory || officialAcpFactory(loadPolicy(profile).claude, ctx.cwd, CLAUDE_ACP_RUNTIME),
 					ctx.cwd,
-					(title, choices) => ctx.ui.select(title, choices),
+					(title, choices) => selectAcpPermission(pi, ctx, title, choices),
 					{
 						saved: binding,
 						save: (next) => {
