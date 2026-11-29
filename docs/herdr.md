@@ -38,7 +38,7 @@ For another Poly profile, add `--profile /absolute/path/to/profile`.
 ## Restore a pane
 
 Poly reports state only inside a Herdr TUI pane.
-It reports Pi's runtime identity and uses display metadata to show `poly`.
+Poly uses `pi` ownership and `poly` display metadata because Herdr 0.9.5's [`reconcile_reported_resume`](https://github.com/herdrdev/herdr/blob/v0.9.5/src/terminal/state.rs#L1916-L1928) drops commands whose agent differs from its detected Pi process, and will report `poly` when Herdr preserves commands for agents running inside another agent's process.
 For managed launches, it also reports a command that returns through `poly launch` with the project and Pi session file.
 The command preserves an explicit `--profile` and `--trust-native-resources` choice.
 Pi restores the recorded model when it is available with configured authentication, so the command does not override the model.

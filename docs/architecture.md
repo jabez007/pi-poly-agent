@@ -22,8 +22,7 @@ Its package manager installs packages and resolves extensions, skills, prompts a
 Native Pi project trust controls project resources.
 [Herdr](herdr.md) hosts terminals and helpers independently of Poly.
 Poly reports state and its launcher resume command through [`src/herdr.ts`](../src/herdr.ts) when running in a Herdr TUI pane.
-It keeps `pi` as the runtime identity and uses source-scoped display metadata to show `poly`.
-This matches Herdr's Pi process detection while keeping Poly's resume command under its own source.
+Poly uses `pi` ownership and `poly` display metadata because Herdr 0.9.5's [`reconcile_reported_resume`](https://github.com/herdrdev/herdr/blob/v0.9.5/src/terminal/state.rs#L1916-L1928) drops commands whose agent differs from its detected Pi process, and will report `poly` when Herdr preserves commands for agents running inside another agent's process.
 It has no session database.
 The reporter follows the official Pi integration's lifecycle events and ignores labels, prompts and model output.
 It sends only the latest pending state and bounds each socket request to 250 milliseconds.

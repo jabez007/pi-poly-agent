@@ -96,8 +96,9 @@ function deliver(socketPath: string, request: unknown): Promise<void> {
 export function registerHerdr(pi: ExtensionAPI): void {
 	if (!herdrEnvironment()) return;
 	const reports = new Reports(process.env.HERDR_SOCKET_PATH!);
-	// Herdr compares resume ownership with its detected Pi runtime identity.
-	// Display metadata names Poly without conflicting with that detection.
+	// Herdr 0.9.5's reconcile_reported_resume drops commands whose agent differs
+	// from its detected Pi process, even after this source acquires the pane.
+	// Keep pi ownership with Poly display metadata until Herdr retains such commands.
 	const identity = { pane_id: process.env.HERDR_PANE_ID!, source: "poly:pi", agent: "pi" };
 	let context: ExtensionContext | undefined;
 	let working = false;

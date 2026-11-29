@@ -418,7 +418,7 @@ test("Herdr session restoration reports state without opening Claude or Google",
 	assert.equal(starts, 0);
 });
 
-test("Herdr uses Pi runtime ownership with a source-scoped Poly display name", async (t) => {
+test("Herdr reports the detected pi name for resume reconciliation", async (t) => {
 	const f = await fixture(t);
 	registerHerdr(f.pi);
 	await f.fire("session_start");
