@@ -32,14 +32,14 @@ Quit waits for one bounded release request; session changes do not release the p
 The launcher sets `PI_POLY_LAUNCH` to its PID, `PI_POLY_EXPLICIT_PROFILE` to an explicitly selected profile, and `PI_POLY_TRUST_NATIVE_RESOURCES` to the explicit trust choice.
 The extension accepts launch provenance only when the PID matches its parent, so inherited flags do not turn an unrelated Pi process into a managed launch.
 Both ACP approval selectors emit balanced `herdr:blocked` events while their UI waits.
-Native ACP sessions still require discovery confirmation after Pi restores its local history.
+After Pi restores local history, you can confirm native ACP startup with your first submitted prompt or a discovery command.
 
-[`src/extension.ts`](../src/extension.ts) registers native provider wrappers, Google ACP and memory commands.
-[`src/providers/claude-acp-extension.ts`](../src/providers/claude-acp-extension.ts) registers Claude ACP commands and models.
+[`src/extension.ts`](../src/extension.ts) registers native provider wrappers, ACP integrations and memory commands.
+[`src/providers/claude-acp-extension.ts`](../src/providers/claude-acp-extension.ts) shares Claude and Gemini's Pi model registration, confirmed startup and discovery.
 [`src/providers/acp.ts`](../src/providers/acp.ts) owns transport, cancellation, permission UI and native ACP bindings.
 ACP and MemPalace share the `pi-poly-agent` client identity from [`src/client-info.ts`](../src/client-info.ts).
 That module reads the version from `package.json` at module load.
-A binding is saved in Pi history; restoration happens only after explicit discovery confirmation.
+A binding is saved in Pi history; restoration follows your startup confirmation from a submitted prompt or a discovery command.
 A failed load preserves history and requires explicit authorization for a new session.
 
 [`src/policy.ts`](../src/policy.ts) validates the retained configuration and checks runtime activation and billing environments.

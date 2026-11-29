@@ -46,7 +46,8 @@ Other launch flags such as `-e`, `--extension` and `--skill` are not preserved, 
 Pi restores the recorded model when it is available with configured authentication, so the command does not override the model.
 Herdr's [resume protocol](https://herdr.dev/tui/docs/add-herdr-support/#report-the-resume-command) describes replaying that command after a server restart.
 
-Claude and Gemini still require `/poly-claude-discover` or `/poly-google-discover` and your confirmation.
+After a Herdr restore, submit a prompt to a remembered Claude or Gemini model to confirm its startup once.
+The `/poly-claude-discover` and `/poly-google-discover` commands remain available.
 Restoring Pi history does not reconnect those runtimes or send a prompt.
 
 A plain Pi launch reports state without a Poly resume command.

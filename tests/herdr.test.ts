@@ -344,8 +344,8 @@ for (const providerId of ["antigravity-acp", "claude-acp"])
 			JSON.stringify({ version: 1, claude: { enabled: true }, google: { enabled: true } }),
 		);
 		process.env.PI_POLY_PROFILE = profile;
-		f.context.model = { provider: providerId };
 		const modelId = providerId === "claude-acp" ? "claude-fixture" : "gemini-fixture";
+		f.context.model = { provider: providerId, id: modelId };
 		let decision: any;
 		const factory = async (handlers: any) => ({
 			request: async (method: string) => {

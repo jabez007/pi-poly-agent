@@ -5,8 +5,20 @@ import type {
 	ProviderConfig,
 } from "@earendil-works/pi-coding-agent";
 import { CLAUDE_ACP_PROVIDER, assertInvocationEnvironment, assertRequest } from "../policy.ts";
-import { loadPolicy } from "../profile.ts";
-import { AcpRuntimeError, AcpSession, officialAcpFactory, type AcpFactory } from "./acp.ts";
+import {
+	loadPolicy,
+	rememberedAcpModels,
+	rememberAcpModels,
+	type RememberedAcpModel,
+} from "../profile.ts";
+import {
+	AcpRuntimeError,
+	AcpSession,
+	officialAcpFactory,
+	GOOGLE_ACP_RUNTIME,
+	type AcpFactory,
+	type AcpRuntime,
+} from "./acp.ts";
 import { CLAUDE_ACP_RUNTIME } from "./claude-acp.ts";
 import { directPrompts } from "./direct-input.ts";
 import { acpStream } from "./stream.ts";
@@ -17,89 +29,13 @@ export function registerClaudeAcp(
 	factory?: AcpFactory,
 	input = directPrompts(pi),
 ): void {
-	let session: AcpSession | undefined;
-	let currentContext: ExtensionContext | undefined;
-	let binding: { sessionId: string; cwd: string } | undefined;
-	const check = (ctx: ExtensionContext) =>
-		assertRequest(CLAUDE_ACP_PROVIDER, loadPolicy(profile), ctx.hasUI && ctx.mode === "tui");
-	const configure = (
-		models = [
-			{ id: "activation-required", name: "Claude ACP [off or undiscovered]", configId: "model" },
-		],
-	): ProviderConfig => ({
-		name: "Claude Code via ACP",
-		baseUrl: "acp://claude-code",
-		apiKey: "runtime-owned",
-		api: CLAUDE_ACP_PROVIDER,
-		models: models.map((model) => ({
-			...model,
-			reasoning: true,
-			input: ["text"],
-			contextWindow: 128000,
-			maxTokens: 32000,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		})),
-		streamSimple: (model, transcript, options) => {
-			assertInvocationEnvironment(CLAUDE_ACP_PROVIDER, options);
-			assertRequest(CLAUDE_ACP_PROVIDER, loadPolicy(profile), true);
-			const prompt = input.consume(CLAUDE_ACP_PROVIDER);
-			if (!session) throw new Error("Run /poly-claude-discover first");
-			return acpStream(session, model, transcript, options, prompt, {
-				enabled: loadPolicy(profile).context?.catchUp,
-				report: (message) => currentContext?.ui.notify(message, "info"),
-			});
-		},
-	});
-	pi.registerProvider(CLAUDE_ACP_PROVIDER, configure());
-	pi.registerCommand("poly-claude-discover", {
-		description: "Start Claude Code ACP explicitly and discover its models",
-		handler: async (args, ctx) => {
-			try {
-				check(ctx);
-				assertInvocationEnvironment(CLAUDE_ACP_PROVIDER);
-				if (
-					!(await ctx.ui.confirm(
-						"Start Claude Code ACP?",
-						"This starts the native authenticated runtime. Continue?",
-					))
-				)
-					return;
-				session?.close();
-				session = new AcpSession(
-					factory || officialAcpFactory(loadPolicy(profile).claude, ctx.cwd, CLAUDE_ACP_RUNTIME),
-					ctx.cwd,
-					(title, choices) => selectAcpPermission(pi, ctx, title, choices),
-					{
-						saved: binding,
-						save: (next) => {
-							binding = next;
-							pi.appendEntry("poly-claude-acp-binding", next);
-						},
-						report: (message) => ctx.ui.notify(message, "info"),
-					},
-					CLAUDE_ACP_RUNTIME,
-				);
-				const models = await session.discover(args.trim() === "new");
-				if (!models.length) throw new Error("No models discovered");
-				pi.registerProvider(CLAUDE_ACP_PROVIDER, configure(models));
-				ctx.ui.notify("Claude Code models discovered. Choose one with /model.", "info");
-			} catch (error) {
-				session?.close();
-				session = undefined;
-				ctx.ui.notify(
-					error instanceof AcpRuntimeError
-						? error.message
-						: "Claude ACP discovery refused. Check poly.json, the runtime path and native login.",
-					"error",
-				);
-			}
-		},
-	});
+	const native = registerAcp(pi, profile, CLAUDE_ACP_RUNTIME, input, factory);
 	pi.registerCommand("poly-claude-mode", {
 		description: "Select a mode offered by the current Claude Code session",
 		handler: async (args, ctx) => {
 			try {
-				check(ctx);
+				native.check(ctx);
+				const session = native.session();
 				if (!session) throw new Error("Discovery required");
 				const mode =
 					args.trim() ||
@@ -109,22 +45,169 @@ export function registerClaudeAcp(
 				ctx.ui.notify(
 					error instanceof AcpRuntimeError
 						? error.message
-						: "Discover Claude ACP first, then choose an offered mode while idle.",
+						: "Start Claude ACP first, then choose an offered mode while idle.",
 					"error",
 				);
 			}
 		},
 	});
-	pi.on("session_start", async (_event, ctx) => {
-		currentContext = ctx;
+}
+
+export function registerGoogleAcp(
+	pi: ExtensionAPI,
+	profile: string,
+	factory?: AcpFactory,
+	input = directPrompts(pi),
+): void {
+	registerAcp(pi, profile, GOOGLE_ACP_RUNTIME, input, factory);
+}
+
+// Both native runtimes share Pi's prompt authorization and saved-binding path.
+function registerAcp(
+	pi: ExtensionAPI,
+	profile: string,
+	runtime: AcpRuntime,
+	input: ReturnType<typeof directPrompts>,
+	factory?: AcpFactory,
+) {
+	const provider = runtime.provider;
+	const claude = provider === CLAUDE_ACP_PROVIDER;
+	const name = claude ? "Claude Code" : "Antigravity";
+	const bindingType = claude ? "poly-claude-acp-binding" : "poly-acp-binding";
+	let session: AcpSession | undefined;
+	let context: ExtensionContext | undefined;
+	let binding: { sessionId: string; cwd: string } | undefined;
+	let models = rememberedAcpModels(profile, provider);
+	const placeholder = [{ id: "activation-required", name: `${name} ACP [off or undiscovered]` }];
+	const check = (ctx: ExtensionContext) =>
+		assertRequest(provider, loadPolicy(profile), ctx.hasUI && ctx.mode === "tui");
+	const configure = (list: RememberedAcpModel[]): ProviderConfig => ({
+		name: claude ? "Claude Code via ACP" : "Google Gemini via official ACP",
+		baseUrl: claude ? "acp://claude-code" : "acp://official-runtime",
+		apiKey: "runtime-owned",
+		api: provider,
+		models: list.map((model) => ({
+			...model,
+			reasoning: true,
+			input: ["text"],
+			contextWindow: 128000,
+			maxTokens: 32000,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		})),
+		streamSimple: (model, transcript, options) => {
+			assertInvocationEnvironment(provider, options);
+			assertRequest(provider, loadPolicy(profile), true);
+			const prompt = input.consume(provider);
+			if (!session) throw new Error(`Run /${runtime.discoveryCommand} first`);
+			return acpStream(session, model, transcript, options, prompt, {
+				enabled: loadPolicy(profile).context?.catchUp,
+				report: (message) => context?.ui.notify(message, "info"),
+			});
+		},
+	});
+	pi.registerProvider(provider, configure(models.length ? models : placeholder));
+
+	function allowed(ctx: ExtensionContext): boolean {
+		try {
+			check(ctx);
+			assertInvocationEnvironment(provider);
+			return true;
+		} catch (error) {
+			ctx.ui.notify(
+				`${error instanceof Error ? error.message : "Runtime startup refused"}. Prompt not sent.`,
+				"error",
+			);
+			return false;
+		}
+	}
+
+	function createSession(ctx: ExtensionContext): AcpSession {
+		const policy = loadPolicy(profile);
+		return new AcpSession(
+			factory || officialAcpFactory(claude ? policy.claude : policy.google, ctx.cwd, runtime),
+			ctx.cwd,
+			(title, choices) => selectAcpPermission(pi, ctx, title, choices),
+			{
+				saved: binding,
+				save: (next) => {
+					binding = next;
+					pi.appendEntry(bindingType, next);
+				},
+				report: (message) => ctx.ui.notify(message, "info"),
+			},
+			runtime,
+		);
+	}
+
+	async function start(
+		ctx: ExtensionContext,
+		fresh = false,
+	): Promise<RememberedAcpModel[] | undefined> {
+		context = ctx;
+		if (!allowed(ctx)) return;
+		try {
+			if (
+				!(await ctx.ui.confirm(
+					`Start ${name}?`,
+					"This starts the native authenticated runtime. Continue?",
+				))
+			) {
+				ctx.ui.notify("Runtime startup declined. Prompt not sent.", "info");
+				return;
+			}
+			if (!allowed(ctx)) return;
+			session?.close();
+			session = createSession(ctx);
+			models = await session.discover(fresh);
+			if (!models.length) throw new Error("No models discovered");
+			pi.registerProvider(provider, configure(models));
+			if (!rememberAcpModels(profile, provider, models))
+				ctx.ui.notify("Models discovered but could not be remembered in this profile.", "warning");
+			return models;
+		} catch (error) {
+			session?.close();
+			session = undefined;
+			ctx.ui.notify(
+				error instanceof AcpRuntimeError
+					? error.message
+					: "ACP startup failed. Prompt not sent. Check poly.json, the runtime path and native login.",
+				"error",
+			);
+		}
+	}
+
+	function selected(id: string | undefined, ctx: ExtensionContext): boolean {
+		if (models.some((model) => model.id === id)) return true;
+		ctx.ui.notify(
+			"Selected model is unavailable. Prompt not sent. Choose again with /model.",
+			"warning",
+		);
+		return false;
+	}
+
+	input.prepare(provider, (ctx) => {
+		context = ctx;
+		if (!allowed(ctx)) return false;
+		const id = ctx.model?.id;
+		if (session?.availableModes().length) return selected(id, ctx);
+		return start(ctx).then((found) => !!found && selected(id, ctx));
+	});
+	pi.registerCommand(runtime.discoveryCommand, {
+		description: `Explicitly start ${name} ACP and discover its models`,
+		handler: async (args, ctx) => {
+			if (await start(ctx, args.trim() === "new"))
+				ctx.ui.notify(`${name} models discovered. Choose one with /model.`, "info");
+		},
+	});
+	pi.on("session_start", (_event, ctx) => {
+		context = ctx;
 		session?.close();
 		session = undefined;
 		binding = undefined;
 		for (const entry of ctx.sessionManager.getBranch())
-			if (entry.type === "custom" && entry.customType === "poly-claude-acp-binding")
+			if (entry.type === "custom" && entry.customType === bindingType)
 				binding = entry.data as typeof binding;
 	});
-	pi.on("session_shutdown", () => {
-		session?.close();
-	});
+	pi.on("session_shutdown", () => session?.close());
+	return { check, session: () => session };
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -10,7 +10,7 @@ import { bootstrap, loadPolicy } from "../src/profile.ts";
 import { defaultPolicy } from "../src/policy.ts";
 import type { AcpHandlers } from "../src/providers/acp.ts";
 
-async function switchingFixture(t: TestContext, provider: string) {
+async function switchingFixture(t: TestContext, provider: string, remembered = false) {
 	const root = mkdtempSync(join(tmpdir(), "poly-switching-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const profile = join(root, "profile");
@@ -31,6 +31,13 @@ async function switchingFixture(t: TestContext, provider: string) {
 	const notices: string[] = [];
 	const confirmations: string[] = [];
 	const modelId = provider === "claude-acp" ? "claude-fixture" : "gemini-fixture";
+	if (remembered)
+		writeFileSync(
+			join(profile, "acp-models.json"),
+			JSON.stringify({ [provider]: [{ id: modelId, name: "Fixture model" }] }),
+		);
+	let available = [{ id: modelId, name: "Fixture model" }];
+	let approval = true;
 	let starts = 0;
 	let nativeId = "native-fixture";
 	let callbacks: AcpHandlers;
@@ -55,8 +62,8 @@ async function switchingFixture(t: TestContext, provider: string) {
 								name: "Model",
 								category: "model",
 								type: "select",
-								currentValue: modelId,
-								options: [{ value: modelId, name: "Fixture model" }],
+								currentValue: available[0]?.id,
+								options: available.map((model) => ({ value: model.id, name: model.name })),
 							},
 						],
 					};
@@ -86,7 +93,7 @@ async function switchingFixture(t: TestContext, provider: string) {
 			setStatus: () => {},
 			confirm: async (title: string) => {
 				confirmations.push(title);
-				return true;
+				return approval;
 			},
 			select: async () => undefined,
 		},
@@ -167,6 +174,20 @@ async function switchingFixture(t: TestContext, provider: string) {
 		send,
 		discover,
 		starts: () => starts,
+		setApproval: (value: boolean) => {
+			approval = value;
+		},
+		setModels: (value: typeof available) => {
+			available = value;
+		},
+		reload: async () => {
+			await fire("session_shutdown", { reason: "reload" });
+			handlers.clear();
+			providers.clear();
+			commands.clear();
+			await extension(pi, factory, factory);
+			await fire("session_start");
+		},
 	};
 }
 
@@ -359,6 +380,177 @@ test("catch-up policy defaults for old profiles and rejects non-boolean settings
 	assert.throws(() => loadPolicy(f.profile), /context.catchUp must be boolean/);
 });
 
+for (const [name, providerId] of [
+	["Claude", "claude-acp"],
+	["Gemini", "antigravity-acp"],
+]) {
+	test(`${name} remembered models appear at launch without starting a runtime and respect activation`, async (t) => {
+		const f = await switchingFixture(t, providerId, true);
+		const expected = providerId === "claude-acp" ? "claude-fixture" : "gemini-fixture";
+		assert.equal(f.providers.get(providerId).models[0].id, expected);
+		assert.equal(f.starts(), 0);
+		if (providerId === "claude-acp") f.policy.claude.enabled = false;
+		else f.policy.google.enabled = false;
+		writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
+		await f.reload();
+		assert.ok(!f.providers.get(providerId).models.some((model: any) => model.id === expected));
+		assert.equal(f.starts(), 0);
+	});
+
+	test(`${name} discovery remembers only model ids and names for a later launch`, async (t) => {
+		const f = await switchingFixture(t, providerId);
+		await f.discover();
+		const file = join(f.profile, "acp-models.json");
+		assert.ok(existsSync(file), "Discovery must remember its public model list");
+		const expected = providerId === "claude-acp" ? "claude-fixture" : "gemini-fixture";
+		assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
+			[providerId]: [{ id: expected, name: "Fixture model" }],
+		});
+		await f.reload();
+		assert.equal(f.providers.get(providerId).models[0].id, expected);
+		assert.equal(f.starts(), 1, "Reloading metadata must not restart the runtime");
+		const outside = join(f.root, "outside-cache.json");
+		const content = JSON.stringify({ [providerId]: [{ id: "outside-id", name: "Outside" }] });
+		writeFileSync(outside, content);
+		rmSync(file);
+		symlinkSync(outside, file);
+		await f.reload();
+		assert.equal(f.providers.get(providerId).models[0].id, "activation-required");
+		await f.discover();
+		assert.equal(
+			readFileSync(outside, "utf8"),
+			content,
+			"Remembering models must not follow a profile symlink",
+		);
+		assert.ok(f.notices.some((notice) => notice.includes("could not be remembered")));
+	});
+
+	test(`${name} first prompt confirms startup once and sends only directly authored input`, async (t) => {
+		const f = await switchingFixture(t, providerId, true);
+		for (const source of ["extension", "rpc"])
+			assert.equal(
+				(await f.fire("input", { source, text: "Generated context" })).action,
+				"handled",
+			);
+		assert.equal(f.starts(), 0);
+		await assert.doesNotReject(async () => {
+			assert.equal((await f.send("First authored prompt"))?.stopReason, "stop");
+		});
+		await f.send("Second authored prompt");
+		assert.deepEqual(f.confirmations, [
+			providerId === "claude-acp" ? "Start Claude Code?" : "Start Antigravity?",
+		]);
+		assert.equal(f.starts(), 1);
+		assert.deepEqual(
+			f.requests
+				.filter((request) => request.method === "session/prompt")
+				.map((request) => request.params),
+			[
+				{ sessionId: "native-fixture", prompt: [{ type: "text", text: "First authored prompt" }] },
+				{ sessionId: "native-fixture", prompt: [{ type: "text", text: "Second authored prompt" }] },
+			],
+		);
+	});
+
+	test(`${name} declined first-prompt startup sends nothing and reports that the prompt was not sent`, async (t) => {
+		const f = await switchingFixture(t, providerId, true);
+		f.setApproval(false);
+		await assert.doesNotReject(async () => {
+			assert.equal(await f.send("Do not send this"), undefined);
+		});
+		assert.equal(f.confirmations.length, 1);
+		assert.equal(f.starts(), 0);
+		assert.equal(f.requests.length, 0);
+		assert.ok(f.notices.some((notice) => /[Pp]rompt.*not sent/.test(notice)));
+	});
+
+	test(`${name} first-prompt startup restores the saved native binding before sending`, async (t) => {
+		const f = await switchingFixture(t, providerId, true);
+		f.branch.appendCustomEntry(
+			providerId === "claude-acp" ? "poly-claude-acp-binding" : "poly-acp-binding",
+			{ sessionId: "saved-native", cwd: f.root },
+		);
+		await f.fire("session_start");
+		await assert.doesNotReject(async () => {
+			assert.equal((await f.send("Prompt after restart"))?.stopReason, "stop");
+		});
+		assert.equal(f.requests.filter((request) => request.method === "session/load").length, 1);
+		assert.ok(!f.requests.some((request) => request.method === "session/new"));
+		assert.deepEqual(f.requests.find((request) => request.method === "session/prompt")!.params, {
+			sessionId: "saved-native",
+			prompt: [{ type: "text", text: "Prompt after restart" }],
+		});
+		assert.equal(f.confirmations.length, 1);
+	});
+
+	test(`${name} missing remembered model registers the discovered list without sending the prompt`, async (t) => {
+		const f = await switchingFixture(t, providerId, true);
+		const replacement = providerId === "claude-acp" ? "claude-new" : "gemini-new";
+		f.setModels([{ id: replacement, name: "Replacement model" }]);
+		await assert.doesNotReject(async () => {
+			assert.equal(await f.send("Stale selection"), undefined);
+		});
+		assert.equal(f.starts(), 1);
+		assert.equal(f.providers.get(providerId).models[0].id, replacement);
+		assert.ok(!f.requests.some((request) => request.method === "session/prompt"));
+		assert.ok(f.notices.some((notice) => notice.includes("/model")));
+	});
+
+	test(`${name} first-prompt billing refusal blocks startup and prompt authorization`, async (t) => {
+		const f = await switchingFixture(t, providerId, true);
+		const key = providerId === "claude-acp" ? "ANTHROPIC_API_KEY" : "GEMINI_API_KEY";
+		const previous = process.env[key];
+		t.after(() => {
+			if (previous === undefined) delete process.env[key];
+			else process.env[key] = previous;
+		});
+		process.env[key] = "fixture-not-a-credential";
+		assert.equal(
+			(await f.fire("input", { source: "interactive", text: "Blocked prompt" })).action,
+			"handled",
+		);
+		assert.equal(f.starts(), 0);
+		assert.equal(f.requests.length, 0);
+		assert.ok(f.notices.some((notice) => notice.includes("environment override refused")));
+		delete process.env[key];
+		f.context.ui.confirm = async () => {
+			process.env[key] = "changed-during-confirmation";
+			return true;
+		};
+		assert.equal(
+			(await f.fire("input", { source: "interactive", text: "Still blocked" })).action,
+			"handled",
+		);
+		assert.equal(f.starts(), 0);
+		assert.equal(f.requests.length, 0);
+	});
+
+	test(`${name} startup confirmation cannot authorize input after a model change`, async (t) => {
+		const f = await switchingFixture(t, providerId, true);
+		let finish!: (value: boolean) => void;
+		f.context.ui.confirm = () =>
+			new Promise<boolean>((resolve) => {
+				finish = resolve;
+			});
+		const pending = f.fire("input", { source: "interactive", text: "Old selected model" });
+		await Promise.resolve();
+		assert.equal(typeof finish, "function");
+		await f.fire("model_select");
+		finish(true);
+		assert.equal((await pending).action, "handled");
+		const config = f.providers.get(providerId);
+		assert.throws(
+			() =>
+				config.streamSimple(
+					{ ...config.models[0], provider: providerId, api: providerId },
+					normalizeContext({ messages: [] }),
+				),
+			/direct interactive/,
+		);
+		assert.ok(!f.requests.some((request) => request.method === "session/prompt"));
+	});
+}
+
 test("Pi registration, picker discovery, one-shot Google input gate, and approvals", async () => {
 	const root = mkdtempSync(join(tmpdir(), "poly-extension-"));
 	bootstrap(root);
@@ -391,7 +583,7 @@ test("Pi registration, picker discovery, one-shot Google input gate, and approva
 		cwd: root,
 		mode: "tui",
 		hasUI: true,
-		model: { provider: "antigravity-acp" },
+		model: { provider: "antigravity-acp", id: "gemini-fixture" },
 		sessionManager: session,
 		ui: {
 			notify: (text: string) => notifications.push(text),

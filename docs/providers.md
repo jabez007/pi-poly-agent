@@ -40,13 +40,18 @@ The [Antigravity ACP documentation](https://antigravity.google/docs/ide/extensio
 Poly does not start client-side login, Console login or provider-routing methods for these adapters.
 Missing native login produces guidance naming the native login command.
 
-Inside Pi, run `/poly-claude-discover` or `/poly-google-discover` and confirm runtime startup.
-These commands open or restore a native ACP session and register its models for `/model`.
-Model listing itself does not start an ACP runtime.
-If `session/load` fails or is unavailable, the command reports how to use its `new` argument explicitly.
+Run `/poly-claude-discover` or `/poly-google-discover` once and confirm startup to discover models.
+Successful discovery remembers only model IDs and names in the profile's `acp-models.json`, keyed by provider.
+Enabled ACP providers register remembered models for `/model` at launch without starting a runtime.
+When you submit a prompt and that runtime is not running, Poly asks "Start Claude Code?" or "Start Antigravity?" once.
+Confirmation opens or restores the native session before sending your prompt.
+Declining starts nothing and reports that the prompt was not sent.
+If your remembered selection is absent from discovery, Poly registers the new list and asks you to choose again with `/model` without sending the prompt.
+The discovery commands remain available, including their `new` argument for explicitly starting a fresh session.
+If `session/load` fails or is unavailable, Poly reports the relevant discovery command with `new`.
 Pi history and saved handoffs remain available.
 
-By default, catch-up sends earlier turns from other models in the current Pi branch to Claude or Gemini as part of your prompt, and you can turn it off with `context.catchUp: false`.
+By default, ACP catch-up sends earlier turns from other models in the current Pi branch to Claude or Gemini as part of your prompt, and you can turn it off with `context.catchUp: false`.
 The labelled history block is limited to 16,000 UTF-8 bytes, including labels and omission counts.
 It includes user and assistant text and tool-call names.
 It excludes system prompts, thinking, images, tool output bodies and Poly custom entries.

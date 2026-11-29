@@ -1,6 +1,23 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readFileSync,
+	writeFileSync,
+	renameSync,
+	rmSync,
+} from "node:fs";
+import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
-import { defaultPolicy, validatePolicy, type Activation, type Policy } from "./policy.ts";
+import {
+	defaultPolicy,
+	validatePolicy,
+	assertRequest,
+	ACP_PROVIDER,
+	CLAUDE_ACP_PROVIDER,
+	type Activation,
+	type Policy,
+} from "./policy.ts";
 import { accessSync, constants } from "node:fs";
 
 export const PROFILE = resolve(import.meta.dirname, "../.poly/agent");
@@ -88,6 +105,74 @@ export function assertSafeProfile(profile: string): void {
 			throw new Error("Profile path contains a symlink");
 		path = dirname(path);
 	}
+}
+
+export type RememberedAcpModel = { id: string; name: string };
+
+export function rememberedAcpModels(profile: string, provider: string): RememberedAcpModel[] {
+	const policy = loadPolicy(profile);
+	try {
+		assertRequest(provider, policy, true);
+	} catch {
+		return [];
+	}
+	return readModelCache(profile)[provider] || [];
+}
+
+export function rememberAcpModels(
+	profile: string,
+	provider: string,
+	models: RememberedAcpModel[],
+): boolean {
+	const file = join(profile, "acp-models.json");
+	const temporary = join(profile, `.acp-models-${randomUUID()}.tmp`);
+	let created = false;
+	try {
+		assertSafeProfile(file);
+		const cache = readModelCache(profile);
+		cache[provider] = models.map(({ id, name }) => ({ id, name }));
+		writeFileSync(temporary, JSON.stringify(cache, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+		created = true;
+		renameSync(temporary, file);
+		return true;
+	} catch {
+		return false;
+	} finally {
+		try {
+			if (created) rmSync(temporary, { force: true });
+		} catch {
+			/* An optional metadata cache must not replace runtime diagnostics. */
+		}
+	}
+}
+
+function readModelCache(profile: string): Record<string, RememberedAcpModel[]> {
+	const file = join(profile, "acp-models.json");
+	try {
+		assertSafeProfile(file);
+		if (!existsSync(file)) return {};
+		const value = readConfiguration(file) as Record<string, unknown>;
+		return Object.fromEntries(
+			[CLAUDE_ACP_PROVIDER, ACP_PROVIDER].flatMap((provider) => {
+				const models = value[provider];
+				if (!Array.isArray(models) || !models.every(validRememberedModel)) return [];
+				return [[provider, models.map(({ id, name }) => ({ id, name }))]];
+			}),
+		);
+	} catch {
+		return {};
+	}
+}
+
+function validRememberedModel(value: unknown): value is RememberedAcpModel {
+	const model = value as RememberedAcpModel;
+	return (
+		!!model &&
+		typeof model.id === "string" &&
+		!!model.id &&
+		typeof model.name === "string" &&
+		!!model.name
+	);
 }
 
 function createOrCheck(file: string, value: unknown): void {

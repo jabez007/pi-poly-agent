@@ -16,11 +16,11 @@ npm start
 Use `/login` for Pi-managed providers and `/model` to switch models.
 Claude and Gemini are off by default in `.poly/agent/poly.json`.
 
-- Claude: run `claude auth login` yourself, set `claude.enabled` to `true`, then use `/poly-claude-discover` inside Pi.
+- Claude: run `claude auth login` yourself, enable `claude.enabled`, then discover models once with `/poly-claude-discover`.
   ACP is the default; `claude.mode: "bridge"` selects the alternative Pi tool loop.
-- Gemini: run `agy` yourself and sign in, set `google.enabled` to `true`, then use `/poly-google-discover` inside Pi.
+- Gemini: run `agy` yourself and sign in, enable `google.enabled`, then discover models once with `/poly-google-discover`.
 
-By default, Claude and Gemini catch up on missed turns with your next prompt. Use `/handoff` and `/handoff-use` for curated context.
+Select remembered models with `/model` and confirm startup on your first prompt. Missed turns are included by default. Use `/handoff` and `/handoff-use` for curated context.
 MemPalace is optional.
 
 See [provider settings](docs/providers.md), [native Pi resources](docs/pi-ecosystem.md), [Herdr setup](docs/herdr.md) and [migration to v0.6](docs/migration-v060.md).

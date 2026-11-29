@@ -1,32 +1,21 @@
-import { registerHerdr, selectAcpPermission } from "./herdr.ts";
+import { registerHerdr } from "./herdr.ts";
 import { doctor, formatDoctor } from "./doctor.ts";
 import { draftHandoff, handoffMarkdown, parseHandoffMarkdown } from "./handoff.ts";
 import { registerClaudeBridge } from "./providers/claude.ts";
-import { registerClaudeAcp } from "./providers/claude-acp-extension.ts";
+import { registerClaudeAcp, registerGoogleAcp } from "./providers/claude-acp-extension.ts";
 import { CLAUDE_ACP_PROVIDER, claudeMode, NATIVE_PROVIDERS } from "./policy.ts";
 import { directPrompts } from "./providers/direct-input.ts";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
-import type {
-	ExtensionAPI,
-	ExtensionContext,
-	ProviderConfig,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
 	ACP_PROVIDER,
 	BRIDGE_PROVIDER,
-	assertInvocationEnvironment,
 	assertRequest,
 	guardedProvider,
 	providerStatus,
 } from "./policy.ts";
 import { PROFILE, loadPolicy, validateProfile, validateProjectSafetySettings } from "./profile.ts";
-import {
-	AcpRuntimeError,
-	AcpSession,
-	officialAcpFactory,
-	type AcpFactory,
-} from "./providers/acp.ts";
-import { acpStream } from "./providers/stream.ts";
+import type { AcpFactory } from "./providers/acp.ts";
 import {
 	connectMemPalace,
 	ProjectMemory,
@@ -54,12 +43,10 @@ export default async function polyExtension(
 	const memoryEnabled = policy.memory.enabled;
 	const input = directPrompts(pi);
 	let ctx: ExtensionContext;
-	let acp: AcpSession | undefined;
 	let memoryTransport: MemoryTransport | undefined;
 	let recalled = "";
 	let handoff: Handoff | undefined;
 	let savedDigest = "";
-	let acpBinding: { sessionId: string; cwd: string } | undefined;
 
 	const check = (provider: string) => {
 		if (ctx) validateProjectSafetySettings(ctx.cwd);
@@ -79,36 +66,7 @@ export default async function polyExtension(
 		() => check(BRIDGE_PROVIDER),
 	);
 
-	const googleConfig = (
-		models = [
-			{ id: "activation-required", name: "Google ACP [locked or undiscovered]", configId: "model" },
-		],
-	): ProviderConfig => ({
-		name: "Google Gemini via official ACP",
-		baseUrl: "acp://official-runtime",
-		apiKey: "runtime-owned",
-		api: ACP_PROVIDER,
-		models: models.map((model) => ({
-			id: model.id,
-			name: model.name,
-			reasoning: true,
-			input: ["text"],
-			contextWindow: 128000,
-			maxTokens: 32000,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		})),
-		streamSimple: (model, context, options) => {
-			assertInvocationEnvironment(ACP_PROVIDER, options);
-			assertRequest(ACP_PROVIDER, loadPolicy(profile), true);
-			const prompt = input.consume(ACP_PROVIDER);
-			if (!acp) throw new Error("Run /poly-google-discover first");
-			return acpStream(acp, model, context, options, prompt, {
-				enabled: loadPolicy(profile).context?.catchUp,
-				report: (message) => ctx.ui.notify(message, "info"),
-			});
-		},
-	});
-	pi.registerProvider(ACP_PROVIDER, googleConfig());
+	registerGoogleAcp(pi, profile, acpFactory, input);
 
 	async function recall(
 		context: ExtensionContext,
@@ -135,17 +93,12 @@ export default async function polyExtension(
 	}
 
 	pi.on("session_start", async (_event, context) => {
-		acp?.close();
-		acp = undefined;
 		handoff = undefined;
 		savedDigest = "";
-		acpBinding = undefined;
 		validateProjectSafetySettings(context.cwd);
 		ctx = context;
 		const entries = context.sessionManager.getBranch();
 		for (const entry of entries) {
-			if (entry.type === "custom" && entry.customType === "poly-acp-binding")
-				acpBinding = entry.data as typeof acpBinding;
 			if (entry.type === "custom" && entry.customType === "poly-handoff")
 				handoff = validateHandoff(entry.data);
 			if (entry.type === "custom" && entry.customType === "poly-checkpoint")
@@ -187,49 +140,6 @@ export default async function polyExtension(
 				].join("\n"),
 				"info",
 			);
-		},
-	});
-	pi.registerCommand("poly-google-discover", {
-		description: "Explicitly start Antigravity ACP and discover Gemini models",
-		handler: async (args, context) => {
-			try {
-				assertRequest(ACP_PROVIDER, loadPolicy(profile), context.hasUI && context.mode === "tui");
-				assertInvocationEnvironment(ACP_PROVIDER);
-				if (
-					!(await context.ui.confirm(
-						"Start official Google ACP?",
-						"This is a live, authenticated runtime operation. Continue?",
-					))
-				)
-					return;
-				acp?.close();
-				acp = new AcpSession(
-					acpFactory || officialAcpFactory(loadPolicy(profile).google, context.cwd),
-					context.cwd,
-					(title, choices) => selectAcpPermission(pi, context, title, choices),
-					{
-						saved: acpBinding,
-						save: (binding) => {
-							acpBinding = binding;
-							pi.appendEntry("poly-acp-binding", binding);
-						},
-						report: (message) => context.ui.notify(message, "info"),
-					},
-				);
-				const models = await acp.discover(args.trim() === "new");
-				if (!models.length) throw new Error("No Gemini models");
-				pi.registerProvider(ACP_PROVIDER, googleConfig(models));
-				context.ui.notify("Gemini models discovered. Choose one with /model.", "info");
-			} catch (error) {
-				acp?.close();
-				acp = undefined;
-				context.ui.notify(
-					error instanceof AcpRuntimeError
-						? error.message
-						: "ACP discovery failed. Check poly.json, the runtime path and native login.",
-					"error",
-				);
-			}
 		},
 	});
 	pi.registerCommand("handoff", {
@@ -357,7 +267,6 @@ export default async function polyExtension(
 		}
 	});
 	pi.on("session_shutdown", async () => {
-		acp?.close();
 		await memoryTransport?.close();
 	});
 	registerClaudeAcp(pi, profile, claudeFactory, input);

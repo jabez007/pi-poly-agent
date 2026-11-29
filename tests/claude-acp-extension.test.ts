@@ -47,7 +47,7 @@ async function setup(t: TestContext) {
 		cwd: root,
 		hasUI: true,
 		mode: "tui",
-		model: { provider: "claude-acp" },
+		model: { provider: "claude-acp", id: "claude-fixture" },
 		sessionManager,
 		ui: {
 			confirm: async () => true,
