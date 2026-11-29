@@ -51,15 +51,16 @@ The discovery commands remain available, including their `new` argument for expl
 If `session/load` fails or is unavailable, Poly reports the relevant discovery command with `new`.
 Pi history and saved handoffs remain available.
 
-By default, ACP catch-up sends earlier turns from other models in the current Pi branch to Claude or Gemini as part of your prompt, and you can turn it off with `context.catchUp: false`.
+By default, ACP catch-up sends earlier turns in the current Pi branch to Claude or Gemini as part of your prompt, and you can turn it off with `context.catchUp: false`.
 The labelled history block is limited to 16,000 UTF-8 bytes, including labels and omission counts.
 It includes user and assistant text and tool-call names.
 It excludes system prompts, thinking, images, tool output bodies and Poly custom entries.
+Pi converts `!` commands and their output, and extension conversation messages, into user text, so catch-up includes them; Pi excludes `!!` commands.
 Selection keeps the first missed user message and newest turns, with labelled excerpts when a historical turn is too large.
 The block reports how many earlier turns were omitted.
 Your typed text follows unchanged and is never shortened for history.
 A new ACP session receives selected context from the whole branch.
-A restored or already-used session receives only turns after that provider's last assistant message.
+A restored or already-used session receives only turns after that provider's last non-error assistant message.
 `/handoff`, `/handoff-use` and `/memory-save` remain available for curated context.
 
 ## Claude modes

@@ -33,6 +33,7 @@ It requires Pi's interactive input source and a terminal UI.
 ACP consumes that input for one prompt.
 Default catch-up prepends a bounded selection of earlier user and assistant text and tool names from the current Pi branch.
 It excludes system prompts, thinking, images and tool output bodies.
+Pi converts `!` commands and their output, and extension conversation messages, into user text, so catch-up includes them; Pi excludes `!!` commands.
 For ACP, set `context.catchUp` to `false` to send only your typed text.
 Remembered model listing does not start a runtime.
 First-prompt startup requires confirmation before an ACP runtime is opened or restored.
