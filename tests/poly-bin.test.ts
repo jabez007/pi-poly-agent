@@ -1,9 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import {
+	mkdtempSync,
+	mkdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+	readFileSync,
+	existsSync,
+	chmodSync,
+	statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { test } from "node:test";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { test, type TestContext } from "node:test";
 import { bootstrap } from "../src/profile.ts";
 
 test("poly bin reaches the existing CLI from outside the checkout", (t) => {
@@ -24,4 +36,258 @@ test("poly bin reaches the existing CLI from outside the checkout", (t) => {
 	const report = JSON.parse(result.stdout);
 	assert.equal(report.dependencies, "pinned");
 	assert.match(report.claude, /off/);
+});
+
+async function delegateFixture(t: TestContext) {
+	const root = mkdtempSync(join(tmpdir(), "poly-delegate-cli-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const profile = join(root, "profile");
+	bootstrap(profile);
+	const bin = join(root, "bin");
+	mkdirSync(bin);
+	const log = join(root, "calls.jsonl");
+	const config = join(root, "fake.json");
+	const checkout = join(root, "checkout");
+	mkdirSync(checkout);
+	writeFileSync(config, JSON.stringify({ checkout, state: "idle" }));
+	const fake = join(bin, "herdr");
+	writeFileSync(
+		fake,
+		`#!/usr/bin/env node
+import {appendFileSync,readFileSync} from 'node:fs';
+const a=process.argv.slice(2); appendFileSync(process.env.FAKE_LOG,JSON.stringify(a)+'\\n');
+const c=JSON.parse(readFileSync(process.env.FAKE_CONFIG,'utf8'));
+if(a[0]==='agent'&&a[1]==='get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found'){console.error(JSON.stringify({error:{code:'agent_not_found'}}));process.exit(1);}}
+let result={};
+if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:'w2:p3'}};
+if(a[0]==='worktree'&&a[1]==='create')result={root_pane:{pane_id:'w8:p4'},worktree:{path:c.checkout}};
+if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:'pi',pane_id:a[2],agent_status:c.state}};
+console.log(JSON.stringify({result}));
+`,
+	);
+	chmodSync(fake, 0o700);
+	const env: NodeJS.ProcessEnv = {
+		...process.env,
+		PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`,
+		PI_POLY_PROFILE: profile,
+		HERDR_ENV: "1",
+		HERDR_PANE_ID: "w1:p1",
+		HERDR_SOCKET_PATH: join(root, "api.sock"),
+		FAKE_LOG: log,
+		FAKE_CONFIG: config,
+	};
+	const run = async (args: string[]) => {
+		try {
+			const r = await promisify(execFile)(
+				process.execPath,
+				[resolve("bin/poly.mjs"), "delegate", ...args],
+				{ cwd: root, env, timeout: 15000 },
+			);
+			return { ...r, code: 0 };
+		} catch (error: any) {
+			return { stdout: error.stdout, stderr: error.stderr, code: error.code };
+		}
+	};
+	const calls = () =>
+		existsSync(log)
+			? readFileSync(log, "utf8")
+					.trim()
+					.split("\n")
+					.map((line) => JSON.parse(line))
+			: [];
+	return { root, profile, checkout, config, env, run, calls };
+}
+
+test("delegate split launches its own pane and passes the task as one unchanged argument", async (t) => {
+	const f = await delegateFixture(t);
+	const task = `Read 'quotes' and "double quotes"\nKeep $(touch do-not-run) literal`;
+	const r = await f.run(["--model", "openai-codex/fixture", task]);
+	assert.equal(r.code, 0, r.stderr);
+	const id = r.stdout.trim();
+	assert.match(id, /^[0-9a-f-]{36}$/);
+	const dir = join(f.profile, "delegates", id),
+		file = join(dir, "result.txt");
+	const quote = (value: string) => `'${value}'`;
+	assert.deepEqual(f.calls(), [
+		["pane", "split", "--current", "--direction", "right", "--no-focus", "--cwd", f.root],
+		[
+			"pane",
+			"run",
+			"w2:p3",
+			[
+				"poly",
+				"launch",
+				"--project",
+				f.root,
+				"--model",
+				"openai-codex/fixture",
+				"--delegate-result",
+				file,
+				"--profile",
+				f.profile,
+			]
+				.map(quote)
+				.join(" "),
+		],
+		["agent", "get", "w2:p3"],
+		["agent", "prompt", "w2:p3", task],
+	]);
+	assert.equal(statSync(dir).mode & 0o777, 0o700);
+	assert.equal(statSync(join(dir, "record.json")).mode & 0o777, 0o600);
+	assert.doesNotMatch(readFileSync(join(dir, "record.json"), "utf8"), /do-not-run/);
+});
+
+test("delegate worktree uses the returned root pane and checkout without trusting the repository", async (t) => {
+	const f = await delegateFixture(t);
+	const r = await f.run([
+		"--model",
+		"kimi-coding/fixture",
+		"--worktree",
+		"fix/example",
+		"Inspect this task",
+	]);
+	assert.equal(r.code, 0, r.stderr);
+	assert.deepEqual(f.calls()[0], [
+		"worktree",
+		"create",
+		"--cwd",
+		f.root,
+		"--branch",
+		"fix/example",
+		"--no-focus",
+	]);
+	assert.equal(f.calls()[1][2], "w8:p4");
+	assert.ok(f.calls()[1][3].includes(`'--project' '${f.checkout}'`));
+	assert.deepEqual(f.calls().at(-1), ["agent", "prompt", "w8:p4", "Inspect this task"]);
+});
+
+for (const reason of [
+	"claude-acp",
+	"claude-bridge",
+	"antigravity-acp",
+	"unknown",
+	"outside-herdr",
+	"child",
+	"kimi-key",
+	"zai-plan",
+	"project-path",
+	"profile-path",
+	"branch-path",
+]) {
+	test(`delegate refuses ${reason} before creating records or calling Herdr`, async (t) => {
+		const f = await delegateFixture(t);
+		let model = "openai-codex/fixture";
+		let extra: string[] = [];
+		if (["claude-acp", "claude-bridge", "antigravity-acp", "unknown"].includes(reason))
+			model = reason + "/fixture";
+		if (reason === "outside-herdr") delete f.env.HERDR_SOCKET_PATH;
+		if (reason === "child") f.env.PI_POLY_DELEGATE_RESULT = "child-result";
+		if (reason === "kimi-key") {
+			model = "kimi-coding/fixture";
+			f.env.KIMI_API_KEY = "fixture-key";
+		}
+		if (reason === "zai-plan") model = "zai/fixture";
+		if (reason === "project-path") extra = ["--project", join(f.root, "bad'project")];
+		if (reason === "profile-path") {
+			const path = join(f.root, "bad'profile");
+			bootstrap(path);
+			extra = ["--profile", path];
+		}
+		if (reason === "branch-path") extra = ["--worktree", "bad'branch"];
+		const r = await f.run(["--model", model, ...extra, "Task"]);
+		assert.equal(r.code, 1);
+		assert.match(r.stderr, /native|Herdr|child|Kimi|Z.AI|apostrophe/i);
+		assert.deepEqual(f.calls(), []);
+		assert.ok(!existsSync(join(f.profile, "delegates")));
+	});
+}
+
+test("delegate blocked startup never submits a task and identifies the new pane", async (t) => {
+	const f = await delegateFixture(t);
+	writeFileSync(f.config, JSON.stringify({ state: "blocked", checkout: f.checkout }));
+	const r = await f.run(["--model", "openai-codex/fixture", "Task"]);
+	assert.equal(r.code, 1);
+	assert.match(r.stderr, /w2:p3.*blocked.*answer/i);
+	assert.ok(!f.calls().some((call: any) => call[0] === "agent" && call[1] === "prompt"));
+});
+
+test("delegate wait watches the result file rather than idle and prints its answer", async (t) => {
+	const f = await delegateFixture(t);
+	const started = await f.run(["--model", "openai-codex/fixture", "Task"]);
+	assert.equal(started.code, 0, started.stderr);
+	const id = started.stdout.trim();
+	const waiting = f.run(["wait", id, "--timeout", "3"]);
+	const timer = setTimeout(
+		() =>
+			writeFileSync(join(f.profile, "delegates", id, "result.txt"), "Final answer", {
+				mode: 0o600,
+			}),
+		250,
+	);
+	t.after(() => clearTimeout(timer));
+	const r = await waiting;
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(r.stdout, `Delegate ${id} | openai-codex/fixture | w2:p3\nFinal answer\n`);
+});
+
+test("delegate wait timeout reports child state with exit code two and permits another wait", async (t) => {
+	const f = await delegateFixture(t);
+	const started = await f.run(["--model", "openai-codex/fixture", "Task"]);
+	assert.equal(started.code, 0, started.stderr);
+	const id = started.stdout.trim();
+	const r = await f.run(["wait", id, "--timeout", "0.05"]);
+	assert.equal(r.code, 2);
+	assert.match(r.stderr, /idle.*wait again/i);
+	writeFileSync(join(f.profile, "delegates", id, "result.txt"), "Later answer");
+	assert.equal((await f.run(["wait", id])).code, 0);
+});
+
+test("delegate help explains start, wait, native targets and completion", async (t) => {
+	const f = await delegateFixture(t);
+	const r = await f.run(["--help"]);
+	assert.equal(r.code, 0, r.stderr);
+	assert.match(r.stdout, /delegate --model/);
+	assert.match(r.stdout, /delegate wait/);
+	assert.match(r.stdout, /540/);
+	assert.deepEqual(f.calls(), []);
+});
+
+test("delegate waits through absent and working agent detection before prompting", async (t) => {
+	const f = await delegateFixture(t);
+	writeFileSync(
+		f.config,
+		JSON.stringify({ checkout: f.checkout, states: ["not-found", "working", "idle"] }),
+	);
+	const r = await f.run(["--model", "openai-codex/fixture", "Task"]);
+	assert.equal(r.code, 0, r.stderr);
+	assert.deepEqual(f.calls().slice(2), [
+		["agent", "get", "w2:p3"],
+		["agent", "get", "w2:p3"],
+		["agent", "get", "w2:p3"],
+		["agent", "prompt", "w2:p3", "Task"],
+	]);
+});
+
+test("delegate accepts an explicitly acknowledged Z.AI coding-plan target", async (t) => {
+	const f = await delegateFixture(t);
+	const file = join(f.profile, "poly.json");
+	const policy = JSON.parse(readFileSync(file, "utf8"));
+	policy.zaiCodingPlan = true;
+	writeFileSync(file, JSON.stringify(policy));
+	const r = await f.run(["--model", "zai/fixture", "Task"]);
+	assert.equal(r.code, 0, r.stderr);
+	assert.deepEqual(f.calls().at(-1), ["agent", "prompt", "w2:p3", "Task"]);
+});
+
+test("delegate refuses unsafe returned checkout paths before sending terminal input", async (t) => {
+	const f = await delegateFixture(t);
+	writeFileSync(
+		f.config,
+		JSON.stringify({ checkout: join(f.root, "bad'checkout"), state: "idle" }),
+	);
+	const r = await f.run(["--model", "openai-codex/fixture", "--worktree", "branch", "Task"]);
+	assert.equal(r.code, 1);
+	assert.match(r.stderr, /apostrophe/i);
+	assert.equal(f.calls().length, 1);
+	assert.ok(!existsSync(join(f.profile, "delegates")));
 });

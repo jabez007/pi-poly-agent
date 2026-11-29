@@ -102,3 +102,41 @@ Herdr does not replace Poly's retired sandbox or independent-review integration 
 Later settled turns replace the file atomically with mode `0600`.
 The extension accepts this only from its launcher parent and refuses paths outside the profile's `delegates` directory or paths containing symlinks.
 Thinking and tool calls are not written.
+
+## Hand a task to another model
+
+Ask Claude, for example: "Have Codex inspect the failing test in another pane, then read its answer."
+Give it the desired Codex model ID; the commands are:
+
+```bash
+poly delegate --model openai-codex/<model-id> "Inspect the failing test and report the cause without changing files."
+poly delegate wait <delegate-id>
+```
+
+The first command prints an ID after submitting the task and does not wait for the answer.
+`wait` prints the ID, model and pane, followed by the last settled assistant answer.
+Its default timeout is 540 seconds; a timeout reports the Herdr state, exits with code 2 and permits another `wait` with the same ID.
+Claude Code applies its own Bash permission rules to these commands and asks for approval when those rules require it.
+Poly adds no tool to Claude Code.
+The child pane is a normal Poly session that you can read and type into.
+
+Only `openai-codex`, `kimi-coding` and `zai` targets are accepted.
+Kimi key use requires `kimiApiKey`, and Z.AI requires `zaiCodingPlan`.
+Run inside Herdr with the calling profile in `PI_POLY_PROFILE`; delegated children cannot start more children.
+Without a worktree, the child shares the project directory.
+Add `--worktree <branch>` to ask Herdr for a separate checkout.
+The CLI never passes `--trust-repository`.
+It validates the returned checkout path before launching Poly there.
+Afterwards, inspect your changes and use [`herdr worktree remove --workspace <workspace-id>`](https://herdr.dev/tui/docs/cli-reference/#worktrees) to remove the checkout.
+
+The CLI uses [`pane split` and `pane run`](https://herdr.dev/tui/docs/cli-reference/#panes), followed by [`agent get` and `agent prompt`](https://herdr.dev/tui/docs/cli-reference/#agents).
+Only the new pane returned by the creation command receives launch input and the task.
+A blocked child receives no task; answer its question in the reported pane.
+Startup waits for a detected Pi agent to become idle for at most 30 seconds.
+Completion instead requires the answer file; an idle pane alone is not completion.
+
+Delegate metadata is stored in `<profile>/delegates/<id>/record.json`, and the answer is stored in `result.txt` beside it.
+New directories use `0700`, and new files use `0600`.
+The record contains the ID, pane, model and result path, without task text.
+The answer contains assistant text only and is replaced after each later settled turn.
+Herdr worktree responses provide the new pane as `result.root_pane.pane_id` and checkout as `result.worktree.path`; see the [v0.9.5 response builder](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees/deferred.rs) and [checkout field](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees.rs).

@@ -1,7 +1,7 @@
 # Architecture
 
 Pi Poly Agent registers provider adapters and handoff commands in a native Pi session.
-It has no worker scheduler or orchestration engine.
+It has no in-process worker scheduler or workflow engine.
 
 ```mermaid
 flowchart LR
@@ -74,3 +74,17 @@ A handoff is limited to 24,000 serialized characters.
 Memory failure leaves Pi history and handoffs available.
 
 See [provider configuration](providers.md), [native resources](pi-ecosystem.md), [security limits](security.md) and [migration](migration-v060.md).
+
+## Herdr delegation
+
+[`scripts/cli.ts`](../scripts/cli.ts) implements `poly delegate` and `poly delegate wait` using Herdr's native CLI.
+It creates a pane or worktree workspace, launches a native-provider Poly child, waits for idle readiness and submits one task.
+Only this command sends terminal input; [`src/herdr.ts`](../src/herdr.ts) remains a state reporter.
+`PI_POLY_PROFILE` selects the caller's profile unless an explicit `--profile` is supplied.
+Records live in `<profile>/delegates/<id>/record.json`, with settled answers in `result.txt`.
+[`src/herdr-resume.ts`](../src/herdr-resume.ts) shares path validation and registers result capture on `agent_settled`.
+The launcher passes the absolute result path as `PI_POLY_DELEGATE_RESULT`, alongside its existing parent-PID provenance.
+Result capture selects the last assistant message and joins its text blocks without thinking or tool calls.
+The resume command drops the result flag, so restored panes do not write delegate answers.
+`wait` observes the result file rather than Herdr idle state.
+There is no automatic integration, cancellation propagation or sandbox for child sessions.

@@ -1,3 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
+import { herdrEnvironment } from "../src/herdr.ts";
+import { checkedDelegatePath, resumeProblem } from "../src/herdr-resume.ts";
+import { NATIVE_PROVIDERS, assertRequest } from "../src/policy.ts";
 import {
 	ResourceTrustRequired,
 	assertInteractiveResourceTrust,
@@ -6,9 +12,9 @@ import {
 } from "../src/profile.ts";
 import { doctor } from "../src/doctor.ts";
 import { launchResumeEnvironment, NO_POLY_LAUNCH } from "../src/herdr-resume.ts";
-import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { execFile, spawn } from "node:child_process";
+import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bootstrap, PROFILE, validateProfile, assertSafeProfile } from "../src/profile.ts";
 import { conflictingEnvironment, providerStatus, claudeMode } from "../src/policy.ts";
@@ -113,7 +119,10 @@ function reportValidation(policy: ReturnType<typeof validateProfile>): void {
 }
 export function commandOptions(input: string[]) {
 	const args = [...input];
-	const options = { profile: PROFILE, project: process.cwd() };
+	const options = {
+		profile: input[0] === "delegate" ? process.env.PI_POLY_PROFILE || PROFILE : PROFILE,
+		project: process.cwd(),
+	};
 	for (const name of ["profile", "project"] as const) {
 		const flag = `--${name}`;
 		const at = args.indexOf(flag);
@@ -130,6 +139,10 @@ export function commandOptions(input: string[]) {
 export async function main(input: string[]): Promise<void> {
 	const { args, profile, project } = commandOptions(input);
 	const command = args[0] || "validate";
+	if (command === "delegate") {
+		await delegateCommand(args.slice(1), profile, project);
+		return;
+	}
 	if (command === "doctor") {
 		const report = await doctor(profile, project);
 		console.log(JSON.stringify(report, null, 2));
@@ -219,10 +232,271 @@ async function spawnPi(
 	});
 }
 
+class DelegateError extends Error {}
+
+const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] "<task>"
+Creates a new Herdr pane, launches Poly and sends the task after native Pi is idle.
+Targets: openai-codex, kimi-coding, zai; their existing policy checks apply.
+Only panes created by this command receive input. A blocked startup needs your answer in that pane.
+Prints a delegate ID immediately after submitting the task; it does not wait for the answer.
+poly delegate wait <id> [--timeout <seconds>]
+Waits for a settled answer file, not just an idle pane. Default timeout: 540 seconds.
+Timeout exits with code 2 and reports Herdr state; run wait again with the same ID.
+Children cannot delegate. Run inside Herdr with the calling Poly profile in PI_POLY_PROFILE.
+`;
+
+type DelegateRecord = { id: string; pane: string; model: string; resultPath: string };
+
+async function delegateCommand(args: string[], profile: string, project: string): Promise<void> {
+	if (args.length === 1 && args[0] === "--help") {
+		console.log(DELEGATE_HELP);
+		return;
+	}
+	assertNode();
+	validateDependencies();
+	if (!herdrEnvironment())
+		throw new DelegateError("Delegation requires a Herdr pane and its environment.");
+	if (process.env.PI_POLY_DELEGATE_RESULT)
+		throw new DelegateError("A delegated child cannot start more children.");
+	assertSafeProfile(profile);
+	if (args[0] === "wait") {
+		await waitDelegate(args.slice(1), profile);
+		return;
+	}
+	await startDelegate(args, profile, project);
+}
+
+function delegateInput(args: string[]): { model: string; branch?: string; task: string } {
+	const rest = [...args];
+	const take = (flag: string) => {
+		const at = rest.indexOf(flag);
+		if (at < 0) return;
+		if (rest.lastIndexOf(flag) !== at || !rest[at + 1] || rest[at + 1].startsWith("--"))
+			throw new DelegateError(`Supply one value for ${flag}.`);
+		return rest.splice(at, 2)[1];
+	};
+	const model = take("--model");
+	const branch = take("--worktree");
+	if (!model || rest.length !== 1 || !rest[0].trim() || rest[0].startsWith("--"))
+		throw new DelegateError(
+			'Usage: poly delegate --model <provider/model> [--worktree <branch>] "<task>"',
+		);
+	return { model, branch, task: rest[0] };
+}
+
+function validateDelegate(
+	input: ReturnType<typeof delegateInput>,
+	profile: string,
+	project: string,
+): void {
+	const provider = input.model.split("/")[0];
+	if (!NATIVE_PROVIDERS.some((id) => id === provider) || !/^[\w-]+\/[\w.:[\]-]+$/.test(input.model))
+		throw new DelegateError("Delegate target must be a native Codex, Kimi or Z.AI provider/model.");
+	const problem = resumeProblem([
+		"poly",
+		project,
+		profile,
+		...(input.branch ? [input.branch] : []),
+	]);
+	if (problem) throw new DelegateError(problem);
+	const policy = validateProfile(profile);
+	try {
+		assertRequest(provider, policy);
+	} catch (error) {
+		throw new DelegateError((error as Error).message);
+	}
+	if (provider === "kimi-coding" && process.env.KIMI_API_KEY && !policy.kimiApiKey)
+		throw new DelegateError("Kimi API key use requires kimiApiKey in poly.json.");
+	assertSafeProfile(project);
+	assertProjectConfiguration(project);
+}
+
+async function herdr(args: string[], startup = false, timeout = 5000): Promise<any> {
+	try {
+		const result = await promisify(execFile)("herdr", args, {
+			encoding: "utf8",
+			timeout,
+			killSignal: "SIGKILL",
+			maxBuffer: 1024 * 1024,
+		});
+		const response = JSON.parse(result.stdout);
+		if (response.error) {
+			if (startup && response.error.code === "agent_not_found") return;
+			throw new Error("Herdr error");
+		}
+		return response.result;
+	} catch (error) {
+		if (startup) {
+			try {
+				if (JSON.parse((error as any).stderr).error?.code === "agent_not_found") return;
+			} catch {
+				/* Await agent detection, not malformed responses. */
+			}
+		}
+		throw new DelegateError("Herdr command failed; inspect the pane or server before retrying.");
+	}
+}
+
+function paneIdentity(value: unknown): string {
+	if (typeof value !== "string" || !/^w[0-9]+:p[0-9]+$/.test(value))
+		throw new DelegateError("Herdr did not return a valid new pane ID.");
+	if (value === process.env.HERDR_PANE_ID)
+		throw new DelegateError("Herdr returned the calling pane instead of a new pane.");
+	return value;
+}
+
+async function createDelegatePane(
+	project: string,
+	branch?: string,
+): Promise<{ pane: string; project: string }> {
+	if (!branch) {
+		const result = await herdr([
+			"pane",
+			"split",
+			"--current",
+			"--direction",
+			"right",
+			"--no-focus",
+			"--cwd",
+			project,
+		]);
+		return { pane: paneIdentity(result?.pane?.pane_id), project };
+	}
+	const result = await herdr([
+		"worktree",
+		"create",
+		"--cwd",
+		project,
+		"--branch",
+		branch,
+		"--no-focus",
+	]);
+	const checkout = result?.worktree?.path;
+	if (typeof checkout !== "string" || !isAbsolute(checkout))
+		throw new DelegateError("Herdr did not return an absolute worktree checkout path.");
+	const problem = resumeProblem(["poly", checkout]);
+	if (problem) throw new DelegateError(problem);
+	return { pane: paneIdentity(result?.root_pane?.pane_id), project: checkout };
+}
+
+function newDelegateRecord(profile: string, pane: string, model: string): DelegateRecord {
+	const id = randomUUID();
+	const root = join(profile, "delegates");
+	const dir = checkedDelegatePath(profile, join(root, id));
+	mkdirSync(root, { recursive: true, mode: 0o700 });
+	mkdirSync(dir, { mode: 0o700 });
+	const record = { id, pane, model, resultPath: join(dir, "result.txt") };
+	writeFileSync(join(dir, "record.json"), JSON.stringify(record) + "\n", {
+		mode: 0o600,
+		flag: "wx",
+	});
+	return record;
+}
+
+async function startDelegate(args: string[], profile: string, project: string): Promise<void> {
+	const input = delegateInput(args);
+	validateDelegate(input, profile, project);
+	const child = await createDelegatePane(project, input.branch);
+	const record = newDelegateRecord(profile, child.pane, input.model);
+	const launch = [
+		"poly",
+		"launch",
+		"--project",
+		child.project,
+		"--model",
+		input.model,
+		"--delegate-result",
+		record.resultPath,
+	];
+	if (resolve(profile) !== PROFILE) launch.push("--profile", profile);
+	// pane run types a shell command; agent prompt receives the task as a separate argv value.
+	const shell = launch.map((arg) => "'" + arg.replaceAll("'", "'\\''") + "'").join(" ");
+	await herdr(["pane", "run", record.pane, shell]);
+	await awaitDelegateIdle(record);
+	await herdr(["agent", "prompt", record.pane, input.task]);
+	console.log(record.id);
+}
+
+async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
+	const deadline = Date.now() + 30000;
+	while (Date.now() < deadline) {
+		const result = await herdr(
+			["agent", "get", record.pane],
+			true,
+			Math.min(5000, deadline - Date.now()),
+		);
+		const agent = result?.agent;
+		if (agent?.agent_status === "blocked")
+			throw new DelegateError(
+				`Delegate ${record.id} pane ${record.pane} is blocked; answer it there. No task was sent.`,
+			);
+		if (["pi", "poly"].includes(agent?.agent) && agent.agent_status === "idle") return;
+		await delay(Math.min(200, Math.max(0, deadline - Date.now())));
+	}
+	throw new DelegateError(
+		`Delegate ${record.id} pane ${record.pane} did not become idle within 30 seconds. No task was sent.`,
+	);
+}
+
+function readDelegate(profile: string, id: string): DelegateRecord {
+	if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id))
+		throw new DelegateError("Supply a valid delegate ID.");
+	try {
+		const file = checkedDelegatePath(profile, join(profile, "delegates", id, "record.json"));
+		const record = JSON.parse(readFileSync(file, "utf8"));
+		if (
+			record.id !== id ||
+			typeof record.model !== "string" ||
+			!NATIVE_PROVIDERS.some((provider) => record.model.startsWith(provider + "/")) ||
+			record.resultPath !== join(profile, "delegates", id, "result.txt")
+		)
+			throw new Error("Invalid record");
+		// Waiting never sends input, including when inspecting a record from an earlier parent pane.
+		if (typeof record.pane !== "string" || !/^w[0-9]+:p[0-9]+$/.test(record.pane))
+			throw new Error("Invalid pane");
+		checkedDelegatePath(profile, record.resultPath);
+		return record;
+	} catch {
+		throw new DelegateError("Delegate record is missing, unsafe or invalid.");
+	}
+}
+
+function delegateTimeout(args: string[]): number {
+	if (!args.length) return 540;
+	const seconds = Number(args[1]);
+	if (args.length !== 2 || args[0] !== "--timeout" || !Number.isFinite(seconds) || seconds <= 0)
+		throw new DelegateError("Supply a positive wait timeout in seconds.");
+	return seconds;
+}
+
+async function waitDelegate(args: string[], profile: string): Promise<void> {
+	const record = readDelegate(profile, args[0] || "");
+	const deadline = Date.now() + delegateTimeout(args.slice(1)) * 1000;
+	do {
+		checkedDelegatePath(profile, record.resultPath);
+		if (existsSync(record.resultPath)) {
+			console.log(`Delegate ${record.id} | ${record.model} | ${record.pane}`);
+			console.log(readFileSync(record.resultPath, "utf8"));
+			return;
+		}
+		await delay(Math.min(100, Math.max(0, deadline - Date.now())));
+	} while (Date.now() < deadline);
+	let state = "unavailable";
+	try {
+		state = String((await herdr(["agent", "get", record.pane]))?.agent?.agent_status || "unknown");
+	} catch {
+		/* Result-file timeout remains retryable if Herdr is unavailable. */
+	}
+	console.error(
+		`Delegate ${record.id} | ${record.model} | ${record.pane}: timed out; state ${state}. Run wait again with this ID.`,
+	);
+	process.exitCode = 2;
+}
+
 export async function runCli(input: string[]): Promise<void> {
 	await main(input).catch((error) => {
 		console.error(
-			error instanceof ResourceTrustRequired
+			error instanceof ResourceTrustRequired || error instanceof DelegateError
 				? error.message
 				: "Managed operation failed. Check Node >=22.19, npm ci --ignore-scripts, profile configuration, and npm run validate. Diagnostic values were withheld.",
 		);

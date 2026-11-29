@@ -51,7 +51,8 @@ Terminal automation outside Pi can look like interactive input; [Herdr helper se
 
 ## Removed execution guarantees
 
-There are no Poly workers, worker tools, worktrees, task records or review gates in v0.6.
+Poly has no worker runtime, worker tools, sandbox or review gate.
+`poly delegate` starts an ordinary child Poly session through Herdr, with native Pi tools and your user permissions.
 There is no Bubblewrap execution path.
 Native runtimes and Pi tools act in the selected project with your user permissions.
 Herdr does not replace the removed sandbox or reviewed-integration gate.
@@ -65,3 +66,19 @@ Reviewed handoffs preserve provenance and uncertainty.
 Known secret patterns are screened before checkpointing; this does not detect every confidential value.
 You review a handoff before saving it or submitting it to another model.
 Provider-private execution state is not a shared-memory artifact.
+
+## Herdr delegation
+
+Only `poly delegate` sends terminal input, and only to the new pane it created.
+The state reporter sends no terminal input.
+Delegation targets are limited to Codex, Kimi and Z.AI, with existing coding-plan policy checks.
+Claude and Gemini are refused as targets.
+A delegated child cannot use this command to start more children while its delegate-result environment marker is present.
+That marker is a recursion guard, not an operating-system sandbox.
+Tasks are passed to `herdr agent prompt` as one argument without a shell.
+Launch arguments are shell-quoted for `herdr pane run`.
+No task is submitted while startup reports blocked.
+Delegate records and answer files stay under the profile's `delegates` directory.
+Result capture requires launcher parent-PID provenance and rejects symlink paths.
+It writes text blocks only, with an atomic rename and mode `0600`.
+These local answers may contain confidential model output; the Herdr state reporter does not transmit them.
