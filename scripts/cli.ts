@@ -439,11 +439,19 @@ async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 	);
 }
 
+function checkedWaitPath(profile: string, file: string, id: string): string {
+	try {
+		return checkedDelegatePath(profile, file);
+	} catch {
+		throw new DelegateError(`Delegate ${id} result path is unsafe.`);
+	}
+}
+
 function readDelegate(profile: string, id: string): DelegateRecord {
 	if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id))
 		throw new DelegateError("Supply a valid delegate ID.");
 	try {
-		const file = checkedDelegatePath(profile, join(profile, "delegates", id, "record.json"));
+		const file = checkedWaitPath(profile, join(profile, "delegates", id, "record.json"), id);
 		const record = JSON.parse(readFileSync(file, "utf8"));
 		if (
 			record.id !== id ||
@@ -455,9 +463,10 @@ function readDelegate(profile: string, id: string): DelegateRecord {
 		// Waiting never sends input, including when inspecting a record from an earlier parent pane.
 		if (typeof record.pane !== "string" || !/^w[0-9]+:p[0-9]+$/.test(record.pane))
 			throw new Error("Invalid pane");
-		checkedDelegatePath(profile, record.resultPath);
+		checkedWaitPath(profile, record.resultPath, id);
 		return record;
-	} catch {
+	} catch (error) {
+		if (error instanceof DelegateError) throw error;
 		throw new DelegateError("Delegate record is missing, unsafe or invalid.");
 	}
 }
@@ -474,7 +483,7 @@ async function waitDelegate(args: string[], profile: string): Promise<void> {
 	const record = readDelegate(profile, args[0] || "");
 	const deadline = Date.now() + delegateTimeout(args.slice(1)) * 1000;
 	do {
-		checkedDelegatePath(profile, record.resultPath);
+		checkedWaitPath(profile, record.resultPath, record.id);
 		if (existsSync(record.resultPath)) {
 			console.log(`Delegate ${record.id} | ${record.model} | ${record.pane}`);
 			console.log(readFileSync(record.resultPath, "utf8"));

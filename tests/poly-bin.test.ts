@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
 	mkdtempSync,
 	mkdirSync,
@@ -18,7 +19,7 @@ import { promisify } from "node:util";
 import { test, type TestContext } from "node:test";
 import timers from "node:timers/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { main } from "../scripts/cli.ts";
+import { main, runCli } from "../scripts/cli.ts";
 import { bootstrap } from "../src/profile.ts";
 
 test("poly bin reaches the existing CLI from outside the checkout", (t) => {
@@ -347,3 +348,65 @@ test("delegate refuses a split that returns the calling pane without sending ter
 	]);
 	assert.ok(!existsSync(join(f.profile, "delegates")));
 });
+
+for (const timing of ["before waiting", "during polling"]) {
+	test(`delegate wait names an unsafe result directory replaced ${timing} without reading its target`, async (t) => {
+		const f = await delegateFixture(t);
+		const started = await f.run(["--model", "openai-codex/fixture", "Task"]);
+		assert.equal(started.code, 0, started.stderr);
+		const id = started.stdout.trim();
+		const dir = join(f.profile, "delegates", id);
+		const outside = join(f.root, "outside-answer");
+		mkdirSync(outside);
+		writeFileSync(join(outside, "record.json"), readFileSync(join(dir, "record.json")));
+		writeFileSync(join(outside, "result.txt"), "OUTSIDE_ANSWER_MUST_NOT_BE_READ");
+		for (const key of ["HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH"]) {
+			const saved = process.env[key];
+			process.env[key] = f.env[key];
+			t.after(() => {
+				if (saved === undefined) delete process.env[key];
+				else process.env[key] = saved;
+			});
+		}
+		let replaced = false;
+		const replace = () => {
+			rmSync(dir, { recursive: true });
+			symlinkSync(outside, dir, "dir");
+			replaced = true;
+		};
+		const unsafeReads: string[] = [];
+		const originalRead = fs.readFileSync;
+		t.mock.method(fs, "readFileSync", ((path: any, options: any) => {
+			if (replaced && String(path).startsWith(dir + "/")) unsafeReads.push(String(path));
+			return originalRead(path, options);
+		}) as typeof fs.readFileSync);
+		const output: string[] = [];
+		t.mock.method(console, "error", (message: string) => output.push(message));
+		t.mock.method(console, "log", (message: string) => output.push(message));
+		const previousExit = process.exitCode;
+		t.after(() => {
+			process.exitCode = previousExit;
+		});
+		if (timing === "before waiting") replace();
+		else
+			t.mock.method(timers, "setTimeout", async () => {
+				replace();
+			});
+		syncBuiltinESMExports();
+		t.after(() => {
+			t.mock.restoreAll();
+			syncBuiltinESMExports();
+		});
+		await runCli(["delegate", "wait", id, "--profile", f.profile]);
+		assert.equal(process.exitCode, 1);
+		assert.match(output.join("\n"), new RegExp(`Delegate ${id} result path is unsafe`));
+		assert.doesNotMatch(output.join("\n"), /OUTSIDE_ANSWER_MUST_NOT_BE_READ/);
+		assert.ok(!output.join("\n").includes(outside));
+		assert.deepEqual(
+			unsafeReads,
+			[],
+			"Wait must not read metadata or answers through the replaced directory",
+		);
+		assert.equal(f.calls().length, 4, "Unsafe wait must not call Herdr again");
+	});
+}
