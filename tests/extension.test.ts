@@ -7,6 +7,7 @@ import {
 	existsSync,
 	mkdirSync,
 	statSync,
+	readdirSync,
 	symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -747,13 +748,21 @@ for (const provider of ["claude-acp", "antigravity-acp"]) {
 	}
 }
 
-for (const variant of ["valid", "unset", "wrong-parent", "outside", "symlink"]) {
+for (const variant of [
+	"valid",
+	"unset",
+	"wrong-parent",
+	"outside",
+	"symlink",
+	"symlink-directory",
+]) {
 	test(`delegate result ${variant} accepts only launcher-owned files inside delegates`, async (t) => {
 		const f = await switchingFixture(t, "claude-acp");
 		const dir = join(f.profile, "delegates", "fixture");
 		mkdirSync(dir, { recursive: true });
 		const result = join(dir, "result.txt");
 		const outside = join(f.root, "outside.txt");
+		const outsideDirectory = join(f.root, "outside-directory");
 		const saved = {
 			launch: process.env.PI_POLY_LAUNCH,
 			result: process.env.PI_POLY_DELEGATE_RESULT,
@@ -785,6 +794,12 @@ for (const variant of ["valid", "unset", "wrong-parent", "outside", "symlink"]) 
 			writeFileSync(outside, "unchanged");
 			symlinkSync(outside, result);
 		}
+
+		if (variant === "symlink-directory") {
+			mkdirSync(outsideDirectory);
+			rmSync(dir, { recursive: true });
+			symlinkSync(outsideDirectory, dir, "dir");
+		}
 		await f.reload();
 		f.assistant("openai-codex", "old answer");
 		f.assistant("openai-codex", "", [
@@ -802,6 +817,12 @@ for (const variant of ["valid", "unset", "wrong-parent", "outside", "symlink"]) 
 			await f.fire("agent_settled");
 			assert.equal(readFileSync(result, "utf8"), "Replacement answer");
 		} else if (variant === "symlink") assert.equal(readFileSync(outside, "utf8"), "unchanged");
+		else if (variant === "symlink-directory")
+			assert.deepEqual(
+				readdirSync(outsideDirectory),
+				[],
+				"Result capture must create no answer or temporary file through a symlinked directory",
+			);
 		else {
 			assert.ok(!existsSync(result));
 			assert.ok(!existsSync(outside));

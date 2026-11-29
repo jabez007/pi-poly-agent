@@ -102,6 +102,7 @@ Herdr does not replace Poly's retired sandbox or independent-review integration 
 Later settled turns replace the file atomically with mode `0600`.
 The extension accepts this only from its launcher parent and refuses paths outside the profile's `delegates` directory or paths containing symlinks.
 Thinking and tool calls are not written.
+Non-launch Pi package commands clear any delegate-result marker inherited from their parent.
 
 ## Hand a task to another model
 

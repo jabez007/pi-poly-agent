@@ -62,7 +62,7 @@ const a=process.argv.slice(2); appendFileSync(process.env.FAKE_LOG,JSON.stringif
 const c=JSON.parse(readFileSync(process.env.FAKE_CONFIG,'utf8'));
 if(a[0]==='agent'&&a[1]==='get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found'){console.error(JSON.stringify({error:{code:'agent_not_found'}}));process.exit(1);}}
 let result={};
-if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:'w2:p3'}};
+if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:c.pane||'w2:p3'}};
 if(a[0]==='worktree'&&a[1]==='create')result={root_pane:{pane_id:'w8:p4'},worktree:{path:c.checkout}};
 if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:'pi',pane_id:a[2],agent_status:c.state}};
 console.log(JSON.stringify({result}));
@@ -334,4 +334,16 @@ test("delegate wait without a timeout retains a 540-second deadline", async (t) 
 		4,
 		"Observing the deadline must not call Herdr or submit another task",
 	);
+});
+
+test("delegate refuses a split that returns the calling pane without sending terminal input", async (t) => {
+	const f = await delegateFixture(t);
+	writeFileSync(f.config, JSON.stringify({ checkout: f.checkout, state: "idle", pane: "w1:p1" }));
+	const result = await f.run(["--model", "openai-codex/fixture", "Task"]);
+	assert.equal(result.code, 1, result.stderr);
+	assert.match(result.stderr, /Herdr returned the calling pane instead of a new pane/);
+	assert.deepEqual(f.calls(), [
+		["pane", "split", "--current", "--direction", "right", "--no-focus", "--cwd", f.root],
+	]);
+	assert.ok(!existsSync(join(f.profile, "delegates")));
 });

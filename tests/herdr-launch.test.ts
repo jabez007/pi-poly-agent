@@ -72,3 +72,36 @@ test("managed launch passes delegate result only to the child environment and ne
 		["poly", "launch", "--project", root, "--session", join(root, "session.jsonl")],
 	);
 });
+
+test("non-launch Pi starts clear an inherited delegate result marker", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "poly-inherited-result-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const profile = join(root, "profile");
+	bootstrap(profile);
+	const previous = process.env.PI_POLY_DELEGATE_RESULT;
+	process.env.PI_POLY_DELEGATE_RESULT = join(root, "inherited-result.txt");
+	t.after(() => {
+		if (previous === undefined) delete process.env.PI_POLY_DELEGATE_RESULT;
+		else process.env.PI_POLY_DELEGATE_RESULT = previous;
+	});
+	let env: NodeJS.ProcessEnv = {};
+	t.mock.method(childProcess, "spawn", (_command: string, _args: string[], options: any) => {
+		env = options.env;
+		const child: any = new EventEmitter();
+		child.exitCode = null;
+		child.kill = () => {};
+		setImmediate(() => child.emit("exit", 0));
+		return child;
+	});
+	syncBuiltinESMExports();
+	t.after(() => {
+		t.mock.restoreAll();
+		syncBuiltinESMExports();
+	});
+	await main(["pi", "list", "--profile", profile, "--project", root]);
+	assert.equal(
+		env.PI_POLY_DELEGATE_RESULT,
+		"",
+		"Native Pi starts must clear inherited delegate-result provenance",
+	);
+});
