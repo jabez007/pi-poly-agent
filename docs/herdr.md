@@ -42,7 +42,7 @@ Poly reports as `pi` and shows `poly` through display metadata because Herdr 0.9
 Poly will report `poly` once Herdr keeps those commands.
 For managed launches, it also reports a command that returns through `poly launch` with the project and Pi session file.
 The command preserves an explicit `--profile` and `--trust-native-resources` choice.
-Other launch flags such as `-e`, `--extension` and `--skill` are not preserved, so restored panes start without those flags.
+Other launch flags such as `-e`, `--extension`, `--skill` and `--delegate-result` are not preserved, so restored panes start without those flags or delegate-result writing.
 Pi restores the recorded model when it is available with configured authentication, so the command does not override the model.
 Herdr's [resume protocol](https://herdr.dev/tui/docs/add-herdr-support/#report-the-resume-command) describes replaying that command after a server restart.
 
@@ -95,3 +95,10 @@ Use only Codex, Kimi or Z.AI for helpers started with [`herdr agent start`](http
 `herdr agent prompt` types into a pane, so Poly cannot distinguish it from your typing in a Claude or Gemini pane.
 Poly cannot enforce provider selection inside Herdr.
 Herdr does not replace Poly's retired sandbox or independent-review integration gate.
+
+## Delegate result capture
+
+`poly launch --delegate-result /absolute/profile/delegates/id/result.txt` writes the last assistant's text blocks after each settled turn.
+Later settled turns replace the file atomically with mode `0600`.
+The extension accepts this only from its launcher parent and refuses paths outside the profile's `delegates` directory or paths containing symlinks.
+Thinking and tool calls are not written.

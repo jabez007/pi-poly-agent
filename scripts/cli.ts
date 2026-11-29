@@ -43,6 +43,8 @@ export function validateDependencies(): void {
 }
 
 export function launchArguments(args: string[]): string[] {
+	const result = args.indexOf("--delegate-result");
+	if (result >= 0) args = args.filter((_arg, index) => index !== result && index !== result + 1);
 	const accepted: string[] = [];
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];

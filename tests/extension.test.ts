@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync, symlinkSync } from "node:fs";
+import {
+	mkdtempSync,
+	writeFileSync,
+	rmSync,
+	readFileSync,
+	existsSync,
+	mkdirSync,
+	statSync,
+	symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -736,4 +745,66 @@ for (const provider of ["claude-acp", "antigravity-acp"]) {
 			assert.match(text, /Retain this Codex answer/);
 		});
 	}
+}
+
+for (const variant of ["valid", "unset", "wrong-parent", "outside", "symlink"]) {
+	test(`delegate result ${variant} accepts only launcher-owned files inside delegates`, async (t) => {
+		const f = await switchingFixture(t, "claude-acp");
+		const dir = join(f.profile, "delegates", "fixture");
+		mkdirSync(dir, { recursive: true });
+		const result = join(dir, "result.txt");
+		const outside = join(f.root, "outside.txt");
+		const saved = {
+			launch: process.env.PI_POLY_LAUNCH,
+			result: process.env.PI_POLY_DELEGATE_RESULT,
+		};
+		t.after(() => {
+			for (const [key, value] of [
+				["PI_POLY_LAUNCH", saved.launch],
+				["PI_POLY_DELEGATE_RESULT", saved.result],
+			]) {
+				if (value === undefined) delete process.env[key!];
+				else process.env[key!] = value;
+			}
+		});
+
+		// Establish a working result capture before testing each rejected configuration.
+		process.env.PI_POLY_LAUNCH = String(process.ppid);
+		process.env.PI_POLY_DELEGATE_RESULT = result;
+		await f.reload();
+		f.assistant("openai-codex", "Positive control");
+		await f.fire("agent_settled");
+		assert.ok(existsSync(result), "An approved launcher must enable result capture");
+		assert.equal(readFileSync(result, "utf8"), "Positive control");
+		rmSync(result);
+		process.env.PI_POLY_LAUNCH = variant === "wrong-parent" ? "wrong" : String(process.ppid);
+		if (variant !== "unset")
+			process.env.PI_POLY_DELEGATE_RESULT = variant === "outside" ? outside : result;
+		else delete process.env.PI_POLY_DELEGATE_RESULT;
+		if (variant === "symlink") {
+			writeFileSync(outside, "unchanged");
+			symlinkSync(outside, result);
+		}
+		await f.reload();
+		f.assistant("openai-codex", "old answer");
+		f.assistant("openai-codex", "", [
+			{ type: "thinking", thinking: "private" },
+			{ type: "text", text: "Final answer" },
+			{ type: "toolCall", id: "x", name: "read", arguments: {} },
+			{ type: "text", text: "Second block" },
+		]);
+		await f.fire("agent_settled");
+		if (variant === "valid") {
+			assert.ok(existsSync(result), "A settled turn must write its delegate answer");
+			assert.equal(readFileSync(result, "utf8"), "Final answer\nSecond block");
+			assert.equal(statSync(result).mode & 0o777, 0o600);
+			f.assistant("openai-codex", "Replacement answer");
+			await f.fire("agent_settled");
+			assert.equal(readFileSync(result, "utf8"), "Replacement answer");
+		} else if (variant === "symlink") assert.equal(readFileSync(outside, "utf8"), "unchanged");
+		else {
+			assert.ok(!existsSync(result));
+			assert.ok(!existsSync(outside));
+		}
+	});
 }

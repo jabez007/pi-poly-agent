@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,3 +50,25 @@ for (const trust of [false, true])
 			"Native package commands must not claim managed launch provenance",
 		);
 	});
+
+test("managed launch passes delegate result only to the child environment and never to resume argv", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "poly-result-launch-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const profile = join(root, "profile");
+	bootstrap(profile);
+	const file = join(profile, "delegates", "fixture", "result.txt");
+	mkdirSync(join(profile, "delegates", "fixture"), { recursive: true });
+	const { launchResumeEnvironment, polyResumeCommand } = await import("../src/herdr-resume.ts");
+	const { launchArguments } = await import("../scripts/cli.ts");
+	const input = ["launch", "--delegate-result", file];
+	const env = launchResumeEnvironment(input, profile);
+	assert.equal(env.PI_POLY_DELEGATE_RESULT, file);
+	assert.ok(!launchArguments(input.slice(1)).includes("--delegate-result"));
+	assert.deepEqual(
+		polyResumeCommand(root, join(root, "session.jsonl"), {
+			...env,
+			PI_POLY_LAUNCH: String(process.ppid),
+		}),
+		["poly", "launch", "--project", root, "--session", join(root, "session.jsonl")],
+	);
+});

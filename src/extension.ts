@@ -1,3 +1,4 @@
+import { registerDelegateResult } from "./herdr-resume.ts";
 import { registerHerdr } from "./herdr.ts";
 import { doctor, formatDoctor } from "./doctor.ts";
 import { draftHandoff, handoffMarkdown, parseHandoffMarkdown } from "./handoff.ts";
@@ -40,6 +41,7 @@ export default async function polyExtension(
 	});
 	const policy = validateProfile(profile);
 	registerHerdr(pi);
+	registerDelegateResult(pi, profile);
 	const memoryEnabled = policy.memory.enabled;
 	const input = directPrompts(pi);
 	let ctx: ExtensionContext;
