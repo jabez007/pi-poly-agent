@@ -194,6 +194,39 @@ for (const explicit of [false, true])
 		);
 	});
 
+test("Herdr resume omits one-off extension and skill flags", async (t) => {
+	const f = await fixture(t);
+	const profile = join(f.root, "profile");
+	const args = [
+		"launch",
+		"--profile",
+		profile,
+		"--trust-native-resources",
+		"-e",
+		join(f.root, "first-extension.ts"),
+		"--extension",
+		join(f.root, "second-extension.ts"),
+		"--skill",
+		join(f.root, "skill"),
+	];
+	Object.assign(process.env, launchResumeEnvironment(args, profile));
+	process.env.PI_POLY_LAUNCH = String(process.ppid);
+	registerHerdr(f.pi);
+	await f.fire("session_start");
+	await until(() => f.stateRequests.length === 1);
+	assert.deepEqual(f.stateRequests[0].params.resume_argv, [
+		"poly",
+		"launch",
+		"--project",
+		f.root,
+		"--session",
+		f.context.sessionManager.getSessionFile(),
+		"--profile",
+		profile,
+		"--trust-native-resources",
+	]);
+});
+
 test("Herdr reports state only for an invalid resume path and doctor names the rule", async (t) => {
 	const f = await fixture(t);
 	const project = join(f.root, "project's-source");

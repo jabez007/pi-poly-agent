@@ -41,6 +41,7 @@ Poly reports state only inside a Herdr TUI pane.
 Poly uses `pi` ownership and `poly` display metadata because Herdr 0.9.5's [`reconcile_reported_resume`](https://github.com/herdrdev/herdr/blob/v0.9.5/src/terminal/state.rs#L1916-L1928) drops commands whose agent differs from its detected Pi process, and will report `poly` when Herdr preserves commands for agents running inside another agent's process.
 For managed launches, it also reports a command that returns through `poly launch` with the project and Pi session file.
 The command preserves an explicit `--profile` and `--trust-native-resources` choice.
+Other launch flags such as `-e`, `--extension` and `--skill` are not preserved, so restored panes start without those flags.
 Pi restores the recorded model when it is available with configured authentication, so the command does not override the model.
 Herdr's [resume protocol](https://herdr.dev/tui/docs/add-herdr-support/#report-the-resume-command) describes replaying that command after a server restart.
 
@@ -50,7 +51,7 @@ Restoring Pi history does not reconnect those runtimes or send a prompt.
 A plain Pi launch reports state without a Poly resume command.
 Herdr refuses resume arguments containing apostrophes or control characters, more than 64 arguments, or more than 8 KiB in total.
 Poly omits an invalid command and doctor warns about invalid project or profile arguments without naming the path.
-If no resume command was reported, stop Pi and restart manually from the Poly checkout:
+If no resume command was reported, stop Pi and restart manually:
 
 ```bash
 poly launch --project /absolute/path/to/project --session /absolute/path/to/session.jsonl --profile /absolute/path/to/profile --trust-native-resources
