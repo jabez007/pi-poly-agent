@@ -30,7 +30,10 @@ The bridge uses Pi's tools; managed Pi tool calls require interactive approval.
 
 One shared input check covers both Claude modes and Gemini.
 It requires Pi's interactive input source and a terminal UI.
-ACP consumes that input for one prompt and does not forward the parent transcript.
+ACP consumes that input for one prompt.
+Default catch-up prepends a bounded selection of earlier user and assistant text and tool names from the current Pi branch.
+It excludes system prompts, thinking, images and tool output bodies.
+Set `context.catchUp` to `false` to send only your typed text.
 The bridge may continue Pi tool results within that human-initiated turn.
 Turn completion, model changes and session changes clear the authorization.
 Generated handoffs only populate the editor.

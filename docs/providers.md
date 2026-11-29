@@ -24,6 +24,7 @@ Edit the existing `.poly/agent/poly.json`:
 	"google": { "enabled": false },
 	"kimiApiKey": false,
 	"zaiCodingPlan": false,
+	"context": { "catchUp": true },
 	"memory": { "enabled": false, "sharedWings": [], "contextBudget": 12000 }
 }
 ```
@@ -44,6 +45,17 @@ These commands open or restore a native ACP session and register its models for 
 Model listing itself does not start an ACP runtime.
 If `session/load` fails or is unavailable, the command reports how to use its `new` argument explicitly.
 Pi history and saved handoffs remain available.
+
+By default, catch-up sends earlier turns from other models in the current Pi branch to Claude or Gemini as part of your prompt, and you can turn it off with `context.catchUp: false`.
+The labelled history block is limited to 16,000 UTF-8 bytes, including labels and omission counts.
+It includes user and assistant text and tool-call names.
+It excludes system prompts, thinking, images, tool output bodies and Poly custom entries.
+Selection keeps the first missed user message and newest turns, with labelled excerpts when a historical turn is too large.
+The block reports how many earlier turns were omitted.
+Your typed text follows unchanged and is never shortened for history.
+A new ACP session receives selected context from the whole branch.
+A restored or already-used session receives only turns after that provider's last assistant message.
+`/handoff`, `/handoff-use` and `/memory-save` remain available for curated context.
 
 ## Claude modes
 

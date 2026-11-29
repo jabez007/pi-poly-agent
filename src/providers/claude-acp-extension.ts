@@ -18,6 +18,7 @@ export function registerClaudeAcp(
 	input = directPrompts(pi),
 ): void {
 	let session: AcpSession | undefined;
+	let currentContext: ExtensionContext | undefined;
 	let binding: { sessionId: string; cwd: string } | undefined;
 	const check = (ctx: ExtensionContext) =>
 		assertRequest(CLAUDE_ACP_PROVIDER, loadPolicy(profile), ctx.hasUI && ctx.mode === "tui");
@@ -43,7 +44,10 @@ export function registerClaudeAcp(
 			assertRequest(CLAUDE_ACP_PROVIDER, loadPolicy(profile), true);
 			const prompt = input.consume(CLAUDE_ACP_PROVIDER);
 			if (!session) throw new Error("Run /poly-claude-discover first");
-			return acpStream(session, model, transcript, options, prompt);
+			return acpStream(session, model, transcript, options, prompt, {
+				enabled: loadPolicy(profile).context?.catchUp,
+				report: (message) => currentContext?.ui.notify(message, "info"),
+			});
 		},
 	});
 	pi.registerProvider(CLAUDE_ACP_PROVIDER, configure());
@@ -112,6 +116,7 @@ export function registerClaudeAcp(
 		},
 	});
 	pi.on("session_start", async (_event, ctx) => {
+		currentContext = ctx;
 		session?.close();
 		session = undefined;
 		binding = undefined;

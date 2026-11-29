@@ -212,11 +212,12 @@ export function configModels(
 	return options.map((option) => ({ id: option.value, name: option.name, configId: config.id }));
 }
 
-/** One official session per Pi session in this process. No hidden cross-provider state transfer. */
+/** One official session per Pi session; Pi supplies any user-initiated catch-up context. */
 export class AcpSession {
 	private port?: AcpPort;
 	private session?: NewSessionResponse;
 	private active = false;
+	private nativeHistory = false;
 	private aborted?: AbortSignal;
 	private update: (event: SessionNotification) => void = () => {};
 
@@ -235,6 +236,10 @@ export class AcpSession {
 	async discover(fresh = false): Promise<ReturnType<typeof discoveredModels>> {
 		await this.ensureSession(fresh);
 		return discoveredModels(this.session!, this.runtime);
+	}
+
+	get hasConversationHistory(): boolean {
+		return this.nativeHistory;
 	}
 
 	private async ensureSession(fresh: boolean): Promise<void> {
@@ -286,6 +291,7 @@ export class AcpSession {
 				this.recovery!.report(
 					"Official ACP session/load succeeded; local Pi history remains authoritative.",
 				);
+				this.nativeHistory = true;
 				return { ...loaded, sessionId: saved.sessionId };
 			} catch (error) {
 				this.recovery!.report(
@@ -330,6 +336,7 @@ export class AcpSession {
 		text: string,
 		signal: AbortSignal | undefined,
 		update: (event: SessionNotification) => void,
+		onStart?: () => void,
 	): Promise<string> {
 		if (this.active) throw new Error("ACP already has an active user turn");
 		if (!this.session)
@@ -354,6 +361,8 @@ export class AcpSession {
 				{ sessionId: this.session!.sessionId, configId: selected.configId, value: model },
 				{ signal },
 			);
+			onStart?.();
+			this.nativeHistory = true;
 			const result = await this.port!.request(
 				"session/prompt",
 				{ sessionId: this.session!.sessionId, prompt: [{ type: "text", text }] },
@@ -375,5 +384,6 @@ export class AcpSession {
 		this.port?.close();
 		this.port = undefined;
 		this.session = undefined;
+		this.nativeHistory = false;
 	}
 }

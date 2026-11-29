@@ -102,7 +102,10 @@ export default async function polyExtension(
 			assertRequest(ACP_PROVIDER, loadPolicy(profile), true);
 			const prompt = input.consume(ACP_PROVIDER);
 			if (!acp) throw new Error("Run /poly-google-discover first");
-			return acpStream(acp, model, context, options, prompt);
+			return acpStream(acp, model, context, options, prompt, {
+				enabled: loadPolicy(profile).context?.catchUp,
+				report: (message) => ctx.ui.notify(message, "info"),
+			});
 		},
 	});
 	pi.registerProvider(ACP_PROVIDER, googleConfig());

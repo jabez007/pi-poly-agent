@@ -15,6 +15,7 @@ export interface Policy {
 	google: Activation;
 	kimiApiKey: boolean;
 	zaiCodingPlan: boolean;
+	context?: { catchUp: boolean };
 	memory: { enabled: boolean; sharedWings: string[]; contextBudget?: number };
 }
 
@@ -25,6 +26,7 @@ export function defaultPolicy(): Policy {
 		google: { enabled: false },
 		kimiApiKey: false,
 		zaiCodingPlan: false,
+		context: { catchUp: true },
 		memory: { enabled: false, sharedWings: [] },
 	};
 }
@@ -69,8 +71,17 @@ export function validatePolicy(value: unknown): Policy {
 		google: activation(p.google ?? defaults.google),
 		kimiApiKey,
 		zaiCodingPlan,
+		context: contextPolicy(p.context),
 		memory: memoryPolicy(p.memory ?? defaults.memory),
 	};
+}
+function contextPolicy(value: Policy["context"]): { catchUp: boolean } {
+	if (value === undefined) return { catchUp: true };
+	if (!value || typeof value !== "object" || Array.isArray(value))
+		throw new Error("Context settings must be an object");
+	if (value.catchUp !== undefined && typeof value.catchUp !== "boolean")
+		throw new Error("context.catchUp must be boolean");
+	return { catchUp: value.catchUp ?? true };
 }
 function claudeActivation(value: Policy["claude"]): Policy["claude"] {
 	const mode = value.mode ?? "acp";

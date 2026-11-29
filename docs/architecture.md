@@ -44,7 +44,7 @@ A failed load preserves history and requires explicit authorization for a new se
 
 [`src/policy.ts`](../src/policy.ts) validates the retained configuration and checks runtime activation and billing environments.
 [`src/providers/direct-input.ts`](../src/providers/direct-input.ts) supplies the shared direct-input check.
-ACP adapters receive only the fresh user prompt.
+ACP adapters receive the fresh user prompt with optional bounded catch-up context from the current Pi branch.
 The bridge uses Pi's transcript and tools for the current human-initiated turn.
 Claude ACP sends no tools, system prompt or metadata override.
 Native runtime modes remain user-selectable.

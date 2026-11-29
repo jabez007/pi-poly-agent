@@ -20,7 +20,7 @@ Claude and Gemini are off by default in `.poly/agent/poly.json`.
   ACP is the default; `claude.mode: "bridge"` selects the alternative Pi tool loop.
 - Gemini: run `agy` yourself and sign in, set `google.enabled` to `true`, then use `/poly-google-discover` inside Pi.
 
-Use `/handoff` to review context, switch with `/model`, then `/handoff-use` to prepare the editor for your next submission.
+By default, Claude and Gemini catch up on missed turns with your next prompt. Use `/handoff` and `/handoff-use` for curated context.
 MemPalace is optional.
 
 See [provider settings](docs/providers.md), [native Pi resources](docs/pi-ecosystem.md), [Herdr setup](docs/herdr.md) and [migration to v0.6](docs/migration-v060.md).

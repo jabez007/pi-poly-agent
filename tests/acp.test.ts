@@ -104,7 +104,7 @@ test("model discovery selects official ACP and forces prompting mode", async () 
 	assert.equal(f.calls.length, 4);
 });
 
-test("mock ACP streams through Pi without forwarding private transcript or system prompts", async () => {
+test("mock ACP streams a direct prompt through Pi with no earlier history", async () => {
 	const f = fixture();
 	const model = {
 		id: "gemini-fixture",

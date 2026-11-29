@@ -147,13 +147,13 @@ function legacyNotice(profile: string, value: any): void {
 		"orchestration",
 		"policy",
 		"providers",
-		"context",
 		"ui",
 	].some((field) => Object.hasOwn(value, field));
+	const oldContext = value.context && Object.keys(value.context).some((key) => key !== "catchUp");
 	const oldFiles = ["platform.json", "orchestration.json", "integrations.json"].some((file) =>
 		existsSync(join(profile, file)),
 	);
-	if (oldActivation || oldConfiguration || oldFiles) {
+	if (oldActivation || oldConfiguration || oldFiles || oldContext) {
 		noticed.add(profile);
 		console.warn("v0.6 ignores retired orchestration and runtime-review configuration.");
 	}
