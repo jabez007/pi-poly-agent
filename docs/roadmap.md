@@ -16,7 +16,7 @@ Workers, worktrees, review gates, agent recipes and workflow execution have been
 The automated suite uses mocked providers, local protocol fixtures and native Pi resource fixtures.
 It does not establish live subscription compatibility or Anthropic endorsement.
 Live Claude, Gemini, Codex, Kimi and Z.AI usage needs separate owner testing.
-A supervised Herdr 0.9.5 restart restored Poly through its launcher using a temporary profile and no provider authentication.
+A supervised restart with Herdr 0.9.5 and Poly commit `212c0e9` restored the same Pi session through `poly launch` using a temporary profile and no provider authentication.
 Daily use with authenticated models still needs owner testing.
 
 The next useful work is supervised provider qualification and reporting concrete model-switching or handoff failures.
