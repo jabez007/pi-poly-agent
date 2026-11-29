@@ -1,53 +1,94 @@
-# Run Pi Poly Agent in Herdr
+# Run Poly in Herdr
 
-Install Herdr using its [installation guide](https://herdr.dev/tui/docs/install/):
+Install Herdr using its [installation guide](https://herdr.dev/tui/docs/install/).
+Custom resume commands require Herdr 0.9.2 or later, as described in [Add Herdr support to your agent](https://herdr.dev/tui/docs/add-herdr-support/).
 
-```bash
-curl -fsSL https://herdr.dev/install.sh | sh
-```
+## Set up the Poly command
 
-From the Pi Poly Agent checkout, bootstrap its profile and install Herdr's native Pi integration:
+From the Poly checkout, run:
 
 ```bash
 npm run bootstrap
-PI_CODING_AGENT_DIR="$PWD/.poly/agent" herdr integration install pi
+npm link
 ```
 
-Herdr documents the command and directory override in [Pi integration](https://herdr.dev/tui/docs/integrations/).
-The extension goes into this profile, rather than your personal Pi profile.
-No Poly-specific Herdr adapter is required.
+Keep the checkout and its dependencies installed, and keep your npm prefix's bin directory on `PATH`.
+`poly` uses this checkout's CLI and `tsx`, regardless of the current directory.
+`npm start` remains available.
 
-Start Herdr as described in its [quick start](https://herdr.dev/tui/docs/quick-start/):
+If you previously installed Herdr's official Pi integration in this profile, remove it to avoid competing state reporters:
+
+```bash
+PI_CODING_AGENT_DIR="$PWD/.poly/agent" herdr integration uninstall pi
+```
+
+Herdr documents the uninstall command and profile override in [Integrations](https://herdr.dev/tui/docs/integrations/).
+Poly's doctor warns when that integration file remains in the profile.
+
+Start [Herdr](https://herdr.dev/tui/docs/quick-start/) and run Poly in a pane:
 
 ```bash
 herdr
+poly launch --project /absolute/path/to/your/project --trust-native-resources
 ```
 
-In a pane, run the managed launcher from the Poly checkout:
+Review executable Pi resources before acknowledging trust.
+For another Poly profile, add `--profile /absolute/path/to/profile`.
+
+## Restore a pane
+
+Poly reports state only inside a Herdr TUI pane.
+It reports Pi's runtime identity and uses display metadata to show `poly`.
+For managed launches, it also reports a command that returns through `poly launch` with the project and Pi session file.
+The command preserves an explicit `--profile` and `--trust-native-resources` choice.
+Pi restores the recorded model when it is available with configured authentication, so the command does not override the model.
+Herdr's [resume protocol](https://herdr.dev/tui/docs/add-herdr-support/#report-the-resume-command) describes replaying that command after a server restart.
+
+Claude and Gemini still require `/poly-claude-discover` or `/poly-google-discover` and your confirmation.
+Restoring Pi history does not reconnect those runtimes or send a prompt.
+
+A plain Pi launch reports state without a Poly resume command.
+Herdr refuses resume arguments containing apostrophes or control characters, more than 64 arguments, or more than 8 KiB in total.
+Poly omits an invalid command and doctor warns about invalid project or profile arguments without naming the path.
+If no resume command was reported, stop Pi and restart manually from the Poly checkout:
 
 ```bash
-npm start -- --project /absolute/path/to/your/project --trust-native-resources
+poly launch --project /absolute/path/to/project --session /absolute/path/to/session.jsonl --profile /absolute/path/to/profile --trust-native-resources
 ```
 
-Review installed resources before acknowledging trust.
-The [quick start](https://herdr.dev/tui/docs/quick-start/) explains panes, detach and reattachment.
-Herdr's [integration guide](https://herdr.dev/tui/docs/integrations/) describes native Pi state reporting and supported restoration.
-Poly leaves those responsibilities with Herdr and Pi.
+Herdr allows users to disable restoration with `resume_agents_on_restore = false`; see [Session state and restore](https://herdr.dev/tui/docs/session-state/).
 
-Herdr [restores Pi with `pi --session <path-or-id>`](https://herdr.dev/tui/docs/session-state/#native-agent-session-restore), without Poly's `--project` flag.
-Pi loads resources from `PI_CODING_AGENT_DIR`, or `~/.pi/agent` when it is unset; the session reference does not select Poly's profile.
-If the restored pane lost the profile, stop Pi and restart it from the Poly checkout:
+## Check restoration
+
+Use a separate named session, following Herdr's [integration check](https://herdr.dev/tui/docs/add-herdr-support/#check-your-integration):
+
+1. Run `herdr --session poly-test`.
+2. Run `poly launch --project /absolute/path/to/project` in a pane.
+3. From another terminal, run `herdr session stop poly-test`.
+4. Run `herdr --session poly-test` again.
+5. Check that the pane returns through Poly to the same Pi session.
+
+## Review changes
+
+The optional [pi-git-diff](https://github.com/max-miller1204/pi-git-diff) 0.1.1 package is MIT licensed.
+From the Poly checkout, install it into Poly's profile with:
 
 ```bash
-npm start -- --project /absolute/path/to/your/project --session /absolute/path/to/session.jsonl --trust-native-resources
+npm run pi -- install npm:pi-git-diff@0.1.1
 ```
+
+This version loads with pinned Pi 1.5.2, and its `/diff` command does not clash with a Poly command.
+Run `/diff` to inspect staged, unstaged and untracked Git changes.
+It reads Git, so it also shows changes Claude Code and Gemini write through ACP.
+Extensions that listen only to Pi's edit tools miss those ACP tool operations.
+The viewer labels truncated patches and keeps reviewed marks only for the current viewer session.
+Use `lazygit` or `git` in another Herdr pane for Git actions.
+No Poly review or integration gate is added.
 
 ## Choose helper providers yourself
 
 Start Claude and Gemini panes yourself.
-Use only Codex, Kimi or Z.AI for helpers that agents start with [`herdr agent start`](https://herdr.dev/tui/docs/cli-reference/#agents) and drive with [`herdr agent prompt`](https://herdr.dev/tui/docs/cli-reference/#agents).
+Use only Codex, Kimi or Z.AI for helpers started with [`herdr agent start`](https://herdr.dev/tui/docs/cli-reference/#agents) and driven with [`herdr agent prompt`](https://herdr.dev/tui/docs/cli-reference/#agents).
 `herdr agent prompt` types into a pane, so Poly cannot distinguish it from your typing in a Claude or Gemini pane.
-Pi Poly Agent cannot enforce provider selection inside Herdr or distinguish agent-sent terminal input from your keystrokes.
-
-Herdr's [terminal runtime](https://herdr.dev/core/) supports background terminals and several machines.
-It does not add Poly's retired sandbox or independent-review integration gate.
+Poly cannot enforce provider selection inside Herdr.
+Herdr does not replace Poly's retired sandbox or independent-review integration gate.

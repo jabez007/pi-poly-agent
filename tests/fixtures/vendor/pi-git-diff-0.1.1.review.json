@@ -1,0 +1,8 @@
+{
+  "name": "pi-git-diff",
+  "version": "0.1.1",
+  "license": "MIT",
+  "source": "https://registry.npmjs.org/pi-git-diff/-/pi-git-diff-0.1.1.tgz",
+  "integrity": "sha512-JidJB+F4klid+NX0LsAWXig8XzbwkpRc1RfVOCxfJ1tXIPCBmXKP+kW+gwDt6xi/Ltx0kGzMz9GyyrHOUb+xwA==",
+  "review": "Published archive inspected for local Git execution and native Pi command registration. Test-only fixture; no installation scripts or provider requests are used."
+}

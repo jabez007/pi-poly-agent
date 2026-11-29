@@ -24,6 +24,6 @@ Use `/handoff` to review context, switch with `/model`, then `/handoff-use` to p
 MemPalace is optional.
 
 See [provider settings](docs/providers.md), [native Pi resources](docs/pi-ecosystem.md), [Herdr setup](docs/herdr.md) and [migration to v0.6](docs/migration-v060.md).
-Herdr handles background helpers and terminal sessions; Poly no longer manages workers, worktrees or review gates.
+Use `poly launch` in a [Herdr pane](docs/herdr.md) for managed session restoration; Herdr handles terminal sessions and background helpers.
 
 GPL-3.0-or-later; see [LICENSE](LICENSE).
