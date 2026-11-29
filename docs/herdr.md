@@ -116,6 +116,7 @@ poly delegate wait <delegate-id>
 The first command prints an ID after submitting the task and does not wait for the answer.
 `wait` prints the ID, model and pane, followed by the last settled assistant answer.
 Its default timeout is 540 seconds; a timeout reports the Herdr state, exits with code 2 and permits another `wait` with the same ID.
+From Claude Code, request a [Bash timeout](https://code.claude.com/docs/en/env-vars) of `600000` ms for `wait`, or pass `--timeout` below the Bash timeout used by that call.
 Claude Code applies its own Bash permission rules to these commands and asks for approval when those rules require it.
 Poly adds no tool to Claude Code.
 The child pane is a normal Poly session that you can read and type into.

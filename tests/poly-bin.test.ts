@@ -16,6 +16,9 @@ import { spawnSync } from "node:child_process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { test, type TestContext } from "node:test";
+import timers from "node:timers/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { main } from "../scripts/cli.ts";
 import { bootstrap } from "../src/profile.ts";
 
 test("poly bin reaches the existing CLI from outside the checkout", (t) => {
@@ -249,6 +252,10 @@ test("delegate help explains start, wait, native targets and completion", async 
 	assert.match(r.stdout, /delegate --model/);
 	assert.match(r.stdout, /delegate wait/);
 	assert.match(r.stdout, /540/);
+	assert.match(
+		r.stdout,
+		/Claude Code.*Bash timeout of 600000 ms.*wait.*--timeout.*below.*Bash timeout/,
+	);
 	assert.deepEqual(f.calls(), []);
 });
 
@@ -290,4 +297,41 @@ test("delegate refuses unsafe returned checkout paths before sending terminal in
 	assert.match(r.stderr, /apostrophe/i);
 	assert.equal(f.calls().length, 1);
 	assert.ok(!existsSync(join(f.profile, "delegates")));
+});
+
+test("delegate wait without a timeout retains a 540-second deadline", async (t) => {
+	const f = await delegateFixture(t);
+	const started = await f.run(["--model", "openai-codex/fixture", "Task"]);
+	assert.equal(started.code, 0, started.stderr);
+	const id = started.stdout.trim();
+	for (const key of ["HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH"]) {
+		const saved = process.env[key];
+		process.env[key] = f.env[key];
+		t.after(() => {
+			if (saved === undefined) delete process.env[key];
+			else process.env[key] = saved;
+		});
+	}
+	let reads = 0;
+	t.mock.method(Date, "now", () => (reads++ === 0 ? 0 : 539950));
+	const stop = new Error("Stop after observing the remaining deadline");
+	t.mock.method(timers, "setTimeout", (milliseconds: number) => {
+		assert.equal(milliseconds, 50, "At 539950ms the default wait must have exactly 50ms left");
+		throw stop;
+	});
+	syncBuiltinESMExports();
+	t.after(() => {
+		t.mock.restoreAll();
+		syncBuiltinESMExports();
+	});
+	await assert.rejects(
+		main(["delegate", "wait", id, "--profile", f.profile]),
+		(error) => error === stop,
+	);
+	assert.equal(reads, 2);
+	assert.equal(
+		f.calls().length,
+		4,
+		"Observing the deadline must not call Herdr or submit another task",
+	);
 });

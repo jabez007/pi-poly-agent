@@ -241,6 +241,7 @@ Only panes created by this command receive input. A blocked startup needs your a
 Prints a delegate ID immediately after submitting the task; it does not wait for the answer.
 poly delegate wait <id> [--timeout <seconds>]
 Waits for a settled answer file, not just an idle pane. Default timeout: 540 seconds.
+From Claude Code, request a Bash timeout of 600000 ms for wait, or pass --timeout below the Bash timeout you use.
 Timeout exits with code 2 and reports Herdr state; run wait again with the same ID.
 Children cannot delegate. Run inside Herdr with the calling Poly profile in PI_POLY_PROFILE.
 `;
