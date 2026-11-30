@@ -115,6 +115,26 @@ Use `lazygit` or `git` in another Herdr pane for Git actions.
 After committing with `lazygit` or `git`, open a pull request with [`gh pr create`](https://cli.github.com/manual/gh_pr_create).
 No Poly review or integration gate is added.
 
+## Undo a turn
+
+The optional [pi-undo-redo](https://github.com/Yueby/pi-undo-redo) 0.1.4 package is MIT licensed.
+From the Poly checkout, install it into Poly's profile with:
+
+```bash
+npm run pi -- install npm:pi-undo-redo@0.1.4
+```
+
+After a turn finishes, run `/undo` to restore its changed files and move Pi's conversation branch back.
+Use `/redo` to reapply it.
+In a Git repository, its Git snapshots capture Bash and ACP file changes, including Claude Code's and Gemini's edits.
+Ignored untracked files and oversized untracked files are excluded.
+Outside Git, only paths touched by Pi's `write` and `edit` tools are covered, so ACP edits are not covered.
+Install only one of `pi-undo-redo` and `@ian-pascoe/pi-git-checkpoints`, because both restore files on `/tree`.
+Default snapshots live under `<profile>/state/pi-undo-redo` and retain file contents.
+
+When using ACP, undo does not rewind Claude Code's or Gemini's own session history.
+Catch-up on the next ACP prompt can resend earlier turns that the runtime already saw.
+
 ## Choose helper providers yourself
 
 Start Claude and Gemini panes yourself.
