@@ -71,6 +71,32 @@ Use a separate named session, following Herdr's [integration check](https://herd
 4. Run `herdr --session poly-test` again.
 5. Check that the pane returns through Poly to the same Pi session.
 
+## Work in a separate worktree
+
+Create a worktree for your own thread with Herdr's [worktree commands](https://herdr.dev/tui/docs/cli-reference/#worktrees):
+
+```bash
+herdr worktree create --cwd /absolute/path/to/project --branch my-change --base main
+```
+
+The response gives the workspace ID in `result.workspace.workspace_id` and checkout path in `result.worktree.path`.
+`herdr worktree list --cwd /absolute/path/to/project` lists checkout `path` values and an `open_workspace_id` for each open workspace.
+Select the new workspace's pane and run:
+
+```bash
+poly launch --project /absolute/path/to/checkout
+```
+
+With restoration enabled and a valid Poly resume command reported, Herdr restores this pane like one in the main checkout.
+Herdr's [restore rules](https://herdr.dev/tui/docs/session-state/#native-agent-session-restore) apply across workspaces and tabs.
+After saving your work and quitting Poly, remove the checkout with:
+
+```bash
+herdr worktree remove --workspace <workspace-id>
+```
+
+Removal leaves the branch and refuses a dirty checkout unless forced.
+
 ## Review changes
 
 The optional [pi-git-diff](https://github.com/max-miller1204/pi-git-diff) 0.1.1 package is MIT licensed.
@@ -86,6 +112,7 @@ It reads Git, so it also shows changes Claude Code and Gemini write through ACP.
 Extensions that listen only to Pi's edit tools miss those ACP tool operations.
 The viewer labels truncated patches and keeps reviewed marks only for the current viewer session.
 Use `lazygit` or `git` in another Herdr pane for Git actions.
+After committing with `lazygit` or `git`, open a pull request with [`gh pr create`](https://cli.github.com/manual/gh_pr_create).
 No Poly review or integration gate is added.
 
 ## Choose helper providers yourself
