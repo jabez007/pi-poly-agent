@@ -124,15 +124,19 @@ From the Poly checkout, install it into Poly's profile with:
 npm run pi -- install npm:pi-undo-redo@0.1.4
 ```
 
-After a turn finishes, run `/undo` to restore its changed files and move Pi's conversation branch back.
+After a turn using Pi's tools finishes, run `/undo` to restore its changed files and move Pi's conversation branch back.
 Use `/redo` to reapply it.
-In a Git repository, its Git snapshots capture Bash and ACP file changes, including Claude Code's and Gemini's edits.
+In a Git repository, its Git snapshots capture changes made through Pi's Bash tool.
+Version 0.1.4 does not detect Poly's ACP tool operations, so `/undo` can move the conversation back without reverting Claude Code's or Gemini's files.
+Inspect and revert those file changes with Git.
 Ignored untracked files and oversized untracked files are excluded.
 Outside Git, only paths touched by Pi's `write` and `edit` tools are covered, so ACP edits are not covered.
 Install only one of `pi-undo-redo` and `@ian-pascoe/pi-git-checkpoints`, because both restore files on `/tree`.
 Default snapshots live under `<profile>/state/pi-undo-redo` and retain file contents.
+Run `/undo-cleanup` to prune older snapshot references while keeping the newest 256 and any still referenced by the current session.
 
 When using ACP, undo does not rewind Claude Code's or Gemini's own session history.
+In your next prompt, tell the runtime that the last turn was undone and its file changes were reverted.
 Catch-up on the next ACP prompt can resend earlier turns that the runtime already saw.
 
 ## Choose helper providers yourself
