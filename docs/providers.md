@@ -41,6 +41,7 @@ Poly does not start client-side login, Console login or provider-routing methods
 Missing native login produces guidance naming the native login command.
 
 Run `/poly-claude-discover` or `/poly-google-discover` once and confirm startup to discover models.
+If `/model` still shows the placeholder after discovery, press Tab to switch from scoped to all models and select a discovered model without relaunching.
 Successful discovery remembers only model IDs and names in the profile's `acp-models.json`, keyed by provider.
 Enabled ACP providers register remembered models for `/model` at launch without starting a runtime.
 When you submit a prompt and that runtime is not running, Poly asks "Start Claude Code?" or "Start Antigravity?" once.
