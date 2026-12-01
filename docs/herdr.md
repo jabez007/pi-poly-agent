@@ -187,6 +187,7 @@ The CLI uses [`pane split` and `pane run`](https://herdr.dev/tui/docs/cli-refere
 Only the new pane returned by the creation command receives launch input and the task.
 A blocked child receives no task; answer its question in the reported pane.
 Startup waits for a detected Pi agent to become idle for at most 30 seconds.
+A startup failure can leave the created pane and delegate record behind; inspect the pane before retrying.
 Completion instead requires the answer file; an idle pane alone is not completion.
 
 Delegate metadata is stored in `<profile>/delegates/<id>/record.json`, and the answer is stored in `result.txt` beside it.

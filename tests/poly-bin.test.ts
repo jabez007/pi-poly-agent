@@ -61,12 +61,17 @@ async function delegateFixture(t: TestContext) {
 import {appendFileSync,readFileSync} from 'node:fs';
 const a=process.argv.slice(2); appendFileSync(process.env.FAKE_LOG,JSON.stringify(a)+'\\n');
 const c=JSON.parse(readFileSync(process.env.FAKE_CONFIG,'utf8'));
-if(a[0]==='agent'&&a[1]==='get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found'){console.error(JSON.stringify({error:{code:'agent_not_found'}}));process.exit(1);}}
+const command=a.slice(0,2).join(' ');
+const id=command==='pane run'?'cli:request':'cli:'+a.slice(0,2).join(':');
+const fail=code=>{console.error(JSON.stringify({id,error:{code,message:'Fixture refusal'}}));process.exit(1);};
+if(c.fail===command)fail('fixture_error');
+if(c.empty===command||command==='pane run')process.exit(0);
+if(command==='agent get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found')fail('agent_not_found');}
 let result={};
 if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:c.pane||'w2:p3'}};
 if(a[0]==='worktree'&&a[1]==='create')result={root_pane:{pane_id:'w8:p4'},worktree:{path:c.checkout}};
 if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:'pi',pane_id:a[2],agent_status:c.state}};
-console.log(JSON.stringify({result}));
+console.log(JSON.stringify({id,result}));
 `,
 	);
 	chmodSync(fake, 0o700);
@@ -151,19 +156,75 @@ test("delegate worktree uses the returned root pane and checkout without trustin
 		"Inspect this task",
 	]);
 	assert.equal(r.code, 0, r.stderr);
-	assert.deepEqual(f.calls()[0], [
-		"worktree",
-		"create",
-		"--cwd",
-		f.root,
-		"--branch",
-		"fix/example",
-		"--no-focus",
+	const id = r.stdout.trim();
+	assert.match(id, /^[0-9a-f-]{36}$/);
+	assert.deepEqual(f.calls(), [
+		["worktree", "create", "--cwd", f.root, "--branch", "fix/example", "--no-focus"],
+		[
+			"pane",
+			"run",
+			"w8:p4",
+			[
+				"poly",
+				"launch",
+				"--project",
+				f.checkout,
+				"--model",
+				"kimi-coding/fixture",
+				"--delegate-result",
+				join(f.profile, "delegates", id, "result.txt"),
+				"--profile",
+				f.profile,
+			]
+				.map((value) => `'${value}'`)
+				.join(" "),
+		],
+		["agent", "get", "w8:p4"],
+		["agent", "prompt", "w8:p4", "Inspect this task"],
 	]);
-	assert.equal(f.calls()[1][2], "w8:p4");
-	assert.ok(f.calls()[1][3].includes(`'--project' '${f.checkout}'`));
-	assert.deepEqual(f.calls().at(-1), ["agent", "prompt", "w8:p4", "Inspect this task"]);
 });
+
+test("delegate refuses a failed pane run without submitting a task and retains its record", async (t) => {
+	const f = await delegateFixture(t);
+	writeFileSync(f.config, JSON.stringify({ fail: "pane run" }));
+	const r = await f.run(["--model", "openai-codex/fixture", "Task"]);
+	assert.equal(r.code, 1);
+	assert.equal(r.stdout, "");
+	assert.equal(
+		r.stderr.trim(),
+		"Herdr command failed; inspect the pane or server before retrying.",
+	);
+	assert.deepEqual(
+		f.calls().map((call: string[]) => call.slice(0, 2)),
+		[
+			["pane", "split"],
+			["pane", "run"],
+		],
+	);
+	const records = fs.readdirSync(join(f.profile, "delegates"));
+	assert.equal(records.length, 1);
+	assert.equal(
+		JSON.parse(readFileSync(join(f.profile, "delegates", records[0], "record.json"), "utf8")).pane,
+		"w2:p3",
+	);
+});
+
+for (const command of ["pane split", "worktree create"]) {
+	test(`delegate refuses empty ${command} output before launching a pane`, async (t) => {
+		const f = await delegateFixture(t);
+		writeFileSync(f.config, JSON.stringify({ empty: command }));
+		const flags = command === "worktree create" ? ["--worktree", "fix/example"] : [];
+		const r = await f.run(["--model", "openai-codex/fixture", ...flags, "Task"]);
+		assert.equal(r.code, 1);
+		assert.equal(r.stdout, "");
+		assert.equal(
+			r.stderr.trim(),
+			"Herdr command failed; inspect the pane or server before retrying.",
+		);
+		assert.equal(f.calls().length, 1);
+		assert.ok(!existsSync(join(f.profile, "delegates")));
+	});
+}
 
 for (const reason of [
 	"claude-acp",

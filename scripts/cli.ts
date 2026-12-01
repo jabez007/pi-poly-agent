@@ -320,6 +320,8 @@ async function herdr(args: string[], startup = false, timeout = 5000): Promise<a
 			killSignal: "SIGKILL",
 			maxBuffer: 1024 * 1024,
 		});
+		// Herdr's pane run acknowledges success through its exit code alone.
+		if (args.slice(0, 2).join(" ") === "pane run") return;
 		const response = JSON.parse(result.stdout);
 		if (response.error) {
 			if (startup && response.error.code === "agent_not_found") return;
