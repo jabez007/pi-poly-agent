@@ -1,5 +1,6 @@
 import { CODEX_ACP_PROVIDER, assertEnvironment } from "../policy.ts";
 import { runtimePath } from "../profile.ts";
+import { delegateResultFromLaunch } from "../herdr-resume.ts";
 import {
 	AcpRuntimeError,
 	adapterCommand,
@@ -12,7 +13,9 @@ export const CODEX_LOGIN_MESSAGE = "Codex is not logged in. Run codex login, the
 export const CODEX_ACP_RUNTIME: AcpRuntime = {
 	provider: CODEX_ACP_PROVIDER,
 	discoveryCommand: "poly-codex-discover",
-	initialMode: "read-only",
+	get initialMode() {
+		return delegateResultFromLaunch() ? "workspace-write" : "read-only";
+	},
 	command: (activation) => {
 		assertEnvironment(CODEX_ACP_PROVIDER);
 		const command = adapterCommand(
@@ -21,7 +24,10 @@ export const CODEX_ACP_RUNTIME: AcpRuntime = {
 			runtimePath(activation, "codex"),
 			"CODEX_PATH",
 		);
-		return { ...command, env: { ...command.env, INITIAL_AGENT_MODE: "read-only" } };
+		return {
+			...command,
+			env: { ...command.env, INITIAL_AGENT_MODE: CODEX_ACP_RUNTIME.initialMode },
+		};
 	},
 	login: async (initialized, request) => {
 		if (!initialized.agentCapabilities?.auth?.status)

@@ -43,6 +43,7 @@ Poly will report `poly` once Herdr keeps those commands.
 For managed launches, it also reports a command that returns through `poly launch` with the project and Pi session file.
 The command preserves an explicit `--profile` and `--trust-native-resources` choice.
 Other launch flags such as `-e`, `--extension`, `--skill` and `--delegate-result` are not preserved, so restored panes start without those flags or delegate-result writing.
+A restored Codex ACP pane therefore starts in interactive `read-only` mode.
 Pi restores the recorded model when it is available with configured authentication, so the command does not override the model.
 Herdr's [resume protocol](https://herdr.dev/tui/docs/add-herdr-support/#report-the-resume-command) describes replaying that command after a server restart.
 
@@ -176,10 +177,12 @@ The child pane is a normal Poly session that you can read and type into.
 
 Only `openai-codex`, `codex-acp`, `kimi-coding` and `zai` targets are accepted.
 For Codex ACP, enable `codex`, run `codex login` and discover models with `/poly-codex-discover` first.
+Codex ACP delegates use `workspace-write` to edit workspace files without per-file approvals.
+Requests for broader file or network access ask in the child pane.
 Kimi key use requires `kimiApiKey`, and Z.AI requires `zaiCodingPlan`.
 Run inside Herdr with the calling profile in `PI_POLY_PROFILE`; delegated children cannot start more children.
 Without a worktree, the child shares the project directory.
-Add `--worktree <branch>` to ask Herdr for a separate checkout.
+Use `--worktree <branch>` for tasks that change files, so Herdr creates a separate checkout.
 The CLI never passes `--trust-repository`.
 It validates the returned checkout path before launching Poly there.
 Afterwards, inspect your changes and use [`herdr worktree remove --workspace <workspace-id>`](https://herdr.dev/tui/docs/cli-reference/#worktrees) to remove the checkout.

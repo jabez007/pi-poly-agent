@@ -57,7 +57,9 @@ Confirmation opens or restores the native session before sending your prompt.
 Declining starts nothing and reports that the prompt was not sent.
 Enabled Codex ACP starts or restores on its next input without that confirmation.
 It accepts generated input and `poly delegate` targets as well as interactive prompts.
-Codex starts in its `read-only` mode and sends approval requests to the shared single-use permission UI.
+Interactive Codex starts in `read-only`.
+Launcher-owned delegated children start in `workspace-write`.
+Both modes send approval requests to the shared single-use permission UI.
 Poly uses the configured `codex` executable through `CODEX_PATH`, rather than the adapter's bundled fallback executable.
 If your remembered selection is absent from discovery, Poly registers the new list and asks you to choose again with `/model` without sending the prompt.
 The discovery commands remain available, including their `new` argument for explicitly starting a fresh session.

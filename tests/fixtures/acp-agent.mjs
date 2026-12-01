@@ -7,7 +7,7 @@ import { agent, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk"
 // Protocol fixture only. No provider runtime, account, or network connection.
 const fixture = JSON.parse(process.argv[3] || "{}");
 const codex = fixture.provider === "codex";
-const mode = codex ? "read-only" : "default";
+const mode = codex ? process.env.INITIAL_AGENT_MODE || "read-only" : "default";
 const model = codex ? "codex-fixture-process" : "gemini-fixture-process";
 let capture = { requests: [] };
 function record(method, params) {
@@ -17,7 +17,7 @@ function record(method, params) {
 const app = agent({ name: "fixture" })
 	.onRequest("initialize", ({ params }) => {
 		if (params.clientInfo.name !== "pi-poly-agent") throw new Error("Unexpected client identity");
-		capture = { ...params, requests: [] };
+		capture = { ...params, initialMode: process.env.INITIAL_AGENT_MODE, requests: [] };
 		record("initialize", params);
 		return {
 			protocolVersion: PROTOCOL_VERSION,
@@ -34,7 +34,10 @@ const app = agent({ name: "fixture" })
 		record("session/new", params);
 		return {
 			sessionId: "fixture-process",
-			modes: { currentModeId: mode, availableModes: [{ id: mode, name: "Ask" }] },
+			modes: {
+				currentModeId: mode,
+				availableModes: (fixture.availableModes || [mode]).map((id) => ({ id, name: "Ask" })),
+			},
 			configOptions: [
 				{
 					id: "model",

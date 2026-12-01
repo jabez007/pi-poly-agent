@@ -38,7 +38,9 @@ For ACP, set `context.catchUp` to `false` to send only your typed text.
 Remembered model listing does not start a runtime.
 Claude and Gemini first-prompt startup requires confirmation before their runtime is opened or restored.
 Enabled Codex ACP accepts generated input and starts without that confirmation.
-Codex starts in read-only mode; consequential permission requests use the same contextual single-use approval UI.
+Interactive Codex starts in `read-only`.
+A launcher-owned Codex ACP delegate starts in `workspace-write`, using the same parent-PID and result-marker check as result capture.
+Permission requests use the shared contextual single-use approval UI.
 The bridge may continue Pi tool results within that human-initiated turn.
 Turn completion, model changes and session changes clear the authorization.
 Generated handoffs only populate the editor.

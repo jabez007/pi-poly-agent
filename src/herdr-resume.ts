@@ -72,10 +72,15 @@ export function checkedDelegatePath(profile: string, file: string): string {
 	return path;
 }
 
+export function delegateResultFromLaunch(env: NodeJS.ProcessEnv = process.env): string | undefined {
+	return env.PI_POLY_LAUNCH === String(process.ppid)
+		? env.PI_POLY_DELEGATE_RESULT || undefined
+		: undefined;
+}
+
 export function registerDelegateResult(pi: ExtensionAPI, profile: string): void {
-	if (process.env.PI_POLY_LAUNCH !== String(process.ppid) || !process.env.PI_POLY_DELEGATE_RESULT)
-		return;
-	const requested = process.env.PI_POLY_DELEGATE_RESULT;
+	const requested = delegateResultFromLaunch();
+	if (!requested) return;
 	pi.on("agent_settled", async (_event, context) => {
 		let temporary: string | undefined;
 		try {
