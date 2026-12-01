@@ -136,7 +136,7 @@ Default snapshots live under `<profile>/state/pi-undo-redo` and retain file cont
 Run `/undo-cleanup` to prune older snapshot references while keeping the newest 256 and any still referenced by the current session.
 
 When using ACP, undo does not rewind Claude Code's or Gemini's own session history.
-In your next prompt, tell the runtime that the last turn was undone and its file changes were reverted.
+After reverting the files with Git, tell the runtime in your next prompt that you undid the last turn and reverted its file changes.
 Catch-up on the next ACP prompt can resend earlier turns that the runtime already saw.
 
 ## Choose helper providers yourself
