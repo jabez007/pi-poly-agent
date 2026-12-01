@@ -15,6 +15,39 @@ import { test } from "node:test";
 import { AcpSession, GOOGLE_ACP_RUNTIME, officialAcpFactory } from "../src/providers/acp.ts";
 import { CODEX_ACP_RUNTIME, CODEX_LOGIN_MESSAGE } from "../src/providers/codex-acp.ts";
 
+for (const mode of ["default", "read-only", "workspace-write", "auto"]) {
+	test(`ACP initialization failure identifies requested ${mode} mode`, async () => {
+		let closed = 0;
+		const methods: string[] = [];
+		const runtime = { ...GOOGLE_ACP_RUNTIME, initialMode: mode };
+		const session = new AcpSession(
+			async () => ({
+				request: async (method) => {
+					methods.push(method);
+					return { sessionId: "fixture", modes: { currentModeId: "default", availableModes: [] } };
+				},
+				notify: async () => {},
+				close: () => {
+					closed++;
+				},
+			}),
+			tmpdir(),
+			async () => undefined,
+			undefined,
+			runtime,
+		);
+		await assert.rejects(session.discover(), (error: Error) => {
+			assert.ok(
+				error.message.includes(`"${mode}"`),
+				`Expected requested mode "${mode}" in: ${error.message}`,
+			);
+			return true;
+		});
+		assert.deepEqual(methods, ["session/new"]);
+		assert.equal(closed, 1);
+	});
+}
+
 for (const kind of ["delegated", "interactive", "wrong-parent", "mode-unavailable"]) {
 	test(
 		kind === "mode-unavailable"

@@ -37,7 +37,7 @@ Use Pi's `/reload` after editing configuration.
 Executables come from `PATH` unless you set an absolute `claude.path`, `codex.path` or `google.path`.
 Poly does not check executable checksums or review revisions.
 
-On this Linux x64 system, the bundled Codex platform package occupies about 429 MiB, and `npm ci` installs it even when Codex ACP is disabled.
+On Linux x64, the bundled Codex platform package occupies about 429 MiB, and `npm ci` installs it even when Codex ACP is disabled.
 
 Run `codex login` yourself before Codex discovery.
 Run `claude auth login` yourself before Claude discovery.
@@ -67,6 +67,7 @@ Poly uses the configured `codex` executable through `CODEX_PATH`, rather than th
 Interactive Gemini uses `default`.
 Launcher-owned Gemini delegates use `auto`.
 The ACP runtime must offer the selected mode or startup is refused.
+The generic session-initialization error names the requested mode.
 Antigravity's [auto mode documentation](https://antigravity.google/docs/cli/headless#permissions-in-headless-mode) describes workspace edits and safe commands as automatic, with approval for outside-workspace writes and risky or irreversible actions.
 Native permission settings determine which actions ask; Poly forwards the requests that `agy` emits.
 If your remembered selection is absent from discovery, Poly registers the new list and asks you to choose again with `/model` without sending the prompt.

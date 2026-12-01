@@ -284,6 +284,7 @@ export class AcpSession {
 
 	private async ensureSession(fresh: boolean): Promise<void> {
 		if (this.session) return;
+		const modeId = this.runtime.initialMode ?? "default";
 		try {
 			this.port = await this.factory({
 				update: (event) => this.receive(event),
@@ -293,7 +294,6 @@ export class AcpSession {
 						: Promise.resolve({ outcome: { outcome: "cancelled" } }),
 			});
 			this.session = await this.openSession(fresh);
-			const modeId = this.runtime.initialMode ?? "default";
 			if (!this.session?.modes?.availableModes.some((mode) => mode.id === modeId))
 				throw new Error("Prompting mode unavailable");
 			await this.port.request(
@@ -304,8 +304,7 @@ export class AcpSession {
 			this.recovery?.save({ sessionId: this.session!.sessionId, cwd: this.cwd });
 		} catch (error) {
 			this.close();
-			const message =
-				"ACP session initialization failed. Check the executable, native login and default mode.";
+			const message = `ACP session initialization failed. Check the executable, native login and requested mode ${JSON.stringify(modeId)}.`;
 			throw this.runtime.error?.(error, message) || new Error(message);
 		}
 	}
