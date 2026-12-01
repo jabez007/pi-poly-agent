@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { CLIENT_INFO } from "../client-info.ts";
+import { CLIENT_INFO, DEPENDENCY_PINS } from "../client-info.ts";
 import { Readable, Writable } from "node:stream";
 import {
 	client,
@@ -54,9 +54,10 @@ export interface AcpRuntime {
 }
 
 export class AcpRuntimeError extends Error {}
-export function adapterCommand(name: string, version: string, executable: string, key: string) {
+export function adapterCommand(name: string, executable: string, key: string) {
+	const version = DEPENDENCY_PINS[name];
 	const manifest = createRequire(import.meta.url).resolve(`${name}/package.json`);
-	if (JSON.parse(readFileSync(manifest, "utf8")).version !== version)
+	if (!version || JSON.parse(readFileSync(manifest, "utf8")).version !== version)
 		throw new AcpRuntimeError("ACP adapter dependency differs from its installed pin");
 	return {
 		executable: process.execPath,

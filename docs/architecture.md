@@ -39,7 +39,8 @@ After Pi restores local history, Claude and Gemini request startup confirmation 
 [`src/providers/claude-acp-extension.ts`](../src/providers/claude-acp-extension.ts) shares Claude, Codex and Gemini's Pi model registration, startup and discovery.
 [`src/providers/acp.ts`](../src/providers/acp.ts) owns transport, cancellation, permission UI and native ACP bindings.
 ACP and MemPalace share the `pi-poly-agent` client identity from [`src/client-info.ts`](../src/client-info.ts).
-That module reads the version from `package.json` at module load.
+That module reads the client version and dependency pins from `package.json` once at module load.
+The launcher, doctor and ACP adapters use the shared pins.
 A binding is saved in Pi history; Claude and Gemini restore after startup confirmation.
 Enabled Codex ACP restores on its next input without that confirmation.
 [`src/providers/codex-acp.ts`](../src/providers/codex-acp.ts) selects the configured Codex executable, checks native login and starts the pinned adapter.

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { DEPENDENCY_PINS as VERSIONS } from "../src/client-info.ts";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { herdrEnvironment } from "../src/herdr.ts";
@@ -26,8 +27,6 @@ import { conflictingEnvironment, providerStatus, claudeMode } from "../src/polic
 import { discoverMemPalace } from "../src/memory.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const VERSIONS = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
-	.dependencies as Record<string, string>;
 
 export function assertNode(version = process.versions.node): void {
 	const [major, minor] = version.split(".").map(Number);

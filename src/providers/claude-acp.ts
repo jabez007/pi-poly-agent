@@ -28,7 +28,6 @@ export const CLAUDE_ACP_RUNTIME = {
 		assertEnvironment(CLAUDE_ACP_PROVIDER);
 		const command = adapterCommand(
 			"@agentclientprotocol/claude-agent-acp",
-			"0.112.0",
 			runtimePath(activation, "claude"),
 			"CLAUDE_CODE_EXECUTABLE",
 		);

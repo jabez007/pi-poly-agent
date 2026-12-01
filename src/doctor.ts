@@ -1,4 +1,5 @@
 import { resumeProblem } from "./herdr-resume.ts";
+import { DEPENDENCY_PINS as PINNED_DEPENDENCIES } from "./client-info.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { discoverMemPalace, assertNoSecrets } from "./memory.ts";
@@ -17,10 +18,6 @@ import {
 	validateProjectSafetySettings,
 } from "./profile.ts";
 import { nativeResourceInventory } from "./platform/pi-resources.ts";
-
-const PINNED_DEPENDENCIES = JSON.parse(
-	readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-).dependencies as Record<string, string>;
 
 export interface Diagnostic {
 	id: string;

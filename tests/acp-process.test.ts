@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { AcpSession, GOOGLE_ACP_RUNTIME, officialAcpFactory } from "../src/providers/acp.ts";
 import { CODEX_ACP_RUNTIME, CODEX_LOGIN_MESSAGE } from "../src/providers/codex-acp.ts";
@@ -85,6 +86,27 @@ for (const kind of ["delegated", "interactive", "wrong-parent", "mode-unavailabl
 			);
 		},
 	);
+}
+
+for (const adapter of ["codex-acp", "claude-agent-acp"]) {
+	test(`${adapter} refuses an installed adapter that differs from the checkout package pin`, async (t) => {
+		const root = mkdtempSync(join(tmpdir(), "poly-adapter-pin-"));
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		cpSync(resolve("src"), join(root, "src"), { recursive: true });
+		symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+		const manifest = JSON.parse(readFileSync(resolve("package.json"), "utf8"));
+		manifest.dependencies[`@agentclientprotocol/${adapter}`] = "0.0.0-fixture";
+		writeFileSync(join(root, "package.json"), JSON.stringify(manifest));
+		const native = join(root, "native-fixture");
+		writeFileSync(native, "#!/bin/sh\nexit 99\n");
+		chmodSync(native, 0o700);
+		const name = adapter === "codex-acp" ? "codex-acp" : "claude-acp";
+		const module = await import(pathToFileURL(join(root, `src/providers/${name}.ts`)).href);
+		const runtime = adapter === "codex-acp" ? module.CODEX_ACP_RUNTIME : module.CLAUDE_ACP_RUNTIME;
+		await assert.rejects(async () => runtime.command({ enabled: true, path: native }, root), {
+			message: "ACP adapter dependency differs from its installed pin",
+		});
+	});
 }
 
 for (const state of ["authenticated", "unauthenticated", "unknown", "not_required"]) {

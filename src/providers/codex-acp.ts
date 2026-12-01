@@ -20,7 +20,6 @@ export const CODEX_ACP_RUNTIME: AcpRuntime = {
 		assertEnvironment(CODEX_ACP_PROVIDER);
 		const command = adapterCommand(
 			"@agentclientprotocol/codex-acp",
-			"2.12.1",
 			runtimePath(activation, "codex"),
 			"CODEX_PATH",
 		);
