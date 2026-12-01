@@ -64,6 +64,11 @@ Interactive Codex starts in `read-only`.
 Launcher-owned Codex ACP children start in `workspace-write`.
 Both modes send approval requests to the shared single-use permission UI.
 Poly uses the configured `codex` executable through `CODEX_PATH`, rather than the adapter's bundled fallback executable.
+Interactive Gemini uses `default`.
+Launcher-owned Gemini delegates use `auto`.
+The ACP runtime must offer the selected mode or startup is refused.
+Antigravity's [auto mode documentation](https://antigravity.google/docs/cli/headless#permissions-in-headless-mode) describes workspace edits and safe commands as automatic, with approval for outside-workspace writes and risky or irreversible actions.
+Native permission settings determine which actions ask; Poly forwards the requests that `agy` emits.
 If your remembered selection is absent from discovery, Poly registers the new list and asks you to choose again with `/model` without sending the prompt.
 The discovery commands remain available, including their `new` argument for explicitly starting a fresh session.
 If `session/load` fails or is unavailable, Poly reports the relevant discovery command with `new`.

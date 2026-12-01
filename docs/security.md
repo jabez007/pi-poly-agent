@@ -40,6 +40,11 @@ Claude first-prompt startup requires confirmation before its runtime is opened o
 Enabled Codex ACP and Gemini accept generated input and start without that confirmation.
 Interactive Codex starts in `read-only`.
 A launcher-owned Codex ACP delegate starts in `workspace-write`, using the same parent-PID and result-marker check as result capture.
+Interactive Gemini starts in `default`.
+A launcher-owned Gemini delegate starts in `auto` using the same launch check.
+Antigravity [documents Auto](https://antigravity.google/docs/cli/headless#permissions-in-headless-mode) as permitting workspace edits and safe commands, with approval for outside-workspace writes and risky or irreversible actions.
+Native permission settings determine the requests Poly receives.
+Poly does not change Antigravity settings or permission rules and never passes `--dangerously-skip-permissions`.
 Permission requests use the shared contextual single-use approval UI.
 The bridge may continue Pi tool results within that human-initiated turn.
 Turn completion, model changes and session changes clear the authorization.

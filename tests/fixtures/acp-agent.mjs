@@ -8,6 +8,7 @@ import { agent, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk"
 const fixture = JSON.parse(process.argv[3] || "{}");
 const codex = fixture.provider === "codex";
 const mode = codex ? process.env.INITIAL_AGENT_MODE || "read-only" : "default";
+const availableModes = fixture.availableModes || [mode];
 const model = codex ? "codex-fixture-process" : "gemini-fixture-process";
 let capture = { requests: [] };
 function record(method, params) {
@@ -36,7 +37,7 @@ const app = agent({ name: "fixture" })
 			sessionId: "fixture-process",
 			modes: {
 				currentModeId: mode,
-				availableModes: (fixture.availableModes || [mode]).map((id) => ({ id, name: "Ask" })),
+				availableModes: availableModes.map((id) => ({ id, name: "Ask" })),
 			},
 			configOptions: [
 				{
@@ -52,7 +53,7 @@ const app = agent({ name: "fixture" })
 	})
 	.onRequest("session/set_mode", ({ params }) => {
 		record("session/set_mode", params);
-		if (params.modeId !== mode) throw new Error("Prompting mode required");
+		if (!availableModes.includes(params.modeId)) throw new Error("Prompting mode required");
 		return {};
 	})
 	.onRequest("session/set_config_option", () => ({ configOptions: [] }))

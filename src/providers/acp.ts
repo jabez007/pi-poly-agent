@@ -17,6 +17,7 @@ import {
 } from "@agentclientprotocol/sdk";
 import type { Activation } from "../policy.ts";
 import { runtimePath } from "../profile.ts";
+import { delegateResultFromLaunch } from "../herdr-resume.ts";
 import { ACP_PROVIDER, assertEnvironment } from "../policy.ts";
 import { assertNoSecrets } from "../memory.ts";
 
@@ -89,6 +90,9 @@ export const GOOGLE_LOGIN_MESSAGE =
 	"Antigravity is not logged in. Run agy and sign in, then retry discovery.";
 export const GOOGLE_ACP_RUNTIME: AcpRuntime = {
 	provider: ACP_PROVIDER,
+	get initialMode() {
+		return delegateResultFromLaunch() ? "auto" : "default";
+	},
 	discoveryCommand: "poly-google-discover",
 	command: (activation) => ({ executable: runtimePath(activation, "agy"), args: ["acp"] }),
 	login: async (initialized) => {

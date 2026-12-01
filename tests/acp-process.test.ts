@@ -18,6 +18,77 @@ import { CODEX_ACP_RUNTIME, CODEX_LOGIN_MESSAGE } from "../src/providers/codex-a
 for (const kind of ["delegated", "interactive", "wrong-parent", "mode-unavailable"]) {
 	test(
 		kind === "mode-unavailable"
+			? "Gemini delegate refuses a runtime without auto mode"
+			: `Gemini ${kind} launch selects its expected session mode`,
+		async (t) => {
+			const root = mkdtempSync(join(tmpdir(), "poly-google-mode-"));
+			t.after(() => rmSync(root, { recursive: true, force: true }));
+			const saved = {
+				PI_POLY_LAUNCH: process.env.PI_POLY_LAUNCH,
+				PI_POLY_DELEGATE_RESULT: process.env.PI_POLY_DELEGATE_RESULT,
+			};
+			t.after(() => {
+				for (const [name, value] of Object.entries(saved)) {
+					if (value === undefined) delete process.env[name];
+					else process.env[name] = value;
+				}
+			});
+			process.env.PI_POLY_LAUNCH = kind === "wrong-parent" ? "wrong" : String(process.ppid);
+			process.env.PI_POLY_DELEGATE_RESULT =
+				kind === "interactive" ? "" : join(root, "profile/delegates/fixture/result.txt");
+			const expected = kind === "interactive" || kind === "wrong-parent" ? "default" : "auto";
+			const native = join(root, "agy");
+			writeFileSync(native, "#!/bin/sh\nexit 99\n");
+			chmodSync(native, 0o700);
+			const command = await GOOGLE_ACP_RUNTIME.command({ enabled: true, path: native }, root);
+			assert.deepEqual(command.args, ["acp"]);
+			assert.equal(command.env, undefined);
+			const script = join(root, "agent.mjs"),
+				captured = join(root, "requests.json");
+			cpSync(resolve("tests/fixtures/acp-agent.mjs"), script);
+			symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+			const runtime = {
+				...GOOGLE_ACP_RUNTIME,
+				command: () => ({
+					...command,
+					executable: process.execPath,
+					args: [
+						script,
+						captured,
+						JSON.stringify({
+							availableModes: kind === "mode-unavailable" ? ["default"] : ["default", "auto"],
+						}),
+					],
+				}),
+			};
+			const session = new AcpSession(
+				officialAcpFactory({ enabled: true }, root, runtime),
+				root,
+				async (_title, options) => options[0],
+				undefined,
+				runtime,
+			);
+			t.after(() => session.close());
+			if (kind === "mode-unavailable") {
+				await assert.rejects(session.discover(), /ACP session initialization failed/);
+				const capture = JSON.parse(readFileSync(captured, "utf8"));
+				assert.ok(!capture.requests.some((request: any) => request.method === "session/set_mode"));
+				return;
+			}
+			await session.discover();
+			const capture = JSON.parse(readFileSync(captured, "utf8"));
+			assert.equal(
+				capture.requests.find((request: any) => request.method === "session/set_mode").params
+					.modeId,
+				expected,
+			);
+		},
+	);
+}
+
+for (const kind of ["delegated", "interactive", "wrong-parent", "mode-unavailable"]) {
+	test(
+		kind === "mode-unavailable"
 			? "Codex ACP delegate refuses a missing workspace-write mode"
 			: `Codex ACP ${kind} launch keeps its initial environment and session modes in step`,
 		async (t) => {
