@@ -10,6 +10,7 @@ flowchart LR
     Pi --> Bridge[Opt-in Claude bridge]
     Pi --> ACP[Shared ACP client]
     ACP --> Claude[Claude Code ACP adapter]
+    ACP --> Codex[Codex App Server ACP adapter]
     ACP --> Google[Official agy acp]
     Pi --> Handoff[Reviewed context handoff]
     Handoff --> Memory[Optional MemPalace]
@@ -31,15 +32,17 @@ Quit waits for one bounded release request; session changes do not release the p
 [`src/herdr-resume.ts`](../src/herdr-resume.ts) validates the resume command and keeps explicit launch flags.
 The launcher sets `PI_POLY_LAUNCH` to its PID, `PI_POLY_EXPLICIT_PROFILE` to an explicitly selected profile, and `PI_POLY_TRUST_NATIVE_RESOURCES` to the explicit trust choice.
 The extension accepts launch provenance only when the PID matches its parent, so inherited flags do not turn an unrelated Pi process into a managed launch.
-Both ACP approval selectors emit balanced `herdr:blocked` events while their UI waits.
-After Pi restores local history, you can confirm native ACP startup with your first submitted prompt or a discovery command.
+ACP approval selectors emit balanced `herdr:blocked` events while their UI waits.
+After Pi restores local history, Claude and Gemini request startup confirmation on your first submitted prompt or a discovery command.
 
 [`src/extension.ts`](../src/extension.ts) registers native provider wrappers, ACP integrations and memory commands.
-[`src/providers/claude-acp-extension.ts`](../src/providers/claude-acp-extension.ts) shares Claude and Gemini's Pi model registration, confirmed startup and discovery.
+[`src/providers/claude-acp-extension.ts`](../src/providers/claude-acp-extension.ts) shares Claude, Codex and Gemini's Pi model registration, startup and discovery.
 [`src/providers/acp.ts`](../src/providers/acp.ts) owns transport, cancellation, permission UI and native ACP bindings.
 ACP and MemPalace share the `pi-poly-agent` client identity from [`src/client-info.ts`](../src/client-info.ts).
 That module reads the version from `package.json` at module load.
-A binding is saved in Pi history; restoration follows your startup confirmation from a submitted prompt or a discovery command.
+A binding is saved in Pi history; Claude and Gemini restore after startup confirmation.
+Enabled Codex ACP restores on its next input without that confirmation.
+[`src/providers/codex-acp.ts`](../src/providers/codex-acp.ts) selects the configured Codex executable, checks native login and starts the pinned adapter.
 A failed load preserves history and requires explicit authorization for a new session.
 
 [`src/policy.ts`](../src/policy.ts) validates the retained configuration and checks runtime activation and billing environments.
@@ -78,7 +81,7 @@ See [provider configuration](providers.md), [native resources](pi-ecosystem.md),
 ## Herdr delegation
 
 [`scripts/cli.ts`](../scripts/cli.ts) implements `poly delegate` and `poly delegate wait` using Herdr's native CLI.
-It creates a pane or worktree workspace, launches a native-provider Poly child, waits for idle readiness and submits one task.
+It creates a pane or worktree workspace, launches a supported-provider Poly child, waits for idle readiness and submits one task.
 Only this command sends terminal input; [`src/herdr.ts`](../src/herdr.ts) remains a state reporter.
 `PI_POLY_PROFILE` selects the caller's profile unless an explicit `--profile` is supplied.
 Records live in `<profile>/delegates/<id>/record.json`, with settled answers in `result.txt`.

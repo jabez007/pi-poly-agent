@@ -1,4 +1,8 @@
 import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { CLIENT_INFO } from "../client-info.ts";
 import { Readable, Writable } from "node:stream";
 import {
@@ -29,6 +33,7 @@ export interface AcpHandlers {
 export type AcpFactory = (handlers: AcpHandlers) => Promise<AcpPort>;
 
 export interface AcpRuntime {
+	initialMode?: string;
 	beforeRequest?(
 		method: string,
 		cwd: string,
@@ -49,6 +54,36 @@ export interface AcpRuntime {
 }
 
 export class AcpRuntimeError extends Error {}
+export function adapterCommand(name: string, version: string, executable: string, key: string) {
+	const manifest = createRequire(import.meta.url).resolve(`${name}/package.json`);
+	if (JSON.parse(readFileSync(manifest, "utf8")).version !== version)
+		throw new AcpRuntimeError("ACP adapter dependency differs from its installed pin");
+	return {
+		executable: process.execPath,
+		args: [join(dirname(manifest), "dist/index.js")],
+		env: { ...process.env, [key]: executable },
+	};
+}
+export async function requireNativeLogin(
+	request: AcpPort["request"],
+	refusal: Error,
+	unknownWaitMs = 0,
+): Promise<void> {
+	let status = await request("auth/status", {}, { signal: AbortSignal.timeout(10000) });
+	if (status?.state === "unknown" && unknownWaitMs > 0) {
+		const signal = AbortSignal.timeout(unknownWaitMs);
+		try {
+			while (status?.state === "unknown") {
+				await delay(100, undefined, { signal });
+				status = await request("auth/status", {}, { signal });
+			}
+		} catch (error) {
+			if (signal.aborted) throw refusal;
+			throw error;
+		}
+	}
+	if (status?.state !== "authenticated") throw refusal;
+}
 export const GOOGLE_LOGIN_MESSAGE =
 	"Antigravity is not logged in. Run agy and sign in, then retry discovery.";
 export const GOOGLE_ACP_RUNTIME: AcpRuntime = {
@@ -253,11 +288,12 @@ export class AcpSession {
 						: Promise.resolve({ outcome: { outcome: "cancelled" } }),
 			});
 			this.session = await this.openSession(fresh);
-			if (!this.session?.modes?.availableModes.some((mode) => mode.id === "default"))
+			const modeId = this.runtime.initialMode ?? "default";
+			if (!this.session?.modes?.availableModes.some((mode) => mode.id === modeId))
 				throw new Error("Prompting mode unavailable");
 			await this.port.request(
 				"session/set_mode",
-				{ sessionId: this.session.sessionId, modeId: "default" },
+				{ sessionId: this.session.sessionId, modeId },
 				{ signal: AbortSignal.timeout(15000) },
 			);
 			this.recovery?.save({ sessionId: this.session!.sessionId, cwd: this.cwd });

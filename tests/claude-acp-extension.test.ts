@@ -16,10 +16,11 @@ import { ModelSelectorComponent } from "../node_modules/@earendil-works/pi-codin
 import { initTheme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { bootstrap } from "../src/profile.ts";
 import { defaultPolicy } from "../src/policy.ts";
-import { registerClaudeAcp } from "../src/providers/claude-acp-extension.ts";
-import type { AcpFactory } from "../src/providers/acp.ts";
+import { registerClaudeAcp, registerCodexAcp } from "../src/providers/claude-acp-extension.ts";
+import { CODEX_ACP_RUNTIME } from "../src/providers/codex-acp.ts";
+import type { AcpFactory, AcpPort } from "../src/providers/acp.ts";
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, provider = "claude-acp") {
 	const root = mkdtempSync(join(tmpdir(), "claude-acp-extension-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const previous = process.env.CLAUDE_CONFIG_DIR;
@@ -34,6 +35,9 @@ async function setup(t: TestContext) {
 	const runtime = join(root, "never-execute");
 	writeFileSync(runtime, "fixture");
 	const policy = defaultPolicy();
+	const codex = provider === "codex-acp";
+	const modelId = codex ? "codex-fixture" : "claude-fixture";
+	policy.codex.enabled = codex;
 	policy.claude = {
 		enabled: true,
 		path: runtime,
@@ -57,7 +61,7 @@ async function setup(t: TestContext) {
 		cwd: root,
 		hasUI: true,
 		mode: "tui",
-		model: { provider: "claude-acp", id: "claude-fixture" },
+		model: { provider, id: modelId },
 		sessionManager,
 		ui: {
 			confirm: async () => true,
@@ -67,16 +71,19 @@ async function setup(t: TestContext) {
 	};
 	const factory: AcpFactory = async () => {
 		starts++;
-		return {
+		const port: AcpPort = {
 			supportsLoad: true,
 			request: async (method, params) => {
 				requests.push({ method, params });
+				if (method === "auth/status") return { state: "authenticated" };
 				if (method === "session/new" || method === "session/load")
 					return {
 						sessionId: "claude-mock",
 						modes: {
 							currentModeId: "default",
-							availableModes: ["default", "plan", "acceptEdits"].map((id) => ({ id, name: id })),
+							availableModes: [codex ? "read-only" : "default", "plan", "acceptEdits"].map(
+								(id) => ({ id, name: id }),
+							),
 						},
 						configOptions: [
 							{
@@ -84,8 +91,8 @@ async function setup(t: TestContext) {
 								name: "Model",
 								category: "model",
 								type: "select",
-								currentValue: "claude-fixture",
-								options: [{ value: "claude-fixture", name: "Claude fixture" }],
+								currentValue: modelId,
+								options: [{ value: modelId, name: "Runtime fixture" }],
 							},
 						],
 					};
@@ -94,8 +101,18 @@ async function setup(t: TestContext) {
 			notify: async () => {},
 			close: () => {},
 		};
+		if (codex)
+			await CODEX_ACP_RUNTIME.login(
+				{
+					agentCapabilities: { auth: { status: {} } },
+					authMethods: [{ id: "chatgpt", name: "Native login" }],
+				},
+				port.request,
+			);
+		return port;
 	};
-	registerClaudeAcp(pi, profile, factory);
+	const register = codex ? registerCodexAcp : registerClaudeAcp;
+	register(pi, profile, factory);
 	for (const handler of handlers.get("session_start") || []) await handler({}, ctx);
 	return {
 		root,
@@ -124,6 +141,45 @@ test("Claude ACP registration starts nothing and discovery requires live confirm
 	await f.commands.get("poly-claude-discover").handler("", f.ctx);
 	assert.equal(f.starts(), 1);
 	assert.equal(f.providers.get("claude-acp").models[0].id, "claude-fixture");
+});
+
+test("enabled Codex ACP discovers its models and handles generated prompts without a direct-input confirmation", async (t) => {
+	const f = await setup(t, "codex-acp");
+	let confirmations = 0;
+	f.ctx.ui.confirm = async () => {
+		confirmations++;
+		return false;
+	};
+	assert.equal(f.starts(), 0);
+	await f.commands.get("poly-codex-discover").handler("", f.ctx);
+	const provider = f.providers.get("codex-acp");
+	assert.deepEqual(
+		provider.models.map((m: any) => m.id),
+		["codex-fixture"],
+	);
+	const input = f.handlers.get("input")![0];
+	assert.equal(
+		(await input({ source: "extension", text: "Generated task" }, f.ctx)).action,
+		"continue",
+	);
+	const model = { ...provider.models[0], provider: "codex-acp", api: "codex-acp" };
+	assert.equal(
+		(await provider.streamSimple(model, normalizeContext({ messages: [] })).result()).stopReason,
+		"stop",
+	);
+	assert.equal(confirmations, 0);
+	assert.equal(f.starts(), 1);
+	assert.deepEqual(f.requests.find((r) => r.method === "session/prompt")!.params, {
+		sessionId: "claude-mock",
+		prompt: [{ type: "text", text: "Generated task" }],
+	});
+	assert.equal(f.requests.find((r) => r.method === "session/set_mode")!.params.modeId, "read-only");
+	f.policy.codex.enabled = false;
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
+	assert.throws(
+		() => provider.streamSimple(model, normalizeContext({ messages: [] })),
+		/Codex.*off/,
+	);
 });
 
 test("Claude ACP discovery remains selectable in Pi's All scope without relaunching", async (t) => {

@@ -3,8 +3,12 @@ import { registerHerdr } from "./herdr.ts";
 import { doctor, formatDoctor } from "./doctor.ts";
 import { draftHandoff, handoffMarkdown, parseHandoffMarkdown } from "./handoff.ts";
 import { registerClaudeBridge } from "./providers/claude.ts";
-import { registerClaudeAcp, registerGoogleAcp } from "./providers/claude-acp-extension.ts";
-import { CLAUDE_ACP_PROVIDER, claudeMode, NATIVE_PROVIDERS } from "./policy.ts";
+import {
+	registerClaudeAcp,
+	registerGoogleAcp,
+	registerCodexAcp,
+} from "./providers/claude-acp-extension.ts";
+import { CLAUDE_ACP_PROVIDER, CODEX_ACP_PROVIDER, claudeMode, NATIVE_PROVIDERS } from "./policy.ts";
 import { directPrompts } from "./providers/direct-input.ts";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -69,6 +73,7 @@ export default async function polyExtension(
 	);
 
 	registerGoogleAcp(pi, profile, acpFactory, input);
+	registerCodexAcp(pi, profile, undefined, input);
 
 	async function recall(
 		context: ExtensionContext,
@@ -135,9 +140,13 @@ export default async function polyExtension(
 			const current = loadPolicy(profile);
 			context.ui.notify(
 				[
-					...[...NATIVE_PROVIDERS, CLAUDE_ACP_PROVIDER, BRIDGE_PROVIDER, ACP_PROVIDER].map((id) =>
-						providerStatus(id, current),
-					),
+					...[
+						...NATIVE_PROVIDERS,
+						CODEX_ACP_PROVIDER,
+						CLAUDE_ACP_PROVIDER,
+						BRIDGE_PROVIDER,
+						ACP_PROVIDER,
+					].map((id) => providerStatus(id, current)),
 					`memory: ${current.memory.enabled ? "enabled" : "optional, disabled"}`,
 				].join("\n"),
 				"info",

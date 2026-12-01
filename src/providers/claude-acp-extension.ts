@@ -4,7 +4,13 @@ import type {
 	ExtensionContext,
 	ProviderConfig,
 } from "@earendil-works/pi-coding-agent";
-import { CLAUDE_ACP_PROVIDER, assertInvocationEnvironment, assertRequest } from "../policy.ts";
+import {
+	ACP_PROVIDER,
+	CLAUDE_ACP_PROVIDER,
+	CODEX_ACP_PROVIDER,
+	assertInvocationEnvironment,
+	assertRequest,
+} from "../policy.ts";
 import {
 	loadPolicy,
 	rememberedAcpModels,
@@ -20,6 +26,7 @@ import {
 	type AcpRuntime,
 } from "./acp.ts";
 import { CLAUDE_ACP_RUNTIME } from "./claude-acp.ts";
+import { CODEX_ACP_RUNTIME } from "./codex-acp.ts";
 import { directPrompts } from "./direct-input.ts";
 import { acpStream } from "./stream.ts";
 
@@ -61,8 +68,16 @@ export function registerGoogleAcp(
 ): void {
 	registerAcp(pi, profile, GOOGLE_ACP_RUNTIME, input, factory);
 }
+export function registerCodexAcp(
+	pi: ExtensionAPI,
+	profile: string,
+	factory?: AcpFactory,
+	input = directPrompts(pi),
+): void {
+	registerAcp(pi, profile, CODEX_ACP_RUNTIME, input, factory);
+}
 
-// Both native runtimes share Pi's prompt authorization and saved-binding path.
+// Native runtimes share Pi's prompt tracking and saved-binding path.
 function registerAcp(
 	pi: ExtensionAPI,
 	profile: string,
@@ -71,9 +86,37 @@ function registerAcp(
 	factory?: AcpFactory,
 ) {
 	const provider = runtime.provider;
-	const claude = provider === CLAUDE_ACP_PROVIDER;
-	const name = claude ? "Claude Code" : "Antigravity";
-	const bindingType = claude ? "poly-claude-acp-binding" : "poly-acp-binding";
+	const definition = {
+		[CLAUDE_ACP_PROVIDER]: {
+			name: "Claude Code",
+			activation: "claude",
+			binding: "poly-claude-acp-binding",
+			title: "Claude Code via ACP",
+			url: "acp://claude-code",
+		},
+		[ACP_PROVIDER]: {
+			name: "Antigravity",
+			activation: "google",
+			binding: "poly-acp-binding",
+			title: "Google Gemini via official ACP",
+			url: "acp://official-runtime",
+		},
+		[CODEX_ACP_PROVIDER]: {
+			name: "Codex",
+			activation: "codex",
+			binding: "poly-codex-acp-binding",
+			title: "Codex via ACP",
+			url: "acp://codex",
+		},
+	} as const;
+	const {
+		name,
+		activation,
+		binding: bindingType,
+		title,
+		url,
+	} = definition[provider as keyof typeof definition];
+	const codex = provider === CODEX_ACP_PROVIDER;
 	let session: AcpSession | undefined;
 	let context: ExtensionContext | undefined;
 	let binding: { sessionId: string; cwd: string } | undefined;
@@ -82,8 +125,8 @@ function registerAcp(
 	const check = (ctx: ExtensionContext) =>
 		assertRequest(provider, loadPolicy(profile), ctx.hasUI && ctx.mode === "tui");
 	const configure = (list: RememberedAcpModel[]): ProviderConfig => ({
-		name: claude ? "Claude Code via ACP" : "Google Gemini via official ACP",
-		baseUrl: claude ? "acp://claude-code" : "acp://official-runtime",
+		name: title,
+		baseUrl: url,
 		apiKey: "runtime-owned",
 		api: provider,
 		models: list.map((model) => ({
@@ -124,7 +167,7 @@ function registerAcp(
 	function createSession(ctx: ExtensionContext): AcpSession {
 		const policy = loadPolicy(profile);
 		return new AcpSession(
-			factory || officialAcpFactory(claude ? policy.claude : policy.google, ctx.cwd, runtime),
+			factory || officialAcpFactory(policy[activation], ctx.cwd, runtime),
 			ctx.cwd,
 			(title, choices) => selectAcpPermission(pi, ctx, title, choices),
 			{
@@ -147,6 +190,7 @@ function registerAcp(
 		if (!allowed(ctx)) return;
 		try {
 			if (
+				!codex &&
 				!(await ctx.ui.confirm(
 					`Start ${name}?`,
 					"This starts the native authenticated runtime. Continue?",

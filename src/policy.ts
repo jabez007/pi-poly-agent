@@ -3,6 +3,7 @@ import type { Provider } from "@earendil-works/pi-ai";
 export const NATIVE_PROVIDERS = ["openai-codex", "kimi-coding", "zai"] as const;
 export const BRIDGE_PROVIDER = "claude-bridge";
 export const CLAUDE_ACP_PROVIDER = "claude-acp";
+export const CODEX_ACP_PROVIDER = "codex-acp";
 export const ACP_PROVIDER = "antigravity-acp";
 
 export interface Activation {
@@ -13,6 +14,7 @@ export interface Policy {
 	version: 1;
 	claude: Activation & { mode?: "acp" | "bridge" };
 	google: Activation;
+	codex: Activation;
 	kimiApiKey: boolean;
 	zaiCodingPlan: boolean;
 	context?: { catchUp: boolean };
@@ -24,6 +26,7 @@ export function defaultPolicy(): Policy {
 		version: 1,
 		claude: { enabled: false, mode: "acp" },
 		google: { enabled: false },
+		codex: { enabled: false },
 		kimiApiKey: false,
 		zaiCodingPlan: false,
 		context: { catchUp: true },
@@ -40,6 +43,9 @@ export function isClaudeProvider(provider: string): boolean {
 export function directOnlyProvider(provider: string): boolean {
 	return isClaudeProvider(provider) || provider === ACP_PROVIDER;
 }
+export function delegationProvider(provider: string): boolean {
+	return provider === CODEX_ACP_PROVIDER || NATIVE_PROVIDERS.some((id) => id === provider);
+}
 export function providerStatus(provider: string, policy: Policy): string {
 	if (isClaudeProvider(provider)) {
 		const state = !policy.claude.enabled
@@ -54,6 +60,7 @@ export function providerStatus(provider: string, policy: Policy): string {
 		"kimi-coding": policy.kimiApiKey ? "Kimi plan OAuth/key" : "Kimi plan OAuth",
 		zai: policy.zaiCodingPlan ? "Z.AI coding-plan key" : "coding-plan key off",
 		[ACP_PROVIDER]: policy.google.enabled ? "on, native login, direct user only" : "off",
+		[CODEX_ACP_PROVIDER]: policy.codex.enabled ? "on, native Codex login" : "off",
 	};
 	return `Poly | ${provider} | ${modes[provider] || "Pi provider"}`;
 }
@@ -69,6 +76,7 @@ export function validatePolicy(value: unknown): Policy {
 		version: 1,
 		claude,
 		google: activation(p.google ?? defaults.google),
+		codex: activation(p.codex ?? defaults.codex),
 		kimiApiKey,
 		zaiCodingPlan,
 		context: contextPolicy(p.context),
@@ -136,12 +144,24 @@ export const GOOGLE_BILLING_ENV = [
 	"GOOGLE_GEMINI_BASE_URL",
 	"AGY_ADC_AUTH",
 ] as const;
+export const CODEX_BILLING_ENV = [
+	"CODEX_API_KEY",
+	"OPENAI_API_KEY",
+	"MODEL_PROVIDER",
+	"DEFAULT_AUTH_REQUEST",
+	"CODEX_CONFIG",
+	"CODEX_ACCESS_TOKEN",
+	"OPENAI_FEDERATION_RULE_ID",
+	"OPENAI_IDENTITY_TOKEN_FILE",
+] as const;
 export function conflictingEnvironment(env: NodeJS.ProcessEnv, provider: string): string[] {
 	const names = isClaudeProvider(provider)
 		? CLAUDE_BILLING_ENV
 		: provider === ACP_PROVIDER
 			? GOOGLE_BILLING_ENV
-			: [];
+			: provider === CODEX_ACP_PROVIDER
+				? CODEX_BILLING_ENV
+				: [];
 	return names.filter((name) => !!env[name]).sort();
 }
 export function assertEnvironment(provider: string, env: NodeJS.ProcessEnv = process.env): void {
@@ -159,18 +179,23 @@ export function assertInvocationEnvironment(
 	assertEnvironment(provider, options?.env || {});
 }
 export function assertRequest(provider: string, policy: Policy, direct = false): void {
+	if (provider === CODEX_ACP_PROVIDER)
+		assertEnabled(policy.codex, "Codex ACP is off; enable codex in poly.json");
 	if (directOnlyProvider(provider)) {
 		const enabled = isClaudeProvider(provider) ? policy.claude.enabled : policy.google.enabled;
-		if (!enabled)
-			throw new Error(
-				`${isClaudeProvider(provider) ? "Claude" : "Google ACP"} is off; enable it in poly.json`,
-			);
+		assertEnabled(
+			{ enabled },
+			`${isClaudeProvider(provider) ? "Claude" : "Google ACP"} is off; enable it in poly.json`,
+		);
 		if (isClaudeProvider(provider) && provider !== `claude-${claudeMode(policy)}`)
 			throw new Error("Claude mode is not selected in poly.json");
 		if (!direct) throw new Error("This runtime requires a direct interactive user prompt");
 	}
 	if (provider === "zai" && !policy.zaiCodingPlan)
 		throw new Error("Z.AI requires explicit coding-plan opt-in");
+}
+function assertEnabled(activation: Activation, message: string): void {
+	if (!activation.enabled) throw new Error(message);
 }
 export function guardedProvider(provider: Provider, check: () => void): Provider {
 	const guard = (model: { baseUrl: string }) => {

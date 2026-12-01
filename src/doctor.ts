@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { discoverMemPalace, assertNoSecrets } from "./memory.ts";
 import {
 	ACP_PROVIDER,
+	CODEX_ACP_PROVIDER,
 	claudeMode,
 	conflictingEnvironment,
 	providerStatus,
@@ -106,6 +107,7 @@ export async function doctor(profile: string, project: string): Promise<DoctorRe
 function providerChecks(report: DoctorReport, policy: Policy): void {
 	report.providers = [
 		"openai-codex",
+		CODEX_ACP_PROVIDER,
 		"kimi-coding",
 		"zai",
 		"claude-acp",
@@ -115,6 +117,7 @@ function providerChecks(report: DoctorReport, policy: Policy): void {
 	for (const [id, activation, command] of [
 		[`claude-${claudeMode(policy)}`, policy.claude, "claude"],
 		[ACP_PROVIDER, policy.google, "agy"],
+		[CODEX_ACP_PROVIDER, policy.codex, "codex"],
 	] as const) {
 		if (!activation.enabled) continue;
 		const names = conflictingEnvironment(process.env, id);

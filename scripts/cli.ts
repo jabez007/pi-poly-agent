@@ -3,7 +3,12 @@ import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { herdrEnvironment } from "../src/herdr.ts";
 import { checkedDelegatePath, resumeProblem } from "../src/herdr-resume.ts";
-import { NATIVE_PROVIDERS, assertRequest } from "../src/policy.ts";
+import {
+	CODEX_ACP_PROVIDER,
+	delegationProvider,
+	assertInvocationEnvironment,
+	assertRequest,
+} from "../src/policy.ts";
 import {
 	ResourceTrustRequired,
 	assertInteractiveResourceTrust,
@@ -96,10 +101,14 @@ function reportValidation(policy: ReturnType<typeof validateProfile>): void {
 				node: process.versions.node,
 				claude: providerStatus(`claude-${claudeMode(policy)}`, policy),
 				google: providerStatus("antigravity-acp", policy),
+				codex: providerStatus(CODEX_ACP_PROVIDER, policy),
 				conflictingVariableNames: {
 					claude: policy.claude.enabled ? conflictingEnvironment(process.env, "claude-acp") : [],
 					google: policy.google.enabled
 						? conflictingEnvironment(process.env, "antigravity-acp")
+						: [],
+					codex: policy.codex.enabled
+						? conflictingEnvironment(process.env, CODEX_ACP_PROVIDER)
 						: [],
 				},
 				mempalace: discoverMemPalace()
@@ -230,7 +239,7 @@ class DelegateError extends Error {}
 
 const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] "<task>"
 Creates a new Herdr pane, launches Poly and sends the task after native Pi is idle.
-Targets: openai-codex, kimi-coding, zai; their existing policy checks apply.
+Targets: openai-codex, kimi-coding, zai, codex-acp; their existing policy checks apply.
 Only panes created by this command receive input. A blocked startup needs your answer in that pane.
 Prints a delegate ID immediately after submitting the task; it does not wait for the answer.
 poly delegate wait <id> [--timeout <seconds>]
@@ -285,8 +294,10 @@ function validateDelegate(
 	project: string,
 ): void {
 	const provider = input.model.split("/")[0];
-	if (!NATIVE_PROVIDERS.some((id) => id === provider) || !/^[\w-]+\/[\w.:[\]-]+$/.test(input.model))
-		throw new DelegateError("Delegate target must be a native Codex, Kimi or Z.AI provider/model.");
+	if (!delegationProvider(provider) || !/^[\w-]+\/[\w.:[\]-]+$/.test(input.model))
+		throw new DelegateError(
+			"Delegate target must be native Codex, Kimi, Z.AI or enabled Codex ACP.",
+		);
 	const problem = resumeProblem([
 		"poly",
 		project,
@@ -297,6 +308,7 @@ function validateDelegate(
 	const policy = validateProfile(profile);
 	try {
 		assertRequest(provider, policy);
+		assertInvocationEnvironment(provider);
 	} catch (error) {
 		throw new DelegateError((error as Error).message);
 	}
@@ -452,7 +464,7 @@ function readDelegate(profile: string, id: string): DelegateRecord {
 		if (
 			record.id !== id ||
 			typeof record.model !== "string" ||
-			!NATIVE_PROVIDERS.some((provider) => record.model.startsWith(provider + "/")) ||
+			!delegationProvider(record.model.split("/")[0]) ||
 			record.resultPath !== join(profile, "delegates", id, "result.txt")
 		)
 			throw new Error("Invalid record");

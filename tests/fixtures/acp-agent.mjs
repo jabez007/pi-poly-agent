@@ -5,37 +5,56 @@ import { writeFileSync } from "node:fs";
 import { agent, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 
 // Protocol fixture only. No provider runtime, account, or network connection.
+const fixture = JSON.parse(process.argv[3] || "{}");
+const codex = fixture.provider === "codex";
+const mode = codex ? "read-only" : "default";
+const model = codex ? "codex-fixture-process" : "gemini-fixture-process";
+let capture = { requests: [] };
+function record(method, params) {
+	capture.requests.push({ method, params });
+	if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify(capture));
+}
 const app = agent({ name: "fixture" })
 	.onRequest("initialize", ({ params }) => {
 		if (params.clientInfo.name !== "pi-poly-agent") throw new Error("Unexpected client identity");
-		if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify(params));
+		capture = { ...params, requests: [] };
+		record("initialize", params);
 		return {
 			protocolVersion: PROTOCOL_VERSION,
-			agentCapabilities: {},
+			agentCapabilities: codex ? { auth: { status: {} } } : {},
 			agentInfo: { name: "fixture", version: "0.0.0" },
 			authMethods: [{ id: "oauth-personal", name: "Fixture native auth" }],
 		};
 	})
-	.onRequest("session/new", () => ({
-		sessionId: "fixture-process",
-		modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Ask" }] },
-		configOptions: [
-			{
-				id: "model",
-				name: "Model",
-				category: "model",
-				type: "select",
-				currentValue: "gemini-fixture-process",
-				options: [{ value: "gemini-fixture-process", name: "Gemini fixture process" }],
-			},
-		],
-	}))
+	.onRequest("auth/status", { parse: (params) => params }, () => {
+		record("auth/status", {});
+		return { state: fixture.state || "authenticated" };
+	})
+	.onRequest("session/new", ({ params }) => {
+		record("session/new", params);
+		return {
+			sessionId: "fixture-process",
+			modes: { currentModeId: mode, availableModes: [{ id: mode, name: "Ask" }] },
+			configOptions: [
+				{
+					id: "model",
+					name: "Model",
+					category: "model",
+					type: "select",
+					currentValue: model,
+					options: [{ value: model, name: "Fixture process" }],
+				},
+			],
+		};
+	})
 	.onRequest("session/set_mode", ({ params }) => {
-		if (params.modeId !== "default") throw new Error("Prompting mode required");
+		record("session/set_mode", params);
+		if (params.modeId !== mode) throw new Error("Prompting mode required");
 		return {};
 	})
 	.onRequest("session/set_config_option", () => ({ configOptions: [] }))
 	.onRequest("session/prompt", async ({ params, client }) => {
+		record("session/prompt", params);
 		const permission = await client.request("session/request_permission", {
 			sessionId: params.sessionId,
 			toolCall: {

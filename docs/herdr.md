@@ -108,7 +108,7 @@ npm run pi -- install npm:pi-git-diff@0.1.1
 
 This version loads with pinned Pi 1.7.0, and its `/diff` command does not clash with a Poly command.
 Run `/diff` to inspect staged, unstaged and untracked Git changes.
-It reads Git, so it also shows changes Claude Code and Gemini write through ACP.
+It reads Git, so it also shows changes Claude Code, Codex and Gemini write through ACP.
 Extensions that listen only to Pi's edit tools miss those ACP tool operations.
 The viewer labels truncated patches and keeps reviewed marks only for the current viewer session.
 Use `lazygit` or `git` in another Herdr pane for Git actions.
@@ -127,7 +127,7 @@ npm run pi -- install npm:pi-undo-redo@0.1.4
 After a turn using Pi's tools finishes, run `/undo` to restore its changed files and move Pi's conversation branch back.
 Use `/redo` to reapply it.
 In a Git repository, its Git snapshots capture changes made through Pi's Bash tool.
-Version 0.1.4 does not detect Poly's ACP tool operations, so `/undo` can move the conversation back without reverting Claude Code's or Gemini's files.
+Version 0.1.4 does not detect Poly's ACP tool operations, so `/undo` can move the conversation back without reverting Claude Code's, Codex's or Gemini's files.
 Inspect and revert those file changes with Git.
 Ignored untracked files and oversized untracked files are excluded.
 Outside Git, only paths touched by Pi's `write` and `edit` tools are covered, so ACP edits are not covered.
@@ -135,7 +135,7 @@ Install only one of `pi-undo-redo` and `@ian-pascoe/pi-git-checkpoints`, because
 Default snapshots live under `<profile>/state/pi-undo-redo` and retain file contents.
 Run `/undo-cleanup` to prune older snapshot references while keeping the newest 256 and any still referenced by the current session.
 
-When using ACP, undo does not rewind Claude Code's or Gemini's own session history.
+When using ACP, undo does not rewind Claude Code's, Codex's or Gemini's own session history.
 After reverting the files with Git, tell the runtime in your next prompt that you undid the last turn and reverted its file changes.
 Catch-up on the next ACP prompt can resend earlier turns that the runtime already saw.
 
@@ -174,7 +174,8 @@ Claude Code applies its own Bash permission rules to these commands and asks for
 Poly adds no tool to Claude Code.
 The child pane is a normal Poly session that you can read and type into.
 
-Only `openai-codex`, `kimi-coding` and `zai` targets are accepted.
+Only `openai-codex`, `codex-acp`, `kimi-coding` and `zai` targets are accepted.
+For Codex ACP, enable `codex`, run `codex login` and discover models with `/poly-codex-discover` first.
 Kimi key use requires `kimiApiKey`, and Z.AI requires `zaiCodingPlan`.
 Run inside Herdr with the calling profile in `PI_POLY_PROFILE`; delegated children cannot start more children.
 Without a worktree, the child shares the project directory.

@@ -1,16 +1,18 @@
 # Providers
 
-| Provider ID       | Execution                                  | Authentication                                                |
-| ----------------- | ------------------------------------------ | ------------------------------------------------------------- |
-| `openai-codex`    | Native Pi provider                         | Pi-managed ChatGPT OAuth                                      |
-| `kimi-coding`     | Native Pi provider                         | Pi-managed OAuth; coding-plan keys require `kimiApiKey: true` |
-| `zai`             | Native Pi provider                         | Coding-plan key; requires `zaiCodingPlan: true`               |
-| `claude-acp`      | Claude Code through the pinned ACP adapter | Native Claude Code login                                      |
-| `claude-bridge`   | Opt-in `pi-claude-bridge`                  | Native Claude Code/SDK authentication                         |
-| `antigravity-acp` | Official `agy acp`                         | Cached native Google login                                    |
+| Provider ID       | Execution                                       | Authentication                                                |
+| ----------------- | ----------------------------------------------- | ------------------------------------------------------------- |
+| `openai-codex`    | Native Pi provider                              | Pi-managed ChatGPT OAuth                                      |
+| `codex-acp`       | Codex App Server through the pinned ACP adapter | Native Codex login                                            |
+| `kimi-coding`     | Native Pi provider                              | Pi-managed OAuth; coding-plan keys require `kimiApiKey: true` |
+| `zai`             | Native Pi provider                              | Coding-plan key; requires `zaiCodingPlan: true`               |
+| `claude-acp`      | Claude Code through the pinned ACP adapter      | Native Claude Code login                                      |
+| `claude-bridge`   | Opt-in `pi-claude-bridge`                       | Native Claude Code/SDK authentication                         |
+| `antigravity-acp` | Official `agy acp`                              | Cached native Google login                                    |
 
 Use Pi's `/login` for native providers.
 Use `/model` to select a model.
+For a model listed by both providers, choose `openai-codex/<id>` for Pi's loop or `codex-acp/<id>` for Codex's loop.
 Poly does not substitute another provider after a failure.
 
 ## Configure the native runtimes
@@ -22,6 +24,7 @@ Edit the existing `.poly/agent/poly.json`:
 	"version": 1,
 	"claude": { "enabled": false, "mode": "acp" },
 	"google": { "enabled": false },
+	"codex": { "enabled": false },
 	"kimiApiKey": false,
 	"zaiCodingPlan": false,
 	"context": { "catchUp": true },
@@ -31,38 +34,49 @@ Edit the existing `.poly/agent/poly.json`:
 
 Set the runtime's `enabled` flag to `true` to use it.
 Use Pi's `/reload` after editing configuration.
-Executables come from `PATH` unless you set an absolute `claude.path` or `google.path`.
+Executables come from `PATH` unless you set an absolute `claude.path`, `codex.path` or `google.path`.
 Poly does not check executable checksums or review revisions.
 
+Run `codex login` yourself before Codex discovery.
 Run `claude auth login` yourself before Claude discovery.
 Run `agy` yourself and sign in before Gemini discovery.
 The [Antigravity ACP documentation](https://antigravity.google/docs/ide/extensions/acp/) describes reuse of cached native credentials.
 Poly does not start client-side login, Console login or provider-routing methods for these adapters.
 Missing native login produces guidance naming the native login command.
+Codex ACP requires the adapter's `auth.status` capability.
+Only an `authenticated` status permits a session.
+An initial `unknown` status gets up to five seconds to finish loading before Poly refuses startup.
 
 Run `/poly-claude-discover` or `/poly-google-discover` once and confirm startup to discover models.
-If `/model` still shows the placeholder after discovery, press Tab to switch from scoped to all models and select a discovered model without relaunching.
+Run `/poly-codex-discover` to discover Codex models after enabling `codex`.
+If `/model` still shows the placeholder after Claude, Codex or Gemini discovery, press Tab to switch from scoped to all models and select a discovered model without relaunching.
 Successful discovery remembers only model IDs and names in the profile's `acp-models.json`, keyed by provider.
 Enabled ACP providers register remembered models for `/model` at launch without starting a runtime.
-When you submit a prompt and that runtime is not running, Poly asks "Start Claude Code?" or "Start Antigravity?" once.
+When you submit a Claude or Gemini prompt and that runtime is not running, Poly asks "Start Claude Code?" or "Start Antigravity?" once.
 Confirmation opens or restores the native session before sending your prompt.
 Declining starts nothing and reports that the prompt was not sent.
+Enabled Codex ACP starts or restores on its next input without that confirmation.
+It accepts generated input and `poly delegate` targets as well as interactive prompts.
+Codex starts in its `read-only` mode and sends approval requests to the shared single-use permission UI.
+Poly uses the configured `codex` executable through `CODEX_PATH`, rather than the adapter's bundled fallback executable.
 If your remembered selection is absent from discovery, Poly registers the new list and asks you to choose again with `/model` without sending the prompt.
 The discovery commands remain available, including their `new` argument for explicitly starting a fresh session.
 If `session/load` fails or is unavailable, Poly reports the relevant discovery command with `new`.
 Pi history and saved handoffs remain available.
 
-By default, ACP catch-up sends earlier turns in the current Pi branch to Claude or Gemini as part of your prompt, and you can turn it off with `context.catchUp: false`.
+By default, ACP catch-up sends earlier turns in the current Pi branch to Claude, Codex or Gemini as part of your prompt, and you can turn it off with `context.catchUp: false`.
 The labelled history block is limited to 16,000 UTF-8 bytes, including labels and omission counts.
 It includes user and assistant text and tool-call names.
 It excludes system prompts, thinking, images, tool output bodies and Poly custom entries.
 Pi converts `!` commands and their output, and extension conversation messages, into user text, so catch-up includes them; Pi excludes `!!` commands.
 Selection keeps the first missed user message and newest turns, with labelled excerpts when a historical turn is too large.
 The block reports how many earlier turns were omitted.
-Your typed text follows unchanged and is never shortened for history.
+Your submitted text follows unchanged and is never shortened for history.
 A new ACP session receives selected context from the whole branch.
 A restored or already-used session receives only turns after that provider's last non-error assistant message.
 `/handoff`, `/handoff-use` and `/memory-save` remain available for curated context.
+
+The Pi thinking selector is not mapped to ACP reasoning effort; the native runtime keeps its own reasoning configuration.
 
 ## Claude modes
 
@@ -99,17 +113,20 @@ An enabled bridge with a startup refusal shows `[locked]`.
 It checks both inherited and per-request environments.
 Diagnostics show names rather than values.
 
-| Runtime             | Refused variables                                                                                                                                                                   | Source                                                                   |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Claude, either mode | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_PROFILE`, `ANTHROPIC_FEDERATION_RULE_ID`                                  | [Claude environment reference](https://code.claude.com/docs/en/env-vars) |
-| Claude, either mode | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD` | [Claude environment reference](https://code.claude.com/docs/en/env-vars) |
-| Gemini              | `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL`, `AGY_ADC_AUTH`                                                                                                                          | [Antigravity authentication](https://antigravity.google/docs/install/)   |
-| Gemini              | `GOOGLE_API_KEY` is refused defensively; the current CLI documents that it ignores this variable                                                                                    | [Antigravity authentication](https://antigravity.google/docs/install/)   |
+| Runtime             | Refused variables                                                                                                                                                                   | Source                                                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Claude, either mode | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_PROFILE`, `ANTHROPIC_FEDERATION_RULE_ID`                                  | [Claude environment reference](https://code.claude.com/docs/en/env-vars)                                                        |
+| Claude, either mode | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD` | [Claude environment reference](https://code.claude.com/docs/en/env-vars)                                                        |
+| Gemini              | `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL`, `AGY_ADC_AUTH`                                                                                                                          | [Antigravity authentication](https://antigravity.google/docs/install/)                                                          |
+| Gemini              | `GOOGLE_API_KEY` is refused defensively; the current CLI documents that it ignores this variable                                                                                    | [Antigravity authentication](https://antigravity.google/docs/install/)                                                          |
+| Codex ACP           | `CODEX_API_KEY`, `OPENAI_API_KEY`, `MODEL_PROVIDER`, `DEFAULT_AUTH_REQUEST`, `CODEX_CONFIG`                                                                                         | [Codex ACP 2.12.1 runtime options](https://github.com/agentclientprotocol/codex-acp/blob/v2.12.1/README.md#runtime-options)     |
+| Codex ACP           | `CODEX_ACCESS_TOKEN`, `OPENAI_FEDERATION_RULE_ID`, `OPENAI_IDENTITY_TOKEN_FILE`                                                                                                     | [Codex authentication environment](https://learn.chatgpt.com/docs/config-file/environment-variables#authentication-and-network) |
 
 During the v0.6.1 review, the [Claude environment reference](https://code.claude.com/docs/en/env-vars) did not document `CLAUDE_CODE_USE_GATEWAY` or `ANTHROPIC_UNIX_SOCKET`.
 Neither variable is included in this guard.
 
 Proxy variables, `NODE_OPTIONS`, `LD_*` and unrelated-provider variables are not refused by this guard.
+Codex documents `openai_base_url` in native configuration rather than a current public base-URL environment override; see [advanced configuration](https://learn.chatgpt.com/docs/config-file/config-advanced#config-and-state-locations).
 Native settings can also affect authentication and billing; Poly no longer preflights them.
 The login check does not attest an account's subscription plan.
 

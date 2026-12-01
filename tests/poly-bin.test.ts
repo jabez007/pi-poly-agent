@@ -146,6 +146,21 @@ test("delegate split launches its own pane and passes the task as one unchanged 
 	assert.doesNotMatch(readFileSync(join(dir, "record.json"), "utf8"), /do-not-run/);
 });
 
+test("delegate supports enabled Codex ACP records and waits for their answers", async (t) => {
+	const f = await delegateFixture(t);
+	const policy = JSON.parse(readFileSync(join(f.profile, "poly.json"), "utf8"));
+	policy.codex.enabled = true;
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(policy));
+	const run = await f.run(["--model", "codex-acp/codex-fixture", "say hello"]);
+	assert.equal(run.code, 0, run.stderr);
+	const id = run.stdout.trim();
+	assert.deepEqual(f.calls().at(-1), ["agent", "prompt", "w2:p3", "say hello"]);
+	writeFileSync(join(f.profile, "delegates", id, "result.txt"), "Hello from Codex ACP");
+	const answer = await f.run(["wait", id, "--timeout", "1"]);
+	assert.equal(answer.code, 0, answer.stderr);
+	assert.match(answer.stdout, /codex-acp\/codex-fixture.*w2:p3\nHello from Codex ACP/);
+});
+
 test("delegate worktree uses the returned root pane and checkout without trusting the repository", async (t) => {
 	const f = await delegateFixture(t);
 	const r = await f.run([

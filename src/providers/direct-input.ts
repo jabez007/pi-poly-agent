@@ -6,7 +6,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { BRIDGE_PROVIDER, directOnlyProvider } from "../policy.ts";
 
-/** Pi supplies the input source. A runtime turn must originate in the interactive editor. */
+/** Track prompt text and startup. Direct-only runtimes additionally require the interactive editor. */
 export function directPrompts(pi: ExtensionAPI) {
 	let pending: { provider: string; text: string } | undefined;
 	let generation = 0;
@@ -18,15 +18,17 @@ export function directPrompts(pi: ExtensionAPI) {
 	pi.on("input", (event, context) => {
 		clear();
 		const provider = context.model?.provider || "";
-		if (!directOnlyProvider(provider)) return { action: "continue" };
-		if (!eligibleInput(event, context, provider)) return { action: "handled" };
+		const direct = directOnlyProvider(provider);
+		const preparation = preparations.get(provider);
+		if (!direct && !preparation) return { action: "continue" };
+		if (direct && !eligibleInput(event, context, provider)) return { action: "handled" };
 		const started = generation;
 		const complete = (ready: boolean): InputEventResult => {
 			if (!ready || generation !== started) return { action: "handled" };
 			pending = { provider, text: event.text };
 			return { action: "continue" };
 		};
-		return prepareInput(preparations.get(provider), context, complete);
+		return prepareInput(preparation, context, complete);
 	});
 	pi.on("agent_settled", clear);
 	pi.on("model_select", clear);

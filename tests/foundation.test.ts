@@ -89,6 +89,17 @@ test("both Claude modes and Gemini require opt-in and direct human input", () =>
 		assert.doesNotThrow(() => assertRequest(provider, defaultPolicy()));
 });
 
+test("Codex ACP defaults off, preserves old policies and permits enabled generated requests", () => {
+	const policy = defaultPolicy();
+	assert.deepEqual(policy.codex, { enabled: false });
+	assert.throws(() => assertRequest("codex-acp", policy), /Codex.*off/);
+	policy.codex.enabled = true;
+	assert.doesNotThrow(() => assertRequest("codex-acp", policy));
+	const old: Partial<typeof policy> = { ...policy };
+	delete old.codex;
+	assert.deepEqual(validatePolicy(old).codex, { enabled: false });
+});
+
 const expectedClaudeBilling = [
 	"ANTHROPIC_API_KEY",
 	"ANTHROPIC_AUTH_TOKEN",

@@ -1,9 +1,152 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, cpSync, symlinkSync, readFileSync, rmSync } from "node:fs";
+import {
+	mkdtempSync,
+	cpSync,
+	symlinkSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+	chmodSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { test } from "node:test";
 import { AcpSession, GOOGLE_ACP_RUNTIME, officialAcpFactory } from "../src/providers/acp.ts";
+import { CODEX_ACP_RUNTIME, CODEX_LOGIN_MESSAGE } from "../src/providers/codex-acp.ts";
+
+for (const state of ["authenticated", "unauthenticated", "unknown", "not_required"]) {
+	test(`Codex ACP wire ${state} login never initiates authentication`, async (t) => {
+		const root = mkdtempSync(join(tmpdir(), "poly-codex-wire-"));
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		const script = join(root, "agent.mjs"),
+			captured = join(root, "requests.json");
+		cpSync(resolve("tests/fixtures/acp-agent.mjs"), script);
+		symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+		const runtime = {
+			...CODEX_ACP_RUNTIME,
+			command: () => ({
+				executable: process.execPath,
+				args: [script, captured, JSON.stringify({ provider: "codex", state })],
+			}),
+		};
+		const session = new AcpSession(
+			officialAcpFactory({ enabled: true }, root, runtime),
+			root,
+			async (_title, options) => options[0],
+			undefined,
+			runtime,
+		);
+		t.after(() => session.close());
+		if (state === "authenticated") {
+			assert.equal((await session.discover())[0].id, "codex-fixture-process");
+			assert.equal(
+				await session.prompt("codex-fixture-process", "Fixture prompt", undefined, () => {}),
+				"end_turn",
+			);
+		} else await assert.rejects(session.discover(), { message: CODEX_LOGIN_MESSAGE });
+		const capture = JSON.parse(readFileSync(captured, "utf8"));
+		assert.ok(capture.requests.some((r: any) => r.method === "auth/status"));
+		assert.ok(!capture.requests.some((r: any) => /authenticate|providers\//.test(r.method)));
+		assert.equal(
+			capture.requests.some((r: any) => r.method === "session/new"),
+			state === "authenticated",
+		);
+		if (state === "authenticated")
+			assert.deepEqual(capture.requests.find((r: any) => r.method === "session/prompt").params, {
+				sessionId: "fixture-process",
+				prompt: [{ type: "text", text: "Fixture prompt" }],
+			});
+	});
+}
+
+test("Codex ACP waits for native authenticated status without initiating login", async () => {
+	const states = ["unknown", "unknown", "authenticated"];
+	const methods: string[] = [];
+	await CODEX_ACP_RUNTIME.login(
+		{ agentCapabilities: { auth: { status: {} } }, authMethods: [{ id: "chatgpt" }] },
+		async (method, params) => {
+			methods.push(method);
+			assert.deepEqual(params, {});
+			return { state: states.shift() };
+		},
+	);
+	assert.deepEqual(methods, ["auth/status", "auth/status", "auth/status"]);
+});
+
+test("Codex ACP refuses a runtime without auth.status before sending any request", async () => {
+	let requests = 0;
+	await assert.rejects(
+		CODEX_ACP_RUNTIME.login(
+			{ agentCapabilities: {}, authMethods: [{ id: "chatgpt" }] },
+			async () => {
+				requests++;
+			},
+		),
+		{ message: CODEX_LOGIN_MESSAGE },
+	);
+	assert.equal(requests, 0);
+});
+
+test("Codex ACP pins the adapter and passes the resolved executable through CODEX_PATH", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "poly-codex-command-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const native = join(root, "codex");
+	writeFileSync(native, "#!/bin/sh\nexit 99\n");
+	chmodSync(native, 0o700);
+	const command = await CODEX_ACP_RUNTIME.command({ enabled: true, path: native }, root);
+	assert.equal(command.executable, process.execPath);
+	assert.equal(command.env?.CODEX_PATH, native);
+	assert.equal(command.env?.INITIAL_AGENT_MODE, "read-only");
+	assert.match(command.args[0], /codex-acp\/dist\/index\.js$/);
+	assert.equal(
+		JSON.parse(
+			readFileSync(resolve("node_modules/@agentclientprotocol/codex-acp/package.json"), "utf8"),
+		).version,
+		"2.12.1",
+	);
+});
+
+for (const variable of [
+	"CODEX_API_KEY",
+	"OPENAI_API_KEY",
+	"MODEL_PROVIDER",
+	"DEFAULT_AUTH_REQUEST",
+	"CODEX_CONFIG",
+	"CODEX_ACCESS_TOKEN",
+	"OPENAI_FEDERATION_RULE_ID",
+	"OPENAI_IDENTITY_TOKEN_FILE",
+]) {
+	test(`Codex ACP refuses ${variable} before starting the adapter`, async (t) => {
+		const before = process.env[variable],
+			value = "fixture-private-value";
+		process.env[variable] = value;
+		t.after(() => {
+			if (before === undefined) delete process.env[variable];
+			else process.env[variable] = before;
+		});
+		let starts = 0;
+		const runtime = {
+			...CODEX_ACP_RUNTIME,
+			command: () => {
+				starts++;
+				throw new Error("Fixture must not start");
+			},
+		};
+		await assert.rejects(
+			officialAcpFactory(
+				{ enabled: true },
+				tmpdir(),
+				runtime,
+			)({ update: () => {}, permission: async () => ({ outcome: { outcome: "cancelled" } }) }),
+			(error: Error) => {
+				assert.match(error.message, /billing|authentication.*override/);
+				assert.ok(!error.message.includes(value));
+				return true;
+			},
+		);
+		assert.equal(starts, 0);
+	});
+}
 
 test(
 	"official ACP wire fixture discovers, prompts and asks permission without invoking native login",

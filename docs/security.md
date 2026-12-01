@@ -2,16 +2,16 @@
 
 ## Native runtime guards
 
-Claude and Gemini are off by default.
-`claude.enabled`, `claude.mode` and `google.enabled` control their activation and selection.
+Claude, Codex ACP and Gemini are off by default.
+`claude.enabled`, `claude.mode`, `codex.enabled` and `google.enabled` control their activation and selection.
 Poly resolves the executable from `PATH` or the optional absolute path setting.
 It does not attest the executable or require a review revision.
 
-Login stays inside Claude Code or Antigravity.
+Login stays inside Claude Code, Codex or Antigravity.
 Poly does not read, copy or store their credential files.
 The ACP client advertises no terminal-auth capability.
 It does not call `authenticate` or `providers/*`.
-Claude authentication status comes from the adapter's native status operation.
+Claude and Codex authentication status comes from each adapter's native status operation.
 Gemini uses cached native login and reports the native login command when authentication is required.
 
 The [billing environment guards](providers.md#billing-environment-guards) apply only to the corresponding runtime.
@@ -36,7 +36,9 @@ It excludes system prompts, thinking, images and tool output bodies.
 Pi converts `!` commands and their output, and extension conversation messages, into user text, so catch-up includes them; Pi excludes `!!` commands.
 For ACP, set `context.catchUp` to `false` to send only your typed text.
 Remembered model listing does not start a runtime.
-First-prompt startup requires confirmation before an ACP runtime is opened or restored.
+Claude and Gemini first-prompt startup requires confirmation before their runtime is opened or restored.
+Enabled Codex ACP accepts generated input and starts without that confirmation.
+Codex starts in read-only mode; consequential permission requests use the same contextual single-use approval UI.
 The bridge may continue Pi tool results within that human-initiated turn.
 Turn completion, model changes and session changes clear the authorization.
 Generated handoffs only populate the editor.
@@ -71,7 +73,7 @@ Provider-private execution state is not a shared-memory artifact.
 
 Only `poly delegate` sends terminal input, and only to the new pane it created.
 The state reporter sends no terminal input.
-Delegation targets are limited to Codex, Kimi and Z.AI, with existing coding-plan policy checks.
+Delegation targets are `openai-codex`, `codex-acp`, `kimi-coding` and `zai`, with activation and coding-plan policy checks.
 Claude and Gemini are refused as targets.
 A delegated child cannot use this command to start more children while its delegate-result environment marker is present.
 That marker is a recursion guard, not an operating-system sandbox.

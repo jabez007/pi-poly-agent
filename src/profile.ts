@@ -15,6 +15,7 @@ import {
 	assertRequest,
 	ACP_PROVIDER,
 	CLAUDE_ACP_PROVIDER,
+	CODEX_ACP_PROVIDER,
 	type Activation,
 	type Policy,
 } from "./policy.ts";
@@ -25,6 +26,7 @@ export const SETTINGS = {
 	defaultProvider: "openai-codex",
 	enabledModels: [
 		"openai-codex/*",
+		"codex-acp/*",
 		"kimi-coding/*",
 		"zai/*",
 		"claude-bridge/*",
@@ -153,7 +155,7 @@ function readModelCache(profile: string): Record<string, RememberedAcpModel[]> {
 		if (!existsSync(file)) return {};
 		const value = readConfiguration(file) as Record<string, unknown>;
 		return Object.fromEntries(
-			[CLAUDE_ACP_PROVIDER, ACP_PROVIDER].flatMap((provider) => {
+			[CLAUDE_ACP_PROVIDER, ACP_PROVIDER, CODEX_ACP_PROVIDER].flatMap((provider) => {
 				const models = value[provider];
 				if (!Array.isArray(models) || !models.every(validRememberedModel)) return [];
 				return [[provider, models.map(({ id, name }) => ({ id, name }))]];
@@ -186,7 +188,7 @@ function createOrCheck(file: string, value: unknown): void {
 	writeFileSync(file, content, { flag: "wx", mode: 0o600 });
 }
 
-export function runtimePath(a: Activation, name: "claude" | "agy"): string {
+export function runtimePath(a: Activation, name: "claude" | "agy" | "codex"): string {
 	const candidates = a.path
 		? [a.path]
 		: (process.env.PATH || "")
