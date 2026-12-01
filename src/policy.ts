@@ -41,10 +41,14 @@ export function isClaudeProvider(provider: string): boolean {
 	return provider === BRIDGE_PROVIDER || provider === CLAUDE_ACP_PROVIDER;
 }
 export function directOnlyProvider(provider: string): boolean {
-	return isClaudeProvider(provider) || provider === ACP_PROVIDER;
+	return isClaudeProvider(provider);
 }
 export function delegationProvider(provider: string): boolean {
-	return provider === CODEX_ACP_PROVIDER || NATIVE_PROVIDERS.some((id) => id === provider);
+	return (
+		provider === CODEX_ACP_PROVIDER ||
+		provider === ACP_PROVIDER ||
+		NATIVE_PROVIDERS.some((id) => id === provider)
+	);
 }
 export function providerStatus(provider: string, policy: Policy): string {
 	if (isClaudeProvider(provider)) {
@@ -59,7 +63,7 @@ export function providerStatus(provider: string, policy: Policy): string {
 		"openai-codex": "ChatGPT OAuth",
 		"kimi-coding": policy.kimiApiKey ? "Kimi plan OAuth/key" : "Kimi plan OAuth",
 		zai: policy.zaiCodingPlan ? "Z.AI coding-plan key" : "coding-plan key off",
-		[ACP_PROVIDER]: policy.google.enabled ? "on, native login, direct user only" : "off",
+		[ACP_PROVIDER]: policy.google.enabled ? "on, native Google login" : "off",
 		[CODEX_ACP_PROVIDER]: policy.codex.enabled ? "on, native Codex login" : "off",
 	};
 	return `Poly | ${provider} | ${modes[provider] || "Pi provider"}`;
@@ -181,13 +185,11 @@ export function assertInvocationEnvironment(
 export function assertRequest(provider: string, policy: Policy, direct = false): void {
 	if (provider === CODEX_ACP_PROVIDER)
 		assertEnabled(policy.codex, "Codex ACP is off; enable codex in poly.json");
+	if (provider === ACP_PROVIDER)
+		assertEnabled(policy.google, "Google ACP is off; enable it in poly.json");
 	if (directOnlyProvider(provider)) {
-		const enabled = isClaudeProvider(provider) ? policy.claude.enabled : policy.google.enabled;
-		assertEnabled(
-			{ enabled },
-			`${isClaudeProvider(provider) ? "Claude" : "Google ACP"} is off; enable it in poly.json`,
-		);
-		if (isClaudeProvider(provider) && provider !== `claude-${claudeMode(policy)}`)
+		assertEnabled(policy.claude, "Claude is off; enable it in poly.json");
+		if (provider !== `claude-${claudeMode(policy)}`)
 			throw new Error("Claude mode is not selected in poly.json");
 		if (!direct) throw new Error("This runtime requires a direct interactive user prompt");
 	}

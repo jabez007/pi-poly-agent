@@ -10,6 +10,7 @@ import {
 	CODEX_ACP_PROVIDER,
 	assertInvocationEnvironment,
 	assertRequest,
+	directOnlyProvider,
 } from "../policy.ts";
 import {
 	loadPolicy,
@@ -116,7 +117,6 @@ function registerAcp(
 		title,
 		url,
 	} = definition[provider as keyof typeof definition];
-	const codex = provider === CODEX_ACP_PROVIDER;
 	let session: AcpSession | undefined;
 	let context: ExtensionContext | undefined;
 	let binding: { sessionId: string; cwd: string } | undefined;
@@ -190,7 +190,7 @@ function registerAcp(
 		if (!allowed(ctx)) return;
 		try {
 			if (
-				!codex &&
+				directOnlyProvider(provider) &&
 				!(await ctx.ui.confirm(
 					`Start ${name}?`,
 					"This starts the native authenticated runtime. Continue?",

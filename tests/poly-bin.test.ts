@@ -146,6 +146,32 @@ test("delegate split launches its own pane and passes the task as one unchanged 
 	assert.doesNotMatch(readFileSync(join(dir, "record.json"), "utf8"), /do-not-run/);
 });
 
+test("delegate accepts enabled Gemini, waits for results and refuses disabled Gemini and Claude", async (t) => {
+	const f = await delegateFixture(t);
+	const policy = JSON.parse(readFileSync(join(f.profile, "poly.json"), "utf8"));
+	policy.google.enabled = true;
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(policy));
+	const started = await f.run(["--model", "antigravity-acp/gemini-fixture", "say hello"]);
+	assert.equal(started.code, 0, started.stderr);
+	const id = started.stdout.trim();
+	assert.deepEqual(f.calls().at(-1), ["agent", "prompt", "w2:p3", "say hello"]);
+	writeFileSync(join(f.profile, "delegates", id, "result.txt"), "Hello from Gemini");
+	const answer = await f.run(["wait", id, "--timeout", "1"]);
+	assert.equal(answer.code, 0, answer.stderr);
+	assert.match(answer.stdout, /antigravity-acp\/gemini-fixture.*w2:p3\nHello from Gemini/);
+	const calls = f.calls();
+	policy.google.enabled = false;
+	policy.claude.enabled = true;
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(policy));
+	const off = await f.run(["--model", "antigravity-acp/gemini-fixture", "say hello"]);
+	assert.equal(off.code, 1);
+	assert.match(off.stderr, /Google ACP is off; enable it in poly.json/);
+	const claude = await f.run(["--model", "claude-acp/claude-fixture", "say hello"]);
+	assert.equal(claude.code, 1);
+	assert.match(claude.stderr, /Delegate target must be/);
+	assert.deepEqual(f.calls(), calls);
+});
+
 test("delegate supports enabled Codex ACP records and waits for their answers", async (t) => {
 	const f = await delegateFixture(t);
 	const policy = JSON.parse(readFileSync(join(f.profile, "poly.json"), "utf8"));
@@ -276,7 +302,7 @@ for (const reason of [
 		if (reason === "branch-path") extra = ["--worktree", "bad'branch"];
 		const r = await f.run(["--model", model, ...extra, "Task"]);
 		assert.equal(r.code, 1);
-		assert.match(r.stderr, /native|Herdr|child|Kimi|Z.AI|apostrophe/i);
+		assert.match(r.stderr, /native|Herdr|child|Kimi|Z.AI|Google|apostrophe/i);
 		assert.deepEqual(f.calls(), []);
 		assert.ok(!existsSync(join(f.profile, "delegates")));
 	});

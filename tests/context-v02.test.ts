@@ -20,7 +20,7 @@ const handoff: Handoff = {
 	questions: ["Can ACP restore?"],
 	files: ["src/policy.ts"],
 	facts: [
-		{ text: "Google ACP delegation is prohibited", source: "docs/security.md:1", verified: true },
+		{ text: "Claude ACP delegation is prohibited", source: "docs/security.md:1", verified: true },
 	],
 	hypotheses: [],
 	provenance: {
@@ -203,7 +203,7 @@ test("memory transport failure is reported to its caller", async () => {
 	await assert.rejects(memory.recall("architecture"));
 });
 
-test("manual compaction needs a successful reviewed checkpoint and never authorizes Google or replay", async () => {
+test("manual compaction allows Gemini and Codex only with a reviewed checkpoint and never authorizes Claude or replay", async () => {
 	const input = {
 		manual: true,
 		willRetry: false,
@@ -213,21 +213,23 @@ test("manual compaction needs a successful reviewed checkpoint and never authori
 		handoff,
 	};
 	let saves = 0;
-	assert.equal(
-		await checkpointBeforeCompaction(
-			input,
-			async () => true,
-			async () => {
-				saves++;
-			},
-		),
-		true,
-	);
+	for (const provider of ["openai-codex", "codex-acp", "antigravity-acp"])
+		assert.equal(
+			await checkpointBeforeCompaction(
+				{ ...input, provider },
+				async () => true,
+				async () => {
+					saves++;
+				},
+			),
+			true,
+		);
 	for (const change of [
 		{ manual: false },
 		{ willRetry: true },
 		{ interactive: false },
-		{ provider: "antigravity-acp" },
+		{ provider: "claude-acp" },
+		{ provider: "claude-bridge" },
 		{ memoryEnabled: false },
 		{ handoff: undefined },
 	])
@@ -241,7 +243,7 @@ test("manual compaction needs a successful reviewed checkpoint and never authori
 			),
 			false,
 		);
-	assert.equal(saves, 1);
+	assert.equal(saves, 3);
 	assert.equal(
 		await checkpointBeforeCompaction(
 			input,

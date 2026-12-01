@@ -16,7 +16,11 @@ import { ModelSelectorComponent } from "../node_modules/@earendil-works/pi-codin
 import { initTheme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { bootstrap } from "../src/profile.ts";
 import { defaultPolicy } from "../src/policy.ts";
-import { registerClaudeAcp, registerCodexAcp } from "../src/providers/claude-acp-extension.ts";
+import {
+	registerClaudeAcp,
+	registerCodexAcp,
+	registerGoogleAcp,
+} from "../src/providers/claude-acp-extension.ts";
 import { CODEX_ACP_RUNTIME } from "../src/providers/codex-acp.ts";
 import type { AcpFactory, AcpPort } from "../src/providers/acp.ts";
 
@@ -36,7 +40,9 @@ async function setup(t: TestContext, provider = "claude-acp") {
 	writeFileSync(runtime, "fixture");
 	const policy = defaultPolicy();
 	const codex = provider === "codex-acp";
-	const modelId = codex ? "codex-fixture" : "claude-fixture";
+	const google = provider === "antigravity-acp";
+	const modelId = codex ? "codex-fixture" : google ? "gemini-fixture" : "claude-fixture";
+	policy.google.enabled = google;
 	policy.codex.enabled = codex;
 	policy.claude = {
 		enabled: true,
@@ -111,7 +117,7 @@ async function setup(t: TestContext, provider = "claude-acp") {
 			);
 		return port;
 	};
-	const register = codex ? registerCodexAcp : registerClaudeAcp;
+	const register = codex ? registerCodexAcp : google ? registerGoogleAcp : registerClaudeAcp;
 	register(pi, profile, factory);
 	for (const handler of handlers.get("session_start") || []) await handler({}, ctx);
 	return {
@@ -181,6 +187,37 @@ test("enabled Codex ACP discovers its models and handles generated prompts witho
 		/Codex.*off/,
 	);
 });
+
+for (const providerId of ["codex-acp", "antigravity-acp"]) {
+	test(`${providerId} forwards only text from image attachments and literal generated bang input`, async (t) => {
+		const f = await setup(t, providerId);
+		f.ctx.ui.confirm = async () => {
+			assert.fail("Generated-input runtime must not ask for startup confirmation");
+		};
+		const input = f.handlers.get("input")![0];
+		for (const event of [
+			{
+				source: "extension",
+				text: "Image caption",
+				images: [{ type: "image", mimeType: "image/png", data: "fixture" }],
+			},
+			{ source: "extension", text: "!literal generated text" },
+		]) {
+			assert.equal((await input(event, f.ctx)).action, "continue");
+			const config = f.providers.get(providerId);
+			const model = { ...config.models[0], provider: providerId, api: providerId };
+			assert.equal(
+				(await config.streamSimple(model, normalizeContext({ messages: [] })).result()).stopReason,
+				"stop",
+			);
+			assert.deepEqual(
+				f.requests.filter((request) => request.method === "session/prompt").at(-1)!.params.prompt,
+				[{ type: "text", text: event.text }],
+			);
+		}
+		assert.equal(f.starts(), 1);
+	});
+}
 
 test("Claude ACP discovery remains selectable in Pi's All scope without relaunching", async (t) => {
 	const f = await setup(t);

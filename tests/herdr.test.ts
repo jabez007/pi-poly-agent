@@ -419,7 +419,7 @@ for (const providerId of ["antigravity-acp", "claude-acp"])
 		await f.fire("session_shutdown", { reason: "quit" });
 	});
 
-test("Herdr session restoration reports state without opening Claude or Google", async (t) => {
+test("Herdr restoration starts no runtime and Claude discovery asks while Gemini discovery does not", async (t) => {
 	const f = await fixture(t);
 	const profile = join(f.root, "profile");
 	bootstrap(profile);
@@ -445,10 +445,17 @@ test("Herdr session restoration reports state without opening Claude or Google",
 	await f.fire("session_start", { reason: "resume" });
 	await until(() => f.stateRequests.length === 1);
 	assert.equal(starts, 0);
-	f.context.ui.confirm = async () => false;
+	const confirmations: string[] = [];
+	f.context.ui.confirm = async (title: string) => {
+		confirmations.push(title);
+		return false;
+	};
 	await f.commands.get("poly-google-discover").handler("", f.context);
+	assert.equal(starts, 1);
+	assert.deepEqual(confirmations, []);
 	await f.commands.get("poly-claude-discover").handler("", f.context);
-	assert.equal(starts, 0);
+	assert.equal(starts, 1);
+	assert.deepEqual(confirmations, ["Start Claude Code?"]);
 });
 
 test("Herdr reports the detected pi name for resume reconciliation", async (t) => {

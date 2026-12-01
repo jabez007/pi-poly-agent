@@ -19,7 +19,7 @@ import { bootstrap, PROFILE } from "../src/profile.ts";
 import { defaultPolicy } from "../src/policy.ts";
 import extension from "../src/extension.ts";
 
-for (const provider of ["claude-acp", "claude-bridge", "antigravity-acp"])
+for (const provider of ["claude-acp", "claude-bridge"])
 	test(`${provider} requires an interactive Pi turn and discards authorization at turn or model changes`, () => {
 		const handlers = new Map<string, any[]>();
 		const input = directPrompts({
@@ -43,6 +43,33 @@ for (const provider of ["claude-acp", "claude-bridge", "antigravity-acp"])
 			for (const handler of handlers.get(event)!) handler();
 			assert.throws(() => input.require(provider), /direct interactive/);
 			receive({ source: "interactive", text: "Human objective" }, context);
+		}
+	});
+
+for (const provider of ["codex-acp", "antigravity-acp"])
+	test(`${provider} accepts generated input once and clears it at turn or model changes`, () => {
+		const handlers = new Map<string, any[]>();
+		const input = directPrompts({
+			on: (name: string, handler: any) =>
+				handlers.set(name, [...(handlers.get(name) || []), handler]),
+		} as any);
+		input.prepare(provider, () => true);
+		const context: any = {
+			hasUI: false,
+			mode: "rpc",
+			model: { provider },
+			ui: { notify: () => {} },
+		};
+		const receive = handlers.get("input")![0];
+		for (const source of ["extension", "rpc"]) {
+			assert.equal(receive({ source, text: "Generated task" }, context).action, "continue");
+			assert.equal(input.consume(provider), "Generated task");
+			assert.throws(() => input.consume(provider));
+		}
+		for (const event of ["agent_settled", "model_select", "session_start", "session_shutdown"]) {
+			receive({ source: "extension", text: "Generated task" }, context);
+			for (const handler of handlers.get(event)!) handler();
+			assert.throws(() => input.require(provider));
 		}
 	});
 

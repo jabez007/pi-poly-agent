@@ -75,11 +75,11 @@ test("round nine activation fields and retired files are ignored with one notice
 	}
 });
 
-test("both Claude modes and Gemini require opt-in and direct human input", () => {
-	for (const provider of [BRIDGE_PROVIDER, CLAUDE_ACP_PROVIDER, ACP_PROVIDER]) {
+test("both Claude modes require opt-in and direct human input", () => {
+	for (const provider of [BRIDGE_PROVIDER, CLAUDE_ACP_PROVIDER]) {
 		const policy = defaultPolicy();
 		assert.throws(() => assertRequest(provider, policy, true), /off/);
-		policy.claude.enabled = policy.google.enabled = true;
+		policy.claude.enabled = true;
 		policy.claude.mode = provider === BRIDGE_PROVIDER ? "bridge" : "acp";
 		assert.throws(() => assertRequest(provider, policy), /direct interactive/);
 		assert.doesNotThrow(() => assertRequest(provider, policy, true));
@@ -87,6 +87,16 @@ test("both Claude modes and Gemini require opt-in and direct human input", () =>
 	assert.throws(() => assertRequest("zai", defaultPolicy()), /opt-in/);
 	for (const provider of ["openai-codex", "kimi-coding"])
 		assert.doesNotThrow(() => assertRequest(provider, defaultPolicy()));
+});
+
+test("enabled Gemini accepts generated requests while disabled Google remains refused", () => {
+	const policy = defaultPolicy();
+	assert.deepEqual(policy.google, { enabled: false });
+	assert.throws(() => assertRequest(ACP_PROVIDER, policy), {
+		message: "Google ACP is off; enable it in poly.json",
+	});
+	policy.google.enabled = true;
+	assert.doesNotThrow(() => assertRequest(ACP_PROVIDER, policy));
 });
 
 test("Codex ACP defaults off, preserves old policies and permits enabled generated requests", () => {

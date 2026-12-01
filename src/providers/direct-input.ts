@@ -66,7 +66,7 @@ function eligibleInput(event: InputEvent, context: ExtensionContext, provider: s
 	}
 	if (provider !== BRIDGE_PROVIDER && (event.images?.length || event.text.startsWith("!"))) {
 		context.ui.notify(
-			"ACP accepts direct text prompts. Images and shell commands are not forwarded.",
+			"Claude ACP accepts direct text prompts. Images and shell commands are not forwarded.",
 			"warning",
 		);
 		return false;

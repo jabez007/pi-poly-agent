@@ -47,7 +47,8 @@ A restored Codex ACP pane therefore starts in interactive `read-only` mode.
 Pi restores the recorded model when it is available with configured authentication, so the command does not override the model.
 Herdr's [resume protocol](https://herdr.dev/tui/docs/add-herdr-support/#report-the-resume-command) describes replaying that command after a server restart.
 
-After a Herdr restore, submit a prompt to a remembered Claude or Gemini model to confirm its startup once.
+After a Herdr restore, submit a prompt to a remembered Claude model to confirm its startup once.
+Codex ACP and Gemini start or restore on their next submitted input without startup confirmation.
 The `/poly-claude-discover` and `/poly-google-discover` commands remain available.
 Restoring Pi history does not reconnect those runtimes or send a prompt.
 
@@ -142,9 +143,9 @@ Catch-up on the next ACP prompt can resend earlier turns that the runtime alread
 
 ## Choose helper providers yourself
 
-Start Claude and Gemini panes yourself.
-Use only Codex, Kimi or Z.AI for helpers started with [`herdr agent start`](https://herdr.dev/tui/docs/cli-reference/#agents) and driven with [`herdr agent prompt`](https://herdr.dev/tui/docs/cli-reference/#agents).
-`herdr agent prompt` types into a pane, so Poly cannot distinguish it from your typing in a Claude or Gemini pane.
+Start Claude panes yourself.
+Use Codex, Gemini, Kimi or Z.AI for helpers started with [`herdr agent start`](https://herdr.dev/tui/docs/cli-reference/#agents) and driven with [`herdr agent prompt`](https://herdr.dev/tui/docs/cli-reference/#agents).
+`herdr agent prompt` types into a pane, so Poly cannot distinguish it from your typing in a Claude pane.
 Poly cannot enforce provider selection inside Herdr.
 Herdr does not replace Poly's retired sandbox or independent-review integration gate.
 
@@ -175,10 +176,11 @@ Claude Code applies its own Bash permission rules to these commands and asks for
 Poly adds no tool to Claude Code.
 The child pane is a normal Poly session that you can read and type into.
 
-Only `openai-codex`, `codex-acp`, `kimi-coding` and `zai` targets are accepted.
+Only `openai-codex`, `codex-acp`, `antigravity-acp`, `kimi-coding` and `zai` targets are accepted.
 For Codex ACP, enable `codex`, run `codex login` and discover models with `/poly-codex-discover` first.
 Codex ACP delegates use `workspace-write` to edit workspace files without per-file approvals.
 Requests for broader file or network access ask in the child pane.
+For Gemini, enable `google`, sign in through `agy` and discover models with `/poly-google-discover` first.
 Kimi key use requires `kimiApiKey`, and Z.AI requires `zaiCodingPlan`.
 Run inside Herdr with the calling profile in `PI_POLY_PROFILE`; delegated children cannot start more children.
 Without a worktree, the child shares the project directory.

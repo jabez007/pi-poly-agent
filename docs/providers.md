@@ -49,18 +49,19 @@ Codex ACP requires the adapter's `auth.status` capability.
 Only an `authenticated` status permits a session.
 An initial `unknown` status gets up to five seconds to finish loading before Poly refuses startup.
 
-Run `/poly-claude-discover` or `/poly-google-discover` once and confirm startup to discover models.
+Run `/poly-claude-discover` and confirm startup to discover Claude models.
+Run `/poly-google-discover` to discover Gemini models after enabling `google`.
 Run `/poly-codex-discover` to discover Codex models after enabling `codex`.
 If `/model` still shows the placeholder after Claude, Codex or Gemini discovery, press Tab to switch from scoped to all models and select a discovered model without relaunching.
 Successful discovery remembers only model IDs and names in the profile's `acp-models.json`, keyed by provider.
 Enabled ACP providers register remembered models for `/model` at launch without starting a runtime.
-When you submit a Claude or Gemini prompt and that runtime is not running, Poly asks "Start Claude Code?" or "Start Antigravity?" once.
+When you submit a Claude prompt and that runtime is not running, Poly asks "Start Claude Code?" once.
 Confirmation opens or restores the native session before sending your prompt.
 Declining starts nothing and reports that the prompt was not sent.
-Enabled Codex ACP starts or restores on its next input without that confirmation.
-It accepts generated input and `poly delegate` targets as well as interactive prompts.
+Enabled Codex ACP and Gemini start or restore on their next input without that confirmation.
+Both accept generated input and `poly delegate` targets as well as interactive prompts.
 Interactive Codex starts in `read-only`.
-Launcher-owned delegated children start in `workspace-write`.
+Launcher-owned Codex ACP children start in `workspace-write`.
 Both modes send approval requests to the shared single-use permission UI.
 Poly uses the configured `codex` executable through `CODEX_PATH`, rather than the adapter's bundled fallback executable.
 If your remembered selection is absent from discovery, Poly registers the new list and asks you to choose again with `/model` without sending the prompt.
@@ -134,6 +135,6 @@ Codex documents `openai_base_url` in native configuration rather than a current 
 Native settings can also affect authentication and billing; Poly no longer preflights them.
 The login check does not attest an account's subscription plan.
 
-Claude and Gemini prompts require direct interactive Pi input.
+Both Claude modes require direct interactive Pi input.
 `/handoff-use` only prepares editor text; you submit it yourself.
 See [security limits](security.md) and [Herdr helper restrictions](herdr.md).

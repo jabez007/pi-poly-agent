@@ -28,7 +28,7 @@ The bridge uses Pi's tools; managed Pi tool calls require interactive approval.
 
 ## Human input
 
-One shared input check covers both Claude modes and Gemini.
+One shared input check covers both Claude modes.
 It requires Pi's interactive input source and a terminal UI.
 ACP consumes that input for one prompt.
 Default catch-up prepends a bounded selection of earlier user and assistant text and tool names from the current Pi branch.
@@ -36,8 +36,8 @@ It excludes system prompts, thinking, images and tool output bodies.
 Pi converts `!` commands and their output, and extension conversation messages, into user text, so catch-up includes them; Pi excludes `!!` commands.
 For ACP, set `context.catchUp` to `false` to send only your typed text.
 Remembered model listing does not start a runtime.
-Claude and Gemini first-prompt startup requires confirmation before their runtime is opened or restored.
-Enabled Codex ACP accepts generated input and starts without that confirmation.
+Claude first-prompt startup requires confirmation before its runtime is opened or restored.
+Enabled Codex ACP and Gemini accept generated input and start without that confirmation.
 Interactive Codex starts in `read-only`.
 A launcher-owned Codex ACP delegate starts in `workspace-write`, using the same parent-PID and result-marker check as result capture.
 Permission requests use the shared contextual single-use approval UI.
@@ -45,7 +45,7 @@ The bridge may continue Pi tool results within that human-initiated turn.
 Turn completion, model changes and session changes clear the authorization.
 Generated handoffs only populate the editor.
 Automatic compaction, retries and cache warming remain disabled in the managed profile.
-Manual compaction requires a confirmed MemPalace checkpoint and is unavailable for both Claude modes and Gemini.
+Manual compaction requires a confirmed MemPalace checkpoint and is unavailable for both Claude modes.
 
 Trusted native Pi extensions execute with the host process's privileges.
 Poly does not sandbox that code.
@@ -75,8 +75,8 @@ Provider-private execution state is not a shared-memory artifact.
 
 Only `poly delegate` sends terminal input, and only to the new pane it created.
 The state reporter sends no terminal input.
-Delegation targets are `openai-codex`, `codex-acp`, `kimi-coding` and `zai`, with activation and coding-plan policy checks.
-Claude and Gemini are refused as targets.
+Delegation targets are `openai-codex`, `codex-acp`, `antigravity-acp`, `kimi-coding` and `zai`, with activation and coding-plan policy checks.
+Both Claude modes are refused as targets.
 A delegated child cannot use this command to start more children while its delegate-result environment marker is present.
 That marker is a recursion guard, not an operating-system sandbox.
 Tasks are passed to `herdr agent prompt` as one argument without a shell.

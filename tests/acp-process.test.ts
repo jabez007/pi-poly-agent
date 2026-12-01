@@ -279,7 +279,7 @@ test(
 	},
 );
 
-test("ACP initialize reports the package version and Poly client name", async (t) => {
+test("ACP initialize reports package identity without advertising client tools or terminal auth", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "poly-acp-version-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const script = join(root, "agent.mjs");
@@ -294,4 +294,9 @@ test("ACP initialize reports the package version and Poly client name", async (t
 	const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 	const initialized = JSON.parse(readFileSync(captured, "utf8"));
 	assert.deepEqual(initialized.clientInfo, { name: "pi-poly-agent", version: pkg.version });
+	assert.deepEqual(initialized.clientCapabilities, {
+		fs: { readTextFile: false, writeTextFile: false },
+		terminal: false,
+		auth: { terminal: false },
+	});
 });
