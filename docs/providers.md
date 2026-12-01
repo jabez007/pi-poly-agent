@@ -37,6 +37,8 @@ Use Pi's `/reload` after editing configuration.
 Executables come from `PATH` unless you set an absolute `claude.path`, `codex.path` or `google.path`.
 Poly does not check executable checksums or review revisions.
 
+On this Linux x64 system, the bundled Codex platform package occupies about 429 MiB, and `npm ci` installs it even when Codex ACP is disabled.
+
 Run `codex login` yourself before Codex discovery.
 Run `claude auth login` yourself before Claude discovery.
 Run `agy` yourself and sign in before Gemini discovery.
