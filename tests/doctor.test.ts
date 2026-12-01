@@ -30,6 +30,16 @@ function invoke(profile: string, project: string) {
 		},
 	);
 }
+test("doctor validates the checkout's pinned Pi 1.7.0 runtime", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "poly-doctor-pin-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const profile = join(root, "profile");
+	bootstrap(profile);
+	const report = await doctor(profile, root);
+	const runtime = report.checks.find((check) => check.id === "runtime")!;
+	assert.equal(runtime.status, "ok");
+	assert.equal(runtime.summary, "Node and pinned Pi 1.7.0 are compatible.");
+});
 test("doctor reports missing configuration without creating a profile or exposing credentials", () => {
 	const project = mkdtempSync(join(tmpdir(), "poly-doctor-"));
 	const profile = join(project, "absent");

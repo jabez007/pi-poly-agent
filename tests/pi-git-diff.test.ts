@@ -14,7 +14,7 @@ import {
 import { loadThemeFromPath } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { bootstrap } from "../src/profile.ts";
 
-test("pi-git-diff 0.1.1 loads beside Poly and renders an external Git edit on Pi 1.5.2", async (t) => {
+test("pi-git-diff 0.1.1 loads beside Poly and renders an external Git edit on pinned Pi", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "poly-diff-package-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const archive = resolve("tests/fixtures/vendor/pi-git-diff-0.1.1.tgz");

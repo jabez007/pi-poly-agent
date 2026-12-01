@@ -26,8 +26,8 @@
 	"dependencies": {
 		"@agentclientprotocol/claude-agent-acp": "0.112.0",
 		"@agentclientprotocol/sdk": "2.6.0",
-		"@earendil-works/pi-ai": "1.5.2",
-		"@earendil-works/pi-coding-agent": "1.5.2",
+		"@earendil-works/pi-ai": "1.7.0",
+		"@earendil-works/pi-coding-agent": "1.7.0",
 		"@modelcontextprotocol/sdk": "1.32.2",
 		"pi-claude-bridge": "0.13.0"
 	},

@@ -17,6 +17,10 @@ import {
 } from "./profile.ts";
 import { nativeResourceInventory } from "./platform/pi-resources.ts";
 
+const PINNED_DEPENDENCIES = JSON.parse(
+	readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+).dependencies as Record<string, string>;
+
 export interface Diagnostic {
 	id: string;
 	status: "ok" | "warning" | "error";
@@ -47,11 +51,11 @@ export async function doctor(profile: string, project: string): Promise<DoctorRe
 							join(import.meta.dirname, "../node_modules/@earendil-works", name, "package.json"),
 							"utf8",
 						),
-					).version !== "1.5.2"
+					).version !== PINNED_DEPENDENCIES[`@earendil-works/${name}`]
 				)
 					throw new Error();
 		},
-		"Node and pinned Pi 1.5.2 are compatible.",
+		`Node and pinned Pi ${PINNED_DEPENDENCIES["@earendil-works/pi-coding-agent"]} are compatible.`,
 		"Use Node >=22.19 and npm ci --ignore-scripts.",
 	);
 	let policy: Policy | undefined;

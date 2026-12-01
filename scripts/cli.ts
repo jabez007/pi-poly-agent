@@ -21,14 +21,8 @@ import { conflictingEnvironment, providerStatus, claudeMode } from "../src/polic
 import { discoverMemPalace } from "../src/memory.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const VERSIONS = {
-	"@earendil-works/pi-coding-agent": "1.5.2",
-	"@earendil-works/pi-ai": "1.5.2",
-	"pi-claude-bridge": "0.13.0",
-	"@agentclientprotocol/claude-agent-acp": "0.112.0",
-	"@agentclientprotocol/sdk": "2.6.0",
-	"@modelcontextprotocol/sdk": "1.32.2",
-};
+const VERSIONS = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
+	.dependencies as Record<string, string>;
 
 export function assertNode(version = process.versions.node): void {
 	const [major, minor] = version.split(".").map(Number);

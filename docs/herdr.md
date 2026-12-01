@@ -106,7 +106,7 @@ From the Poly checkout, install it into Poly's profile with:
 npm run pi -- install npm:pi-git-diff@0.1.1
 ```
 
-This version loads with pinned Pi 1.5.2, and its `/diff` command does not clash with a Poly command.
+This version loads with pinned Pi 1.7.0, and its `/diff` command does not clash with a Poly command.
 Run `/diff` to inspect staged, unstaged and untracked Git changes.
 It reads Git, so it also shows changes Claude Code and Gemini write through ACP.
 Extensions that listen only to Pi's edit tools miss those ACP tool operations.

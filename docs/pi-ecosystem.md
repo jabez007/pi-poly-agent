@@ -1,6 +1,6 @@
 # Native Pi resources
 
-The pinned Pi runtime is 1.5.2.
+The pinned Pi runtime is 1.7.0.
 Pi owns packages, extensions, skills, prompt templates, themes and custom providers.
 Poly does not load a separate orchestration package format.
 

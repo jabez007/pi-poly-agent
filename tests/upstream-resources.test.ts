@@ -117,14 +117,16 @@ async function host(pkg: string, extraExtensions: string[] = []) {
 	}
 }
 
-test("unmodified Pi 1.5.2 session, todo, status and dynamic resources coexist with Poly commands", async () => {
+test("unmodified pinned Pi session, todo, status and dynamic resources coexist with Poly commands", async () => {
 	const pkg = mkdtempSync(join(tmpdir(), "poly-official-examples-"));
 	mkdirSync(join(pkg, "extensions"));
 	for (const name of ["session-name.ts", "todo.ts", "status-line.ts", "dynamic-resources"])
 		cpSync(join(upstream, name), join(pkg, "extensions", name), { recursive: true });
 	json(join(pkg, "package.json"), {
 		name: "official-example-qualification-bundle",
-		version: "1.5.2",
+		version: JSON.parse(readFileSync(resolve("package.json"), "utf8")).dependencies[
+			"@earendil-works/pi-coding-agent"
+		],
 		pi: {
 			extensions: [
 				"extensions/session-name.ts",
