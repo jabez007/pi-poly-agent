@@ -24,7 +24,7 @@ import {
 import { CODEX_ACP_RUNTIME } from "../src/providers/codex-acp.ts";
 import type { AcpFactory, AcpPort } from "../src/providers/acp.ts";
 
-async function setup(t: TestContext, provider = "claude-acp") {
+async function setup(t: TestContext, provider = "claude-acp", nativeFallback = false) {
 	const root = mkdtempSync(join(tmpdir(), "claude-acp-extension-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const previous = process.env.CLAUDE_CONFIG_DIR;
@@ -75,21 +75,29 @@ async function setup(t: TestContext, provider = "claude-acp") {
 			notify: (message: string) => notices.push(message),
 		},
 	};
-	const factory: AcpFactory = async () => {
+	const factory: AcpFactory = async (handlers) => {
 		starts++;
 		const port: AcpPort = {
 			supportsLoad: true,
 			request: async (method, params) => {
 				requests.push({ method, params });
 				if (method === "auth/status") return { state: "authenticated" };
+				if (method === "session/set_mode" && params.modeId === "auto" && nativeFallback)
+					handlers.update({
+						sessionId: "claude-mock",
+						update: { sessionUpdate: "current_mode_update", currentModeId: "acceptEdits" },
+					});
 				if (method === "session/new" || method === "session/load")
 					return {
 						sessionId: "claude-mock",
 						modes: {
 							currentModeId: "default",
-							availableModes: [codex ? "read-only" : "default", "plan", "acceptEdits"].map(
-								(id) => ({ id, name: id }),
-							),
+							availableModes: [
+								codex ? "read-only" : "default",
+								"plan",
+								"acceptEdits",
+								...(nativeFallback ? ["auto"] : []),
+							].map((id) => ({ id, name: id })),
 						},
 						configOptions: [
 							{
@@ -328,4 +336,18 @@ test("Claude ACP command restores its own binding without confirmation and mode 
 	for (const handler of f.handlers.get("session_start") || []) await handler({}, f.ctx);
 	await f.commands.get("poly-claude-discover").handler("", f.ctx);
 	assert.ok(f.requests.some((r) => r.method === "session/load"));
+});
+
+test("Claude mode selector shows the native fallback instead of the requested Auto mode", async (t) => {
+	const f = await setup(t, "claude-acp", true);
+	await f.commands.get("poly-claude-discover").handler("", f.ctx);
+	await f.commands.get("poly-claude-mode").handler("auto", f.ctx);
+	let title = "";
+	f.ctx.ui.select = async (text: string) => {
+		title = text;
+		return undefined;
+	};
+	await f.commands.get("poly-claude-mode").handler("", f.ctx);
+	assert.match(title, /current: acceptEdits/);
+	assert.doesNotMatch(title, /current: auto/);
 });

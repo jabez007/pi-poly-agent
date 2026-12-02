@@ -10,10 +10,10 @@ import {
 } from "./acp.ts";
 
 export const CODEX_LOGIN_MESSAGE = "Codex is not logged in. Run codex login, then retry.";
-export const CODEX_ACP_RUNTIME: AcpRuntime = {
+export const CODEX_ACP_RUNTIME: AcpRuntime & { readonly initialMode: string } = {
 	provider: CODEX_ACP_PROVIDER,
 	discoveryCommand: "poly-codex-discover",
-	get initialMode() {
+	get initialMode(): string {
 		return delegateResultFromLaunch() ? "workspace-write" : "read-only";
 	},
 	command: (activation) => {

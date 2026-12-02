@@ -63,9 +63,14 @@ const app = agent({ name: "fixture" })
 		record("session/load", params);
 		return sessionResponse();
 	})
-	.onRequest("session/set_mode", ({ params }) => {
+	.onRequest("session/set_mode", async ({ params, client }) => {
 		record("session/set_mode", params);
 		if (!availableModes.includes(params.modeId)) throw new Error("Prompting mode required");
+		if (fixture.autoFallback && params.modeId === "auto")
+			await client.notify("session/update", {
+				sessionId: params.sessionId,
+				update: { sessionUpdate: "current_mode_update", currentModeId: "acceptEdits" },
+			});
 		return {};
 	})
 	.onRequest("session/set_config_option", () => ({ configOptions: [] }))

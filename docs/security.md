@@ -20,7 +20,10 @@ Poly does not verify account kind or subscription entitlement.
 It does not change providers or enable API billing after an error.
 
 Claude ACP keeps native tools, prompt and settings.
-It selects `default` before prompting.
+Interactive Claude ACP selects `default` before prompting.
+Launcher-owned Claude ACP delegates prefer `auto`, falling back to `acceptEdits` when `auto` is not offered.
+The native adapter may also select `acceptEdits` for a model without Auto support.
+Native permission settings determine which actions ask.
 You may explicitly choose any mode the runtime offers.
 Claude ACP session metadata disables bypass availability without changing native settings.
 Permission requests that reach Poly show contextual details and offer only single-use decisions.

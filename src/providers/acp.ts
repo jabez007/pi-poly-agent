@@ -34,7 +34,7 @@ export interface AcpHandlers {
 export type AcpFactory = (handlers: AcpHandlers) => Promise<AcpPort>;
 
 export interface AcpRuntime {
-	initialMode?: string;
+	initialMode?: string | readonly string[];
 	beforeRequest?(
 		method: string,
 		cwd: string,
@@ -282,9 +282,14 @@ export class AcpSession {
 		return this.nativeHistory;
 	}
 
+	get currentMode(): string | undefined {
+		return this.session?.modes?.currentModeId;
+	}
+
 	private async ensureSession(fresh: boolean): Promise<void> {
 		if (this.session) return;
-		const modeId = this.runtime.initialMode ?? "default";
+		const requested = this.runtime.initialMode ?? "default";
+		const preferences = [requested].flat();
 		try {
 			this.port = await this.factory({
 				update: (event) => this.receive(event),
@@ -294,23 +299,23 @@ export class AcpSession {
 						: Promise.resolve({ outcome: { outcome: "cancelled" } }),
 			});
 			this.session = await this.openSession(fresh);
-			if (!this.session?.modes?.availableModes.some((mode) => mode.id === modeId))
-				throw new Error("Prompting mode unavailable");
-			await this.port.request(
-				"session/set_mode",
-				{ sessionId: this.session.sessionId, modeId },
-				{ signal: AbortSignal.timeout(15000) },
-			);
+			const modeId = preferences.find((mode) => this.availableModes().includes(mode));
+			if (!modeId) throw new Error("Prompting mode unavailable");
+			await this.applyMode(modeId);
 			this.recovery?.save({ sessionId: this.session!.sessionId, cwd: this.cwd });
 		} catch (error) {
 			this.close();
-			const message = `ACP session initialization failed. Check the executable, native login and requested mode ${JSON.stringify(modeId)}.`;
+			const label = typeof requested === "string" ? "mode" : "modes";
+			const message = `ACP session initialization failed. Check the executable, native login and requested ${label} ${JSON.stringify(requested)}.`;
 			throw this.runtime.error?.(error, message) || new Error(message);
 		}
 	}
 
 	private receive(event: SessionNotification): void {
-		if (event.sessionId === this.session?.sessionId && this.active) this.update(event);
+		if (event.sessionId !== this.session?.sessionId) return;
+		if (event.update.sessionUpdate === "current_mode_update" && this.session?.modes)
+			this.session.modes.currentModeId = event.update.currentModeId;
+		if (this.active) this.update(event);
 	}
 
 	private async openSession(fresh: boolean): Promise<NewSessionResponse> {
@@ -360,15 +365,22 @@ export class AcpSession {
 		)
 			throw new Error("ACP permission mode is unavailable or forbidden");
 		try {
-			await this.port!.request(
-				"session/set_mode",
-				{ sessionId: this.session.sessionId, modeId: mode },
-				{ signal: AbortSignal.timeout(15000) },
-			);
+			await this.applyMode(mode);
 		} catch (error) {
+			this.close();
 			const message = "ACP permission mode change failed";
 			throw this.runtime.error?.(error, message) || new Error(message);
 		}
+	}
+
+	private async applyMode(mode: string): Promise<void> {
+		// Set the requested value before the RPC so a native fallback notification wins.
+		this.session!.modes!.currentModeId = mode;
+		await this.port!.request(
+			"session/set_mode",
+			{ sessionId: this.session!.sessionId, modeId: mode },
+			{ signal: AbortSignal.timeout(15000) },
+		);
 	}
 
 	async prompt(

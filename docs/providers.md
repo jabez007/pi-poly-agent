@@ -63,7 +63,7 @@ If `/model` still shows the placeholder after Claude, Codex or Gemini discovery,
 Successful discovery remembers only model IDs and names in the profile's `acp-models.json`, keyed by provider.
 Enabled ACP providers register remembered models for `/model` at launch without starting a runtime.
 Enabled Claude ACP, Codex ACP and Gemini start or restore on their next input without startup confirmation.
-Both accept generated input and `poly delegate` targets as well as interactive prompts.
+Claude ACP, Codex ACP and Gemini accept generated input and `poly delegate` targets as well as interactive prompts.
 Interactive Codex starts in `read-only`.
 Launcher-owned Codex ACP children start in `workspace-write`.
 Both modes send approval requests to the shared single-use permission UI.
@@ -100,7 +100,11 @@ The Pi thinking selector is not mapped to ACP reasoning effort; the native runti
 ACP leaves Claude Code's tools, system prompt and user/project/local settings with the native runtime.
 Poly sends no tool or system-prompt override.
 Session creation and restoration send only the `_meta` option that disables bypass availability.
-It selects `default` before prompting on a newly opened or restored session.
+Interactive Claude ACP selects `default` before prompting on a newly opened or restored session.
+Launcher-owned Claude ACP delegates prefer `auto` and use `acceptEdits` when `auto` is absent.
+Startup refuses if neither mode is offered.
+The adapter can also replace `auto` with `acceptEdits` for an unsupported model.
+Poly records native mode updates, and `/poly-claude-mode` shows the current mode.
 `/poly-claude-mode` lets you select any mode that session offers while it is idle.
 Bypass permissions are not offered in Claude ACP sessions.
 Auto availability remains controlled by the native runtime.

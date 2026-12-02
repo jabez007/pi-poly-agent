@@ -46,8 +46,14 @@ export function registerClaudeAcp(
 				if (!session) throw new Error("Discovery required");
 				const mode =
 					args.trim() ||
-					(await ctx.ui.select("Claude Code permission mode", session.availableModes()));
-				if (mode) await session.selectMode(mode);
+					(await ctx.ui.select(
+						`Claude Code permission mode (current: ${session.currentMode})`,
+						session.availableModes(),
+					));
+				if (mode) {
+					await session.selectMode(mode);
+					ctx.ui.notify(`Claude Code permission mode: ${session.currentMode}.`, "info");
+				}
 			} catch (error) {
 				ctx.ui.notify(
 					error instanceof AcpRuntimeError

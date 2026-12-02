@@ -178,6 +178,12 @@ The child pane is a normal Poly session that you can read and type into.
 
 Only `openai-codex`, `codex-acp`, `claude-acp`, `antigravity-acp`, `kimi-coding` and `zai` targets are accepted.
 For Claude ACP, enable Claude in ACP mode, run `claude auth login` and discover models with `/poly-claude-discover` first.
+Claude ACP delegates prefer `auto` and fall back to `acceptEdits` when the session does not offer `auto`.
+The native adapter also falls back to `acceptEdits` when a selected model does not support Auto.
+Native permission settings determine which actions ask in the child pane.
+In an `acceptEdits` live check, a write outside the working directory still required approval.
+`/poly-claude-mode` shows the current mode, including native fallbacks.
+A Herdr-restored Claude pane has no delegate-result marker and starts in `default`.
 For Codex ACP, enable `codex`, run `codex login` and discover models with `/poly-codex-discover` first.
 Codex ACP delegates use `workspace-write` to edit workspace files without per-file approvals.
 Requests for broader file or network access ask in the child pane.

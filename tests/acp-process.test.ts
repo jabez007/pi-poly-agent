@@ -16,6 +16,116 @@ import { AcpSession, GOOGLE_ACP_RUNTIME, officialAcpFactory } from "../src/provi
 import { CLAUDE_ACP_RUNTIME } from "../src/providers/claude-acp.ts";
 import { CODEX_ACP_RUNTIME, CODEX_LOGIN_MESSAGE } from "../src/providers/codex-acp.ts";
 
+for (const kind of [
+	"auto",
+	"acceptEdits",
+	"interactive",
+	"wrong-parent",
+	"unavailable",
+	"native-fallback",
+]) {
+	test(`Claude ACP ${kind} launch selects and records the effective permission mode`, async (t) => {
+		const root = mkdtempSync(join(tmpdir(), "poly-claude-mode-"));
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		const saved = {
+			PI_POLY_LAUNCH: process.env.PI_POLY_LAUNCH,
+			PI_POLY_DELEGATE_RESULT: process.env.PI_POLY_DELEGATE_RESULT,
+		};
+		t.after(() => {
+			for (const [key, value] of Object.entries(saved)) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+		});
+		process.env.PI_POLY_LAUNCH = kind === "wrong-parent" ? "wrong" : String(process.ppid);
+		process.env.PI_POLY_DELEGATE_RESULT =
+			kind === "interactive" ? "" : join(root, "profile/delegates/fixture/result.txt");
+		const script = join(root, "agent.mjs"),
+			captured = join(root, "requests.json");
+		cpSync(resolve("tests/fixtures/acp-agent.mjs"), script);
+		symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+		const availableModes =
+			kind === "unavailable"
+				? ["default"]
+				: kind === "acceptEdits"
+					? ["default", "acceptEdits"]
+					: ["default", "acceptEdits", "auto"];
+		const runtime = {
+			...CLAUDE_ACP_RUNTIME,
+			...(kind === "native-fallback" ? { initialMode: "auto" } : {}),
+			command: () => ({
+				executable: process.execPath,
+				args: [
+					script,
+					captured,
+					JSON.stringify({
+						provider: "claude",
+						availableModes,
+						autoFallback: kind === "native-fallback",
+					}),
+				],
+			}),
+		};
+		const session = new AcpSession(
+			officialAcpFactory({ enabled: true }, root, runtime),
+			root,
+			async () => undefined,
+			undefined,
+			runtime,
+		);
+		t.after(() => session.close());
+		if (kind === "unavailable") {
+			await assert.rejects(session.discover(), (error: Error) => {
+				assert.match(error.message, /"auto"/);
+				assert.match(error.message, /"acceptEdits"/);
+				return true;
+			});
+			const requests = JSON.parse(readFileSync(captured, "utf8")).requests;
+			assert.ok(!requests.some((r: any) => r.method === "session/set_mode"));
+			return;
+		}
+		await session.discover();
+		const capture = JSON.parse(readFileSync(captured, "utf8"));
+		const expected =
+			kind === "interactive" || kind === "wrong-parent"
+				? "default"
+				: kind === "acceptEdits"
+					? "acceptEdits"
+					: "auto";
+		assert.equal(
+			capture.requests.find((r: any) => r.method === "session/set_mode").params.modeId,
+			expected,
+		);
+		assert.equal(
+			(session as any).currentMode,
+			kind === "native-fallback" ? "acceptEdits" : expected,
+		);
+	});
+}
+
+test("Claude startup mode RPC failure names every requested mode", async (t) => {
+	const runtime = { ...CLAUDE_ACP_RUNTIME, initialMode: ["auto", "acceptEdits"] };
+	const session = new AcpSession(
+		async () => ({
+			request: async (method) => {
+				if (method === "session/set_mode") throw new Error("Fixture mode refusal");
+				return {
+					sessionId: "mode-failure",
+					modes: { currentModeId: "default", availableModes: [{ id: "auto", name: "Auto" }] },
+				};
+			},
+			notify: async () => {},
+			close: () => {},
+		}),
+		"/tmp",
+		async () => undefined,
+		undefined,
+		runtime,
+	);
+	t.after(() => session.close());
+	await assert.rejects(session.discover(), /requested modes.*"auto".*"acceptEdits"/);
+});
+
 for (const method of ["session/new", "session/load"]) {
 	test(`Claude ACP ${method} disables native bypass availability without changing prompt params`, async (t) => {
 		const root = mkdtempSync(join(tmpdir(), "poly-claude-wire-"));
