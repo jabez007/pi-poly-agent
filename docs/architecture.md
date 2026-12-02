@@ -60,6 +60,7 @@ The command inherits Poly's environment and receives literal arguments without a
 Generic sessions keep their reported mode without a startup mode request.
 Their parent permission level is always `ask`, and they are not delegation targets.
 Doctor resolves their executables without starting them.
+OpenCode uses this generic path as `acp-opencode`, with no dedicated provider implementation.
 
 ## Profile and resources
 

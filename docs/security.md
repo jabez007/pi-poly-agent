@@ -41,6 +41,7 @@ A repository's project configuration cannot define these commands.
 Poly sends no Pi tools, system prompt or terminal-auth capability to the agent.
 It never calls `authenticate` or starts a login.
 The agent owns its credentials, configuration and permission policy.
+An agent can load its own project configuration and MCP servers, as [OpenCode documents](https://opencode.ai/docs/cli/acp/#sessions).
 The built-in billing-variable guards do not cover generic agents.
 Permission requests that reach Poly use its contextual single-use dialog.
 Poly leaves the session's mode unchanged.

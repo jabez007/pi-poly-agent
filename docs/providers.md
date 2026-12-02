@@ -25,6 +25,7 @@ Edit the existing `.poly/agent/poly.json`:
 	"claude": { "enabled": false, "mode": "acp" },
 	"google": { "enabled": false },
 	"codex": { "enabled": false },
+	"acpAgents": {},
 	"kimiApiKey": false,
 	"zaiCodingPlan": false,
 	"context": { "catchUp": true },
@@ -128,6 +129,31 @@ A generic ACP pane always has permission level `ask` for the parent ceiling.
 Generic ACP agents cannot be `poly delegate` targets in this release.
 Their own configuration controls authentication, billing, tools and permissions.
 The built-in runtime billing-variable guards do not apply to generic agents.
+
+### OpenCode
+
+Poly was tested with OpenCode 1.18.29 and its `opencode acp` command.
+Add this entry to your profile's `poly.json`:
+
+```json
+{
+	"acpAgents": {
+		"opencode": { "enabled": true, "command": "opencode", "args": ["acp"] }
+	}
+}
+```
+
+Run `/poly-acp-discover opencode`, then select an `acp-opencode` model with `/model`.
+The tested session reported no modes.
+In the live check, `opencode/big-pickle` created a workspace file and ran `cat` without asking.
+OpenCode's own configuration decides which actions ask.
+Its [ACP documentation](https://opencode.ai/docs/cli/acp/) describes its own agent loop, project configuration and MCP servers.
+Poly runs that loop rather than supplying Pi's tools.
+
+Pi 1.7.0 also has native `opencode` and `opencode-go` providers for OpenCode-hosted models.
+Poly's profile permits them, but its default model scope does not include them.
+After configuring their authentication in Pi, press Tab in `/model` to see all models.
+Choose a native provider for Pi's tools and loop, or `acp-opencode` for OpenCode's tools, configuration and MCP servers.
 
 ## Claude modes
 
