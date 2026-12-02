@@ -102,6 +102,10 @@ That marker is a recursion guard, not an operating-system sandbox.
 Tasks are passed to `herdr agent prompt` as one argument without a shell.
 Launch arguments are shell-quoted for `herdr pane run`.
 No task is submitted while startup reports blocked.
+`poly delegate list` reads validated records and queries Herdr state without sending input.
+`poly delegate cancel` checks the recorded pane still runs `pi` or `poly`, then sends `pane close` to Herdr.
+It preserves records, results and worktrees, and does nothing when an answer file already exists.
+Parent abort, quit and reload do not automatically cancel children.
 Delegate records and answer files stay under the profile's `delegates` directory.
 Result capture requires launcher parent-PID provenance and rejects symlink paths.
 It writes text blocks only, with an atomic rename and mode `0600`.

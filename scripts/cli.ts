@@ -25,7 +25,7 @@ import {
 import { doctor } from "../src/doctor.ts";
 import { launchResumeEnvironment, NO_POLY_LAUNCH } from "../src/herdr-resume.ts";
 import { execFile, spawn } from "node:child_process";
-import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bootstrap, PROFILE, validateProfile, assertSafeProfile } from "../src/profile.ts";
@@ -252,10 +252,16 @@ poly delegate wait <id> [--timeout <seconds>]
 Waits for a settled answer file, not just an idle pane. Default timeout: 540 seconds.
 From Claude Code, request a Bash timeout of 600000 ms for wait, or pass --timeout below the Bash timeout you use.
 Timeout exits with code 2 and reports Herdr state; run wait again with the same ID.
+poly delegate list
+Lists validated records with parent, start time, answer availability and live Herdr state.
+poly delegate cancel <id>
+Closes an unfinished recorded pi/poly pane. Keeps records, results and worktrees; finished children are left alone.
 Children cannot delegate. Run inside Herdr with the calling Poly profile in PI_POLY_PROFILE.
 `;
 
 type DelegateRecord = {
+	parent?: string;
+	startedAt?: string;
 	id: string;
 	pane: string;
 	model: string;
@@ -275,6 +281,16 @@ async function delegateCommand(args: string[], profile: string, project: string)
 	if (process.env.PI_POLY_DELEGATE_RESULT)
 		throw new DelegateError("A delegated child cannot start more children.");
 	assertSafeProfile(profile);
+	if (args[0] === "list") {
+		if (args.length !== 1) throw new DelegateError("Usage: poly delegate list");
+		await listDelegates(profile);
+		return;
+	}
+	if (args[0] === "cancel") {
+		if (args.length !== 2) throw new DelegateError("Usage: poly delegate cancel <id>");
+		await cancelDelegate(profile, args[1]);
+		return;
+	}
 	if (args[0] === "wait") {
 		await waitDelegate(args.slice(1), profile);
 		return;
@@ -411,7 +427,15 @@ function newDelegateRecord(
 	const dir = checkedDelegatePath(profile, join(root, id));
 	mkdirSync(root, { recursive: true, mode: 0o700 });
 	mkdirSync(dir, { mode: 0o700 });
-	const record = { id, pane, model, ceiling, resultPath: join(dir, "result.txt") };
+	const record = {
+		id,
+		pane,
+		model,
+		ceiling,
+		parent: process.env.HERDR_PANE_ID!,
+		startedAt: new Date().toISOString(),
+		resultPath: join(dir, "result.txt"),
+	};
 	writeFileSync(join(dir, "record.json"), JSON.stringify(record) + "\n", {
 		mode: 0o600,
 		flag: "wx",
@@ -506,7 +530,8 @@ function readDelegate(profile: string, id: string): DelegateRecord {
 			record.resultPath !== join(profile, "delegates", id, "result.txt")
 		)
 			throw new Error("Invalid record");
-		// Waiting never sends input, including when inspecting a record from an earlier parent pane.
+		validateDelegateMetadata(record);
+		// Records from earlier parents remain available for inspection and explicit cancellation.
 		if (typeof record.pane !== "string" || !/^w[0-9]+:p[0-9]+$/.test(record.pane))
 			throw new Error("Invalid pane");
 		checkedWaitPath(profile, record.resultPath, id);
@@ -515,6 +540,87 @@ function readDelegate(profile: string, id: string): DelegateRecord {
 		if (error instanceof DelegateError) throw error;
 		throw new DelegateError("Delegate record is missing, unsafe or invalid.");
 	}
+}
+
+function validateDelegateMetadata(record: DelegateRecord): void {
+	if (record.ceiling !== undefined && !["ask", "edits", "auto", "full"].includes(record.ceiling))
+		throw new Error("Invalid ceiling");
+	if (
+		record.parent !== undefined &&
+		(typeof record.parent !== "string" || !/^w[0-9]+:p[0-9]+$/.test(record.parent))
+	)
+		throw new Error("Invalid parent");
+	if (
+		record.startedAt !== undefined &&
+		(typeof record.startedAt !== "string" || !Number.isFinite(Date.parse(record.startedAt)))
+	)
+		throw new Error("Invalid start time");
+}
+
+function delegateRecords(profile: string): DelegateRecord[] {
+	try {
+		const root = join(profile, "delegates");
+		checkedDelegatePath(profile, join(root, ".records"));
+		if (!existsSync(root)) return [];
+		return readdirSync(root)
+			.sort()
+			.flatMap((id) => {
+				try {
+					return [readDelegate(profile, id)];
+				} catch {
+					return [];
+				}
+			});
+	} catch {
+		throw new DelegateError("Delegate records directory is unsafe or unreadable.");
+	}
+}
+
+async function delegateState(record: DelegateRecord): Promise<string> {
+	try {
+		return String(
+			(await herdr(["agent", "get", record.pane]))?.agent?.agent_status || "unavailable",
+		);
+	} catch {
+		return "unavailable";
+	}
+}
+
+async function listDelegates(profile: string): Promise<void> {
+	for (const record of delegateRecords(profile)) {
+		const result = existsSync(checkedWaitPath(profile, record.resultPath, record.id))
+			? "yes"
+			: "no";
+		const state = await delegateState(record);
+		console.log(
+			`Delegate ${record.id} | ${record.model} | ${record.pane} | parent ${record.parent || "unknown"} | started ${record.startedAt || "unknown"} | result ${result} | ${state}`,
+		);
+	}
+}
+
+async function cancelDelegate(profile: string, id: string): Promise<void> {
+	const record = readDelegate(profile, id);
+	const finished = () => existsSync(checkedWaitPath(profile, record.resultPath, id));
+	const reportFinished = () =>
+		console.log(`Delegate ${id} already finished; pane ${record.pane} was left open.`);
+	if (finished()) {
+		reportFinished();
+		return;
+	}
+	const agent = (await herdr(["agent", "get", record.pane]))?.agent;
+	if (!["pi", "poly"].includes(agent?.agent))
+		throw new DelegateError(
+			`Delegate ${id} pane ${record.pane} no longer runs Poly; nothing was canceled.`,
+		);
+	if (finished()) {
+		reportFinished();
+		return;
+	}
+	// Closing stops a task even while a permission dialog owns Escape; it deletes no checkout.
+	await herdr(["pane", "close", record.pane]);
+	console.log(
+		`Delegate ${id} canceled; closed pane ${record.pane}. Records, results and worktrees were kept.`,
+	);
 }
 
 function delegateTimeout(args: string[]): number {

@@ -81,7 +81,7 @@ See [provider configuration](providers.md), [native resources](pi-ecosystem.md),
 
 ## Herdr delegation
 
-[`scripts/cli.ts`](../scripts/cli.ts) implements `poly delegate` and `poly delegate wait` using Herdr's native CLI.
+[`scripts/cli.ts`](../scripts/cli.ts) implements `poly delegate`, `poly delegate wait`, `poly delegate list` and `poly delegate cancel` using Herdr's native CLI.
 It creates a pane or worktree workspace, launches a supported-provider Poly child, waits for idle readiness and submits one task.
 Only this command sends terminal input; [`src/herdr.ts`](../src/herdr.ts) remains a state reporter.
 `PI_POLY_PROFILE` selects the caller's profile unless an explicit `--profile` is supplied.
@@ -91,4 +91,7 @@ The launcher passes the absolute result path as `PI_POLY_DELEGATE_RESULT`, along
 Result capture selects the last assistant message and joins its text blocks without thinking or tool calls.
 The resume command drops the result flag, so restored panes do not write delegate answers.
 `wait` observes the result file rather than Herdr idle state.
+`list` reads safe records, including older records without parent or start-time fields, and reports unavailable Herdr states per record.
+`cancel` verifies the recorded pane runs `pi` or `poly`, then closes it unless a result already exists.
+It does not remove the worktree, delegate record or answer file.
 There is no automatic integration, cancellation propagation or sandbox for child sessions.

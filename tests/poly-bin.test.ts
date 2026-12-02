@@ -116,12 +116,13 @@ const id=command==='pane run'?'cli:request':'cli:'+a.slice(0,2).join(':');
 const fail=code=>{console.error(JSON.stringify({id,error:{code,message:'Fixture refusal'}}));process.exit(1);};
 if(c.fail===command)fail('fixture_error');
 if(c.empty===command||command==='pane run')process.exit(0);
+if(command==='agent get'&&c.byPane?.[a[2]]){const p=c.byPane[a[2]];if(p.fail)fail('fixture_unavailable');c.state=p.state;c.agent=p.agent;}
 if(command==='agent get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found')fail('agent_not_found');}
 const polls=command==='agent get'?readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length:0;
 let result={};
 if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:c.pane||'w2:p3'}};
 if(a[0]==='worktree'&&a[1]==='create')result={root_pane:{pane_id:'w8:p4'},worktree:{path:c.checkout}};
-if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:'pi',pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
+if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:c.agent||'pi',pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
 console.log(JSON.stringify({id,result}));
 `,
 	);
@@ -665,5 +666,110 @@ for (const kind of ["missing", "malformed", "symlink", "outside"]) {
 			assert.match(result.stderr, /Parent permission state is missing, unsafe or invalid/);
 			assert.deepEqual(f.calls(), []);
 		}
+	});
+}
+
+function fixtureRecord(
+	profile: string,
+	id: string,
+	pane: string,
+	extra: Record<string, unknown> = {},
+) {
+	const dir = join(profile, "delegates", id);
+	mkdirSync(dir, { recursive: true });
+	const record = {
+		id,
+		pane,
+		model: "claude-acp/fixture",
+		resultPath: join(dir, "result.txt"),
+		...extra,
+	};
+	writeFileSync(join(dir, "record.json"), JSON.stringify(record));
+	return record;
+}
+
+test("delegate list includes finished, running and old records while skipping unsafe records", async (t) => {
+	const f = await delegateFixture(t);
+	const done = fixtureRecord(f.profile, "11111111-1111-4111-8111-111111111111", "w2:p1", {
+		parent: "w1:p1",
+		startedAt: "2026-12-02T12:00:00.000Z",
+		ceiling: "ask",
+	});
+	writeFileSync(done.resultPath, "done");
+	const running = fixtureRecord(f.profile, "22222222-2222-4222-8222-222222222222", "w2:p2", {
+		parent: "w1:p1",
+		startedAt: "2026-12-02T12:01:00.000Z",
+	});
+	const old = fixtureRecord(f.profile, "33333333-3333-4333-8333-333333333333", "w2:p3");
+	fixtureRecord(f.profile, "44444444-4444-4444-8444-444444444444", "w2:p4", {
+		resultPath: "/outside/refused",
+	});
+	writeFileSync(
+		f.config,
+		JSON.stringify({
+			byPane: {
+				"w2:p1": { state: "idle" },
+				"w2:p2": { state: "working" },
+				"w2:p3": { fail: true },
+			},
+		}),
+	);
+	const result = await f.run(["list"]);
+	assert.equal(result.code, 0, result.stderr);
+	assert.match(
+		result.stdout,
+		new RegExp(
+			`${done.id}.*claude-acp/fixture.*w2:p1.*w1:p1.*2026-12-02T12:00:00.000Z.*result yes.*idle`,
+		),
+	);
+	assert.match(result.stdout, new RegExp(`${running.id}.*result no.*working`));
+	assert.match(
+		result.stdout,
+		new RegExp(`${old.id}.*parent unknown.*started unknown.*result no.*unavailable`),
+	);
+	assert.doesNotMatch(result.stdout, /44444444/);
+	assert.deepEqual(f.calls(), [
+		["agent", "get", "w2:p1"],
+		["agent", "get", "w2:p2"],
+		["agent", "get", "w2:p3"],
+	]);
+});
+
+for (const scenario of ["running", "finished", "unknown", "different-agent"]) {
+	test(`delegate cancel ${scenario} acts only on an unfinished Poly pane`, async (t) => {
+		const f = await delegateFixture(t),
+			id = "55555555-5555-4555-8555-555555555555";
+		const record = fixtureRecord(f.profile, id, "w2:p1");
+		if (scenario === "finished") writeFileSync(record.resultPath, "finished");
+		if (scenario === "unknown") rmSync(dirname(record.resultPath), { recursive: true });
+		writeFileSync(
+			f.config,
+			JSON.stringify({ state: "working", agent: scenario === "different-agent" ? "claude" : "pi" }),
+		);
+		const result = await f.run(["cancel", id]);
+		if (scenario === "running") {
+			assert.equal(result.code, 0, result.stderr);
+			assert.match(result.stdout, /canceled.*w2:p1/);
+			assert.deepEqual(f.calls(), [
+				["agent", "get", "w2:p1"],
+				["pane", "close", "w2:p1"],
+			]);
+		} else if (scenario === "finished") {
+			assert.equal(result.code, 0, result.stderr);
+			assert.match(result.stdout, /already finished/);
+			assert.deepEqual(f.calls(), []);
+		} else {
+			assert.equal(result.code, 1);
+			assert.match(
+				result.stderr,
+				scenario === "unknown"
+					? /Delegate record is missing, unsafe or invalid/
+					: /no longer runs Poly; nothing was canceled/,
+			);
+			assert.deepEqual(f.calls(), scenario === "unknown" ? [] : [["agent", "get", "w2:p1"]]);
+		}
+		if (scenario !== "unknown")
+			assert.equal(existsSync(join(dirname(record.resultPath), "record.json")), true);
+		if (scenario === "finished") assert.equal(readFileSync(record.resultPath, "utf8"), "finished");
 	});
 }

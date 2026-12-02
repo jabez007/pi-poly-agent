@@ -165,9 +165,17 @@ Give it the desired Codex model ID; the commands are:
 ```bash
 poly delegate --model codex-acp/<model-id> "Inspect the failing test and report the cause without changing files."
 poly delegate wait <delegate-id>
+poly delegate list
+poly delegate cancel <unfinished-delegate-id>
 ```
 
 The first command prints an ID after submitting the task and does not wait for the answer.
+`list` shows validated records in the profile, including the parent pane, start time, answer availability and Herdr state.
+Older records without parent or time show `unknown`; an unavailable Herdr state does not stop the list.
+`cancel` checks that the recorded pane runs `pi` or `poly`, then closes that unfinished pane with [`herdr pane close`](https://herdr.dev/tui/docs/cli-reference/#panes).
+It keeps the record, any result file and the worktree.
+A delegate with an answer file is already finished and its pane stays open.
+Quitting, reloading or aborting the parent does not automatically cancel children.
 `wait` prints the ID, model and pane, followed by the last settled assistant answer.
 Its default timeout is 540 seconds; a timeout reports the Herdr state, exits with code 2 and permits another `wait` with the same ID.
 An unsafe result path stops `wait` with the delegate ID and a refusal that does not reveal the target path.
@@ -237,6 +245,6 @@ Completion instead requires the answer file; an idle pane alone is not completio
 
 Delegate metadata is stored in `<profile>/delegates/<id>/record.json`, and the answer is stored in `result.txt` beside it.
 New directories use `0700`, and new files use `0600`.
-The record contains the ID, pane, model, result path and startup ceiling, without task text.
+The record contains the ID, pane, model, result path, startup ceiling, parent pane and start time, without task text.
 The answer contains assistant text only and is replaced after each later settled turn.
 Herdr worktree responses provide the new pane as `result.root_pane.pane_id` and checkout as `result.worktree.path`; see the [v0.9.5 response builder](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees/deferred.rs) and [checkout field](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees.rs).
