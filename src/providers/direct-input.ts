@@ -36,7 +36,11 @@ export function directPrompts(pi: ExtensionAPI) {
 	pi.on("session_shutdown", clear);
 	const require = (provider: string): string => {
 		if (pending?.provider !== provider)
-			throw new Error("This runtime requires a direct interactive user prompt");
+			throw new Error(
+				directOnlyProvider(provider)
+					? "This runtime requires a direct interactive user prompt"
+					: "No new prompt is available to send to this runtime.",
+			);
 		return pending.text;
 	};
 	return {

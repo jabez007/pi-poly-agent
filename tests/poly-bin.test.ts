@@ -350,6 +350,20 @@ for (const reason of [
 	});
 }
 
+test("Claude ACP delegate targets still refuse recursive child launches", async (t) => {
+	const f = await delegateFixture(t);
+	const file = join(f.profile, "poly.json");
+	const policy = JSON.parse(readFileSync(file, "utf8"));
+	policy.claude = { enabled: true, mode: "acp" };
+	writeFileSync(file, JSON.stringify(policy));
+	f.env.PI_POLY_DELEGATE_RESULT = join(f.profile, "delegates", "parent", "result.txt");
+	const r = await f.run(["--model", "claude-acp/sonnet", "Start another child"]);
+	assert.equal(r.code, 1);
+	assert.equal(r.stderr.trim(), "A delegated child cannot start more children.");
+	assert.deepEqual(f.calls(), []);
+	assert.ok(!existsSync(join(f.profile, "delegates")));
+});
+
 test("delegate blocked startup never submits a task and identifies the new pane", async (t) => {
 	const f = await delegateFixture(t);
 	writeFileSync(f.config, JSON.stringify({ state: "blocked", checkout: f.checkout }));

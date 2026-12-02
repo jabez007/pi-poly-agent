@@ -313,7 +313,7 @@ test("Claude ACP consumes generated, RPC and interactive input once without auto
 	for (const source of ["extension", "rpc", "interactive"]) {
 		assert.equal((await input({ source, text: `${source} task` }, f.ctx)).action, "continue");
 		assert.equal((await stream().result()).stopReason, "stop");
-		assert.throws(stream, /direct interactive/);
+		assert.throws(stream, /No new prompt is available/);
 	}
 	assert.deepEqual(
 		f.requests.filter((r) => r.method === "session/prompt").map((r) => r.params),

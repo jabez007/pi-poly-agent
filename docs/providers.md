@@ -64,6 +64,7 @@ Successful discovery remembers only model IDs and names in the profile's `acp-mo
 Enabled ACP providers register remembered models for `/model` at launch without starting a runtime.
 Enabled Claude ACP, Codex ACP and Gemini start or restore on their next input without startup confirmation.
 Claude ACP, Codex ACP and Gemini accept generated input and `poly delegate` targets as well as interactive prompts.
+If ACP is called without a fresh input, after consuming it or after a session or model change clears it, Poly reports "No new prompt is available to send to this runtime."
 Interactive Codex starts in `read-only`.
 Launcher-owned Codex ACP children start in `workspace-write`.
 Both modes send approval requests to the shared single-use permission UI.

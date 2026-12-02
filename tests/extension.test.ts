@@ -544,7 +544,7 @@ for (const [name, providerId] of [
 					{ ...config.models[0], provider: providerId, api: providerId },
 					normalizeContext({ messages: [] }),
 				),
-			/direct interactive/,
+			/No new prompt is available/,
 		);
 		assert.ok(!f.requests.some((request) => request.method === "session/prompt"));
 	});
@@ -659,7 +659,11 @@ test("Pi registration, picker discovery, generated Google input, and approvals",
 		context.mode = "tui";
 		input({ source: "interactive", text: "Human task" }, context);
 		assert.equal((await stream().result()).stopReason, "stop");
-		assert.throws(stream, /direct interactive/, "another turn requires a fresh input event");
+		assert.throws(
+			stream,
+			/No new prompt is available/,
+			"another turn requires a fresh input event",
+		);
 		context.hasUI = false;
 		const result = await handlers.get("tool_call")![0]({ toolName: "write" }, context);
 		assert.equal(result.block, true);

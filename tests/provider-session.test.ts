@@ -73,6 +73,27 @@ for (const provider of ["codex-acp", "antigravity-acp", "claude-acp"])
 		}
 	});
 
+for (const provider of ["claude-acp", "codex-acp", "antigravity-acp"])
+	test(`${provider} explains missing fresh input after consumption or a model change`, () => {
+		const handlers = new Map<string, any>();
+		const input = directPrompts({
+			on: (name: string, handler: any) => handlers.set(name, handler),
+		} as any);
+		input.prepare(provider, () => true);
+		const missing = () =>
+			assert.throws(() => input.consume(provider), {
+				message: "No new prompt is available to send to this runtime.",
+			});
+		missing();
+		const context: any = { model: { provider } };
+		handlers.get("input")({ source: "extension", text: "Generated task" }, context);
+		assert.equal(input.consume(provider), "Generated task");
+		missing();
+		handlers.get("input")({ source: "extension", text: "Another task" }, context);
+		handlers.get("model_select")();
+		missing();
+	});
+
 for (const mode of ["acp", "bridge"] as const)
 	test(`full registration gates bridge loading for the selected Claude ${mode} mode`, async () => {
 		const root = mkdtempSync(join(tmpdir(), "poly-bridge-mode-"));
