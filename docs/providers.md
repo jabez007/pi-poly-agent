@@ -69,7 +69,9 @@ Launcher-owned Gemini delegates use `auto`.
 The ACP runtime must offer the selected mode or startup is refused.
 The generic session-initialization error names the requested mode.
 Antigravity's [auto mode documentation](https://antigravity.google/docs/cli/headless#permissions-in-headless-mode) describes workspace edits and safe commands as automatic, with approval for outside-workspace writes and risky or irreversible actions.
-Native permission settings determine which actions ask; Poly forwards the requests that `agy` emits.
+Gemini's `auto` can run network commands without Codex's `workspace-write` approval, as shown by the [live delegate checks](herdr.md#hand-a-task-to-another-model).
+Native permission settings determine which actions ask.
+Poly forwards the requests that `agy` emits.
 If your remembered selection is absent from discovery, Poly registers the new list and asks you to choose again with `/model` without sending the prompt.
 The discovery commands remain available, including their `new` argument for explicitly starting a fresh session.
 If `session/load` fails or is unavailable, Poly reports the relevant discovery command with `new`.

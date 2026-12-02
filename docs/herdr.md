@@ -182,7 +182,11 @@ For Codex ACP, enable `codex`, run `codex login` and discover models with `/poly
 Codex ACP delegates use `workspace-write` to edit workspace files without per-file approvals.
 Requests for broader file or network access ask in the child pane.
 Gemini delegates use `auto` for workspace edits and safe commands without per-action approval.
-Native permissions determine which actions ask in the child pane; Antigravity documents approval for outside-workspace writes and risky or irreversible actions.
+Gemini `auto` can run network commands without asking, unlike Codex ACP's `workspace-write`.
+In live checks with `agy` 1.5.21 and no custom permission rules, a delegate ran `curl -sI https://example.com` without asking.
+It also created a file under `/tmp` outside its worktree without asking.
+Separate writes to the caller's checkout and a scratch directory under home both required approval.
+Native permission settings determine which actions ask.
 For Gemini, enable `google`, sign in through `agy` and discover models with `/poly-google-discover` first.
 Kimi key use requires `kimiApiKey`, and Z.AI requires `zaiCodingPlan`.
 Run inside Herdr with the calling profile in `PI_POLY_PROFILE`; delegated children cannot start more children.

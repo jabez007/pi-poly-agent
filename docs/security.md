@@ -43,7 +43,8 @@ A launcher-owned Codex ACP delegate starts in `workspace-write`, using the same 
 Interactive Gemini starts in `default`.
 A launcher-owned Gemini delegate starts in `auto` using the same launch check.
 Antigravity [documents Auto](https://antigravity.google/docs/cli/headless#permissions-in-headless-mode) as permitting workspace edits and safe commands, with approval for outside-workspace writes and risky or irreversible actions.
-Native permission settings determine the requests Poly receives.
+Gemini's `auto` can run network commands without Codex's `workspace-write` approval, as shown by the [live delegate checks](herdr.md#hand-a-task-to-another-model).
+Native permission settings determine which actions ask.
 Poly does not change Antigravity settings or permission rules and never passes `--dangerously-skip-permissions`.
 Permission requests use the shared contextual single-use approval UI.
 The bridge may continue Pi tool results within that human-initiated turn.
