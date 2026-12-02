@@ -1,6 +1,6 @@
 {
 	"name": "pi-poly-agent",
-	"version": "0.12.0",
+	"version": "0.12.1",
 	"private": true,
 	"bin": {
 		"poly": "bin/poly.mjs"

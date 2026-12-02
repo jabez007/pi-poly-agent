@@ -110,6 +110,9 @@ Startup refuses if neither mode is offered.
 The adapter can also replace `auto` with `acceptEdits` for an unsupported model.
 Poly records native mode updates, and `/poly-claude-mode` shows the current mode.
 `/poly-claude-mode` lets you select any mode that session offers while it is idle.
+A failed mode-change request closes the ACP connection but keeps the saved session binding.
+Your next Claude ACP input attempts to restore that session and apply its startup mode again.
+If restoration fails, use `/poly-claude-discover new` to start a fresh session.
 Bypass permissions are not offered in Claude ACP sessions.
 Auto availability remains controlled by the native runtime.
 

@@ -55,6 +55,8 @@ async function setup(t: TestContext, provider = "claude-acp", nativeFallback = f
 	const requests: { method: string; params: any }[] = [];
 	const notices: string[] = [];
 	let starts = 0;
+	let closes = 0;
+	let failMode = false;
 	const sessionManager = SessionManager.inMemory(root);
 	const pi = {
 		registerProvider: (id: string, config: any) => providers.set(id, config),
@@ -81,6 +83,7 @@ async function setup(t: TestContext, provider = "claude-acp", nativeFallback = f
 			supportsLoad: true,
 			request: async (method, params) => {
 				requests.push({ method, params });
+				if (method === "session/set_mode" && failMode) throw new Error("Fixture mode failure");
 				if (method === "auth/status") return { state: "authenticated" };
 				if (method === "session/set_mode" && params.modeId === "auto" && nativeFallback)
 					handlers.update({
@@ -113,7 +116,9 @@ async function setup(t: TestContext, provider = "claude-acp", nativeFallback = f
 				return { stopReason: "end_turn" };
 			},
 			notify: async () => {},
-			close: () => {},
+			close: () => {
+				closes++;
+			},
 		};
 		if (codex)
 			await CODEX_ACP_RUNTIME.login(
@@ -141,6 +146,10 @@ async function setup(t: TestContext, provider = "claude-acp", nativeFallback = f
 		ctx,
 		factory,
 		starts: () => starts,
+		closes: () => closes,
+		failMode: (value: boolean) => {
+			failMode = value;
+		},
 	};
 }
 
@@ -336,6 +345,43 @@ test("Claude ACP command restores its own binding without confirmation and mode 
 	for (const handler of f.handlers.get("session_start") || []) await handler({}, f.ctx);
 	await f.commands.get("poly-claude-discover").handler("", f.ctx);
 	assert.ok(f.requests.some((r) => r.method === "session/load"));
+});
+
+test("failed Claude mode changes close the port and the next input restores the saved session", async (t) => {
+	const f = await setup(t);
+	f.ctx.ui.confirm = async () => {
+		assert.fail("ACP recovery must not ask for startup confirmation");
+	};
+	await f.commands.get("poly-claude-discover").handler("", f.ctx);
+	f.failMode(true);
+	await f.commands.get("poly-claude-mode").handler("plan", f.ctx);
+	assert.ok(f.notices.includes("ACP permission mode change failed"));
+	assert.equal(f.closes(), 1);
+	f.failMode(false);
+	for (const handler of f.handlers.get("input") || []) {
+		assert.equal(
+			(await handler({ source: "extension", text: "Continue after the failed mode change" }, f.ctx))
+				.action,
+			"continue",
+		);
+	}
+	assert.equal(f.starts(), 2);
+	assert.equal(f.requests.filter((r) => r.method === "session/new").length, 1);
+	assert.deepEqual(f.requests.find((r) => r.method === "session/load")?.params, {
+		sessionId: "claude-mock",
+		cwd: f.root,
+		mcpServers: [],
+	});
+	const config = f.providers.get("claude-acp");
+	const stream = config.streamSimple(
+		{ ...config.models[0], provider: "claude-acp", api: "claude-acp" },
+		normalizeContext({ messages: [] }),
+	);
+	assert.equal((await stream.result()).stopReason, "stop");
+	assert.deepEqual(f.requests.find((r) => r.method === "session/prompt")?.params, {
+		sessionId: "claude-mock",
+		prompt: [{ type: "text", text: "Continue after the failed mode change" }],
+	});
 });
 
 test("Claude mode selector shows the native fallback instead of the requested Auto mode", async (t) => {
