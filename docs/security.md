@@ -24,6 +24,7 @@ Interactive Claude ACP selects `default` before prompting.
 Launcher-owned Claude ACP delegates prefer `auto`, falling back to `acceptEdits` when `auto` is not offered.
 The native adapter may also select `acceptEdits` for a model without Auto support.
 Native permission settings determine which actions ask.
+A Claude ACP delegate in `auto` can write outside its workspace and use the network without asking, as shown by the [live delegate checks](herdr.md#hand-a-task-to-another-model).
 You may explicitly choose any mode the runtime offers.
 Claude ACP session metadata disables bypass availability without changing native settings.
 Permission requests that reach Poly show contextual details and offer only single-use decisions.

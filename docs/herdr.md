@@ -199,6 +199,8 @@ Kimi key use requires `kimiApiKey`, and Z.AI requires `zaiCodingPlan`.
 Run inside Herdr with the calling profile in `PI_POLY_PROFILE`; delegated children cannot start more children.
 Without a worktree, the child shares the project directory.
 Use `--worktree <branch>` for tasks that change files, so Herdr creates a separate checkout.
+A worktree gives the delegate its own checkout but does not stop an `auto` delegate from writing elsewhere, as the live checks above show.
+Native permission settings determine which actions ask.
 The CLI never passes `--trust-repository`.
 It validates the returned checkout path before launching Poly there.
 Afterwards, inspect your changes and use [`herdr worktree remove --workspace <workspace-id>`](https://herdr.dev/tui/docs/cli-reference/#worktrees) to remove the checkout.
