@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
@@ -12,7 +13,7 @@ import {
 	statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname, resolve, basename } from "node:path";
 import { spawnSync } from "node:child_process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -21,6 +22,55 @@ import timers from "node:timers/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { main, runCli } from "../scripts/cli.ts";
 import { bootstrap } from "../src/profile.ts";
+
+function parentStateFile(profile: string, socket: string): string {
+	return join(
+		profile,
+		"delegates",
+		`pane-${createHash("sha256").update(socket).digest("hex")}-w1-p1.json`,
+	);
+}
+
+test("delegate ceilings distinguish equal pane IDs in different Herdr servers", async (t) => {
+	const f = await delegateFixture(t);
+	mkdirSync(join(f.profile, "delegates"));
+	writeFileSync(
+		parentStateFile(f.profile, f.env.HERDR_SOCKET_PATH!),
+		JSON.stringify({ pid: process.pid, provider: "claude-acp", level: "ask" }),
+	);
+	const refused = await f.run(["--model", "openai-codex/fixture", "hello"]);
+	assert.equal(refused.code, 1);
+	assert.deepEqual(f.calls(), []);
+	f.env.HERDR_SOCKET_PATH = join(f.root, "other-server.sock");
+	const outside = await f.run(["--model", "openai-codex/fixture", "hello"]);
+	assert.equal(outside.code, 0, outside.stderr);
+	const record = JSON.parse(
+		readFileSync(join(f.profile, "delegates", outside.stdout.trim(), "record.json"), "utf8"),
+	);
+	assert.equal(record.ceiling, "full");
+});
+
+test("delegate keeps the caller ceiling when an explicit destination profile is selected", async (t) => {
+	const f = await delegateFixture(t);
+	mkdirSync(join(f.profile, "delegates"));
+	writeFileSync(
+		parentStateFile(f.profile, f.env.HERDR_SOCKET_PATH!),
+		JSON.stringify({ pid: process.pid, provider: "claude-acp", level: "ask" }),
+	);
+	const destination = join(f.root, "other-profile");
+	bootstrap(destination);
+	const result = await f.run([
+		"--profile",
+		destination,
+		"--model",
+		"openai-codex/fixture",
+		"hello",
+	]);
+	assert.equal(result.code, 1, result.stdout);
+	assert.match(result.stderr, /Parent permission level ask/);
+	assert.deepEqual(f.calls(), []);
+	assert.equal(existsSync(join(destination, "delegates")), false);
+});
 
 test("poly bin reaches the existing CLI from outside the checkout", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "poly-bin-"));
@@ -566,5 +616,54 @@ for (const timing of ["before waiting", "during polling"]) {
 			"Wait must not read metadata or answers through the replaced directory",
 		);
 		assert.equal(f.calls().length, 4, "Unsafe wait must not call Herdr again");
+	});
+}
+
+test("delegate refuses native targets under an ask ceiling before creating anything", async (t) => {
+	const f = await delegateFixture(t);
+	const dir = join(f.profile, "delegates");
+	mkdirSync(dir);
+	writeFileSync(
+		parentStateFile(f.profile, f.env.HERDR_SOCKET_PATH!),
+		JSON.stringify({ pid: process.pid, provider: "claude-acp", level: "ask" }),
+	);
+	const result = await f.run(["--model", "openai-codex/fixture", "say hello"]);
+	assert.equal(result.code, 1, result.stdout);
+	assert.match(result.stderr, /Parent permission level ask.*ACP target.*parent.*mode/);
+	assert.deepEqual(f.calls(), []);
+	assert.deepEqual(fs.readdirSync(dir), [
+		basename(parentStateFile(f.profile, f.env.HERDR_SOCKET_PATH!)),
+	]);
+});
+
+for (const kind of ["missing", "malformed", "symlink", "outside"]) {
+	test(`delegate parent permission state ${kind} is handled before creating a pane`, async (t) => {
+		const f = await delegateFixture(t),
+			dir = join(f.profile, "delegates");
+		mkdirSync(dir);
+		const file = parentStateFile(f.profile, f.env.HERDR_SOCKET_PATH!);
+		if (kind === "malformed")
+			writeFileSync(file, JSON.stringify({ pid: "wrong", provider: "claude-acp", level: "auto" }));
+		if (kind === "symlink") {
+			const outside = join(f.root, "outside.json");
+			writeFileSync(
+				outside,
+				JSON.stringify({ pid: process.pid, provider: "claude-acp", level: "full" }),
+			);
+			symlinkSync(outside, file);
+		}
+		if (kind === "outside") f.env.HERDR_PANE_ID = "../outside";
+		const result = await f.run(["--model", "openai-codex/fixture", "hello"]);
+		if (kind === "missing") {
+			assert.equal(result.code, 0, result.stderr);
+			const record = JSON.parse(
+				readFileSync(join(dir, result.stdout.trim(), "record.json"), "utf8"),
+			);
+			assert.equal(record.ceiling, "full");
+		} else {
+			assert.equal(result.code, 1, result.stdout);
+			assert.match(result.stderr, /Parent permission state is missing, unsafe or invalid/);
+			assert.deepEqual(f.calls(), []);
+		}
 	});
 }

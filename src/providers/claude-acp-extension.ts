@@ -182,6 +182,7 @@ function registerAcp(
 					pi.appendEntry(bindingType, next);
 				},
 				report: (message) => ctx.ui.notify(message, "info"),
+				modeChanged: (mode) => pi.events?.emit("poly:permission-mode", { provider, mode }),
 			},
 			runtime,
 		);
@@ -249,4 +250,11 @@ function registerAcp(
 	});
 	pi.on("session_shutdown", () => session?.close());
 	return { check, session: () => session };
+}
+
+export function initialAcpMode(provider: string): string | undefined {
+	const runtime = [CLAUDE_ACP_RUNTIME, GOOGLE_ACP_RUNTIME, CODEX_ACP_RUNTIME].find(
+		(runtime) => runtime.provider === provider,
+	);
+	return runtime ? [runtime.initialMode ?? "default"].flat()[0] : undefined;
 }

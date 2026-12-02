@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
 	mkdtempSync,
+	mkdirSync,
 	cpSync,
 	symlinkSync,
 	readFileSync,
@@ -28,6 +29,7 @@ for (const kind of [
 		const root = mkdtempSync(join(tmpdir(), "poly-claude-mode-"));
 		t.after(() => rmSync(root, { recursive: true, force: true }));
 		const saved = {
+			PI_POLY_PROFILE: process.env.PI_POLY_PROFILE,
 			PI_POLY_LAUNCH: process.env.PI_POLY_LAUNCH,
 			PI_POLY_DELEGATE_RESULT: process.env.PI_POLY_DELEGATE_RESULT,
 		};
@@ -37,6 +39,7 @@ for (const kind of [
 				else process.env[key] = value;
 			}
 		});
+		process.env.PI_POLY_PROFILE = join(root, "profile");
 		process.env.PI_POLY_LAUNCH = kind === "wrong-parent" ? "wrong" : String(process.ppid);
 		process.env.PI_POLY_DELEGATE_RESULT =
 			kind === "interactive" ? "" : join(root, "profile/delegates/fixture/result.txt");
@@ -212,6 +215,7 @@ for (const kind of ["delegated", "interactive", "wrong-parent", "mode-unavailabl
 			const root = mkdtempSync(join(tmpdir(), "poly-google-mode-"));
 			t.after(() => rmSync(root, { recursive: true, force: true }));
 			const saved = {
+				PI_POLY_PROFILE: process.env.PI_POLY_PROFILE,
 				PI_POLY_LAUNCH: process.env.PI_POLY_LAUNCH,
 				PI_POLY_DELEGATE_RESULT: process.env.PI_POLY_DELEGATE_RESULT,
 			};
@@ -221,6 +225,7 @@ for (const kind of ["delegated", "interactive", "wrong-parent", "mode-unavailabl
 					else process.env[name] = value;
 				}
 			});
+			process.env.PI_POLY_PROFILE = join(root, "profile");
 			process.env.PI_POLY_LAUNCH = kind === "wrong-parent" ? "wrong" : String(process.ppid);
 			process.env.PI_POLY_DELEGATE_RESULT =
 				kind === "interactive" ? "" : join(root, "profile/delegates/fixture/result.txt");
@@ -283,6 +288,7 @@ for (const kind of ["delegated", "interactive", "wrong-parent", "mode-unavailabl
 			const root = mkdtempSync(join(tmpdir(), "poly-codex-mode-"));
 			t.after(() => rmSync(root, { recursive: true, force: true }));
 			const saved = {
+				PI_POLY_PROFILE: process.env.PI_POLY_PROFILE,
 				PI_POLY_LAUNCH: process.env.PI_POLY_LAUNCH,
 				PI_POLY_DELEGATE_RESULT: process.env.PI_POLY_DELEGATE_RESULT,
 			};
@@ -292,6 +298,7 @@ for (const kind of ["delegated", "interactive", "wrong-parent", "mode-unavailabl
 					else process.env[name] = value;
 				}
 			});
+			process.env.PI_POLY_PROFILE = join(root, "profile");
 			process.env.PI_POLY_LAUNCH = kind === "wrong-parent" ? "wrong" : String(process.ppid);
 			process.env.PI_POLY_DELEGATE_RESULT =
 				kind === "interactive" ? "" : join(root, "profile/delegates/fixture/result.txt");
@@ -559,3 +566,89 @@ test("ACP initialize reports package identity without advertising client tools o
 		auth: { terminal: false },
 	});
 });
+
+for (const [provider, base, modes, expected] of [
+	[
+		"claude-acp",
+		CLAUDE_ACP_RUNTIME,
+		["default", "acceptEdits", "auto"],
+		["auto", "auto", "acceptEdits", "default"],
+	],
+	[
+		"antigravity-acp",
+		GOOGLE_ACP_RUNTIME,
+		["default", "accept-edits", "auto"],
+		["auto", "auto", "accept-edits", "default"],
+	],
+	[
+		"codex-acp",
+		CODEX_ACP_RUNTIME,
+		["read-only", "workspace-write"],
+		["workspace-write", "workspace-write", "read-only", "read-only"],
+	],
+] as const) {
+	for (const [index, ceiling] of ["full", "auto", "edits", "ask"].entries()) {
+		test(`${provider} delegate ceiling ${ceiling} selects ${expected[index]}`, async (t) => {
+			const root = mkdtempSync(join(tmpdir(), "poly-ceiling-"));
+			t.after(() => rmSync(root, { recursive: true, force: true }));
+			const profile = join(root, "profile"),
+				dir = join(profile, "delegates", "fixture");
+			mkdirSync(dir, { recursive: true });
+			const resultPath = join(dir, "result.txt");
+			writeFileSync(join(dir, "record.json"), JSON.stringify({ resultPath, ceiling }));
+			const saved = {
+				PI_POLY_PROFILE: process.env.PI_POLY_PROFILE,
+				PI_POLY_LAUNCH: process.env.PI_POLY_LAUNCH,
+				PI_POLY_DELEGATE_RESULT: process.env.PI_POLY_DELEGATE_RESULT,
+			};
+			t.after(() => {
+				for (const [key, value] of Object.entries(saved)) {
+					if (value === undefined) delete process.env[key];
+					else process.env[key] = value;
+				}
+			});
+			Object.assign(process.env, {
+				PI_POLY_PROFILE: profile,
+				PI_POLY_LAUNCH: String(process.ppid),
+				PI_POLY_DELEGATE_RESULT: resultPath,
+			});
+			const script = join(root, "agent.mjs"),
+				captured = join(root, "requests.json");
+			cpSync(resolve("tests/fixtures/acp-agent.mjs"), script);
+			symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+			const runtime = {
+				...base,
+				command: () => ({
+					executable: process.execPath,
+					args: [
+						script,
+						captured,
+						JSON.stringify({
+							provider:
+								provider === "claude-acp"
+									? "claude"
+									: provider === "codex-acp"
+										? "codex"
+										: "google",
+							availableModes: modes,
+						}),
+					],
+				}),
+			};
+			const session = new AcpSession(
+				officialAcpFactory({ enabled: true }, root, runtime),
+				root,
+				async () => undefined,
+				undefined,
+				runtime,
+			);
+			t.after(() => session.close());
+			await session.discover();
+			const requests = JSON.parse(readFileSync(captured, "utf8")).requests;
+			assert.equal(
+				requests.find((r: any) => r.method === "session/set_mode").params.modeId,
+				expected[index],
+			);
+		});
+	}
+}

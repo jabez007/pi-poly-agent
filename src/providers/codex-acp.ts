@@ -1,6 +1,6 @@
 import { CODEX_ACP_PROVIDER, assertEnvironment } from "../policy.ts";
 import { runtimePath } from "../profile.ts";
-import { delegateResultFromLaunch } from "../herdr-resume.ts";
+import { delegateCeilingFromLaunch } from "../herdr-resume.ts";
 import {
 	AcpRuntimeError,
 	adapterCommand,
@@ -14,7 +14,8 @@ export const CODEX_ACP_RUNTIME: AcpRuntime & { readonly initialMode: string } = 
 	provider: CODEX_ACP_PROVIDER,
 	discoveryCommand: "poly-codex-discover",
 	get initialMode(): string {
-		return delegateResultFromLaunch() ? "workspace-write" : "read-only";
+		const ceiling = delegateCeilingFromLaunch();
+		return ceiling === "auto" || ceiling === "full" ? "workspace-write" : "read-only";
 	},
 	command: (activation) => {
 		assertEnvironment(CODEX_ACP_PROVIDER);

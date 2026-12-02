@@ -3,9 +3,15 @@ import { DEPENDENCY_PINS as VERSIONS } from "../src/client-info.ts";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { herdrEnvironment } from "../src/herdr.ts";
-import { checkedDelegatePath, resumeProblem } from "../src/herdr-resume.ts";
+import {
+	checkedDelegatePath,
+	resumeProblem,
+	parentPermissionLevel,
+	type PermissionLevel,
+} from "../src/herdr-resume.ts";
 import {
 	CODEX_ACP_PROVIDER,
+	NATIVE_PROVIDERS,
 	delegationProvider,
 	assertInvocationEnvironment,
 	assertRequest,
@@ -239,6 +245,7 @@ class DelegateError extends Error {}
 const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] "<task>"
 Creates a new Herdr pane, launches Poly and sends the task after native Pi is idle.
 Targets: openai-codex, kimi-coding, zai, codex-acp, antigravity-acp, claude-acp; their existing policy checks apply.
+Parent permission ceilings cap ACP startup modes. Native targets require full; Poly native panes use ask.
 Only panes created by this command receive input. A blocked startup needs your answer in that pane.
 Prints a delegate ID immediately after submitting the task; it does not wait for the answer.
 poly delegate wait <id> [--timeout <seconds>]
@@ -248,7 +255,13 @@ Timeout exits with code 2 and reports Herdr state; run wait again with the same 
 Children cannot delegate. Run inside Herdr with the calling Poly profile in PI_POLY_PROFILE.
 `;
 
-type DelegateRecord = { id: string; pane: string; model: string; resultPath: string };
+type DelegateRecord = {
+	id: string;
+	pane: string;
+	model: string;
+	resultPath: string;
+	ceiling?: PermissionLevel;
+};
 
 async function delegateCommand(args: string[], profile: string, project: string): Promise<void> {
 	if (args.length === 1 && args[0] === "--help") {
@@ -387,13 +400,18 @@ async function createDelegatePane(
 	return { pane: paneIdentity(result?.root_pane?.pane_id), project: checkout };
 }
 
-function newDelegateRecord(profile: string, pane: string, model: string): DelegateRecord {
+function newDelegateRecord(
+	profile: string,
+	pane: string,
+	model: string,
+	ceiling: PermissionLevel,
+): DelegateRecord {
 	const id = randomUUID();
 	const root = join(profile, "delegates");
 	const dir = checkedDelegatePath(profile, join(root, id));
 	mkdirSync(root, { recursive: true, mode: 0o700 });
 	mkdirSync(dir, { mode: 0o700 });
-	const record = { id, pane, model, resultPath: join(dir, "result.txt") };
+	const record = { id, pane, model, ceiling, resultPath: join(dir, "result.txt") };
 	writeFileSync(join(dir, "record.json"), JSON.stringify(record) + "\n", {
 		mode: 0o600,
 		flag: "wx",
@@ -404,8 +422,22 @@ function newDelegateRecord(profile: string, pane: string, model: string): Delega
 async function startDelegate(args: string[], profile: string, project: string): Promise<void> {
 	const input = delegateInput(args);
 	validateDelegate(input, profile, project);
+	let ceiling: PermissionLevel;
+	try {
+		const callerProfile = process.env.PI_POLY_PROFILE || process.env.PI_CODING_AGENT_DIR || profile;
+		ceiling = parentPermissionLevel(callerProfile, process.env.HERDR_PANE_ID!);
+	} catch (error) {
+		throw new DelegateError((error as Error).message);
+	}
+	if (
+		ceiling !== "full" &&
+		NATIVE_PROVIDERS.includes(input.model.split("/")[0] as (typeof NATIVE_PROVIDERS)[number])
+	)
+		throw new DelegateError(
+			`Parent permission level ${ceiling} cannot start a native target. Native targets need a full caller outside Poly. Choose an ACP target or switch the parent permission mode to adjust its ACP ceiling.`,
+		);
 	const child = await createDelegatePane(project, input.branch);
-	const record = newDelegateRecord(profile, child.pane, input.model);
+	const record = newDelegateRecord(profile, child.pane, input.model, ceiling);
 	const launch = [
 		"poly",
 		"launch",

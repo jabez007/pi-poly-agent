@@ -163,7 +163,7 @@ Ask Claude, for example: "Have Codex inspect the failing test in another pane, t
 Give it the desired Codex model ID; the commands are:
 
 ```bash
-poly delegate --model openai-codex/<model-id> "Inspect the failing test and report the cause without changing files."
+poly delegate --model codex-acp/<model-id> "Inspect the failing test and report the cause without changing files."
 poly delegate wait <delegate-id>
 ```
 
@@ -177,8 +177,30 @@ Poly adds no tool to Claude Code.
 The child pane is a normal Poly session that you can read and type into.
 
 Only `openai-codex`, `codex-acp`, `claude-acp`, `antigravity-acp`, `kimi-coding` and `zai` targets are accepted.
+The parent pane fixes the delegate's startup ceiling when the command runs, including a typed `!` command.
+Poly records the pane's Pi PID, provider and current level in `<profile>/delegates/pane-<socket-hash>-wN-pN.json`.
+The socket hash separates identical pane IDs on different Herdr servers.
+Choosing a different destination with `--profile` does not raise the caller's ceiling.
+A missing pane file means an outside caller with `full`; an unsafe or malformed file refuses delegation.
+
+| Parent level | Parent modes                                                                                | Claude child                          | Gemini child   | Codex ACP child   |
+| ------------ | ------------------------------------------------------------------------------------------- | ------------------------------------- | -------------- | ----------------- |
+| `ask`        | Claude and Gemini `default` or `plan`, Codex `read-only`, native Poly models, unknown modes | `default`                             | `default`      | `read-only`       |
+| `edits`      | Claude `acceptEdits`, Gemini `accept-edits`                                                 | `acceptEdits`                         | `accept-edits` | `read-only`       |
+| `auto`       | Claude or Gemini `auto`, Codex `workspace-write`                                            | `auto`, falling back to `acceptEdits` | `auto`         | `workspace-write` |
+| `full`       | Caller outside a Poly pane                                                                  | Same as `auto`                        | Same as `auto` | Same as `auto`    |
+
+Native Poly models use `ask` because Poly requires approval for each Pi tool call.
+An unset model also counts as `ask`.
+Native targets are refused below `full`, before creating a pane or delegate record.
+Choose an ACP target from a Poly pane.
+A Claude ACP parent in `default` starts asking children; select `auto` with `/poly-claude-mode auto` before starting a delegate to permit unattended actions allowed by that mode.
+Changing the parent mode later does not change a running child.
+A person in the child pane may still choose any offered mode with `/poly-claude-mode`.
+The ceiling caps startup preferences, not later human choices or operating-system access.
+
 For Claude ACP, enable Claude in ACP mode, run `claude auth login` and discover models with `/poly-claude-discover` first.
-Claude ACP delegates prefer `auto` and fall back to `acceptEdits` when the session does not offer `auto`.
+With an `auto` or `full` parent ceiling, Claude ACP delegates prefer `auto` and fall back to `acceptEdits` when the session does not offer `auto`.
 The native adapter also falls back to `acceptEdits` when a selected model does not support Auto.
 Native permission settings determine which actions ask in the child pane.
 In live checks with Claude Code 2.1.333, `auto` wrote to the caller's checkout and a scratch directory under home and ran `curl -sI https://example.com` without asking.
@@ -186,9 +208,9 @@ In an `acceptEdits` live check, a write outside the working directory still requ
 `/poly-claude-mode` shows the current mode, including native fallbacks.
 A Herdr-restored Claude pane has no delegate-result marker and starts in `default`.
 For Codex ACP, enable `codex`, run `codex login` and discover models with `/poly-codex-discover` first.
-Codex ACP delegates use `workspace-write` to edit workspace files without per-file approvals.
+With an `auto` or `full` ceiling, Codex ACP delegates use `workspace-write` to edit workspace files without per-file approvals.
 Requests for broader file or network access ask in the child pane.
-Gemini delegates use `auto` for workspace edits and safe commands without per-action approval.
+With an `auto` or `full` ceiling, Gemini delegates use `auto` for workspace edits and safe commands without per-action approval.
 Gemini `auto` can run network commands without asking, unlike Codex ACP's `workspace-write`.
 In live checks with `agy` 1.5.21 and no custom permission rules, a delegate ran `curl -sI https://example.com` without asking.
 It also created a file under `/tmp` outside its worktree without asking.
@@ -215,6 +237,6 @@ Completion instead requires the answer file; an idle pane alone is not completio
 
 Delegate metadata is stored in `<profile>/delegates/<id>/record.json`, and the answer is stored in `result.txt` beside it.
 New directories use `0700`, and new files use `0600`.
-The record contains the ID, pane, model and result path, without task text.
+The record contains the ID, pane, model, result path and startup ceiling, without task text.
 The answer contains assistant text only and is replaced after each later settled turn.
 Herdr worktree responses provide the new pane as `result.root_pane.pane_id` and checkout as `result.worktree.path`; see the [v0.9.5 response builder](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees/deferred.rs) and [checkout field](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees.rs).

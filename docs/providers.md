@@ -66,11 +66,11 @@ Enabled Claude ACP, Codex ACP and Gemini start or restore on their next input wi
 Claude ACP, Codex ACP and Gemini accept generated input and `poly delegate` targets as well as interactive prompts.
 If ACP is called without a fresh input, after consuming it or after a session or model change clears it, Poly reports "No new prompt is available to send to this runtime."
 Interactive Codex starts in `read-only`.
-Launcher-owned Codex ACP children start in `workspace-write`.
+Launcher-owned Codex ACP children start in `workspace-write` for an `auto` or `full` parent ceiling, and `read-only` for `ask` or `edits`.
 Both modes send approval requests to the shared single-use permission UI.
 Poly uses the configured `codex` executable through `CODEX_PATH`, rather than the adapter's bundled fallback executable.
 Interactive Gemini uses `default`.
-Launcher-owned Gemini delegates use `auto`.
+Launcher-owned Gemini delegates use `auto` for an `auto` or `full` parent ceiling, `accept-edits` for `edits`, and `default` for `ask`.
 The ACP runtime must offer the selected mode or startup is refused.
 Antigravity's [auto mode documentation](https://antigravity.google/docs/cli/headless#permissions-in-headless-mode) describes workspace edits and safe commands as automatic, with approval for outside-workspace writes and risky or irreversible actions.
 Gemini's `auto` can run network commands without Codex's `workspace-write` approval, as shown by the [live delegate checks](herdr.md#hand-a-task-to-another-model).
@@ -105,7 +105,7 @@ ACP leaves Claude Code's tools, system prompt and user/project/local settings wi
 Poly sends no tool or system-prompt override.
 Session creation and restoration send only the `_meta` option that disables bypass availability.
 Interactive Claude ACP selects `default` before prompting on a newly opened or restored session.
-Launcher-owned Claude ACP delegates prefer `auto` and use `acceptEdits` when `auto` is absent.
+Launcher-owned Claude ACP delegates use the [parent ceiling](herdr.md#hand-a-task-to-another-model): `default` for `ask`, `acceptEdits` for `edits`, and `auto` then `acceptEdits` for `auto` or `full`.
 Startup refuses if neither mode is offered.
 The adapter can also replace `auto` with `acceptEdits` for an unsupported model.
 Poly records native mode updates, and `/poly-claude-mode` shows the current mode.

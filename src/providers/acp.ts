@@ -17,7 +17,7 @@ import {
 } from "@agentclientprotocol/sdk";
 import type { Activation } from "../policy.ts";
 import { runtimePath } from "../profile.ts";
-import { delegateResultFromLaunch } from "../herdr-resume.ts";
+import { delegateCeilingFromLaunch } from "../herdr-resume.ts";
 import { ACP_PROVIDER, assertEnvironment } from "../policy.ts";
 import { assertNoSecrets } from "../memory.ts";
 
@@ -91,7 +91,9 @@ export const GOOGLE_LOGIN_MESSAGE =
 export const GOOGLE_ACP_RUNTIME: AcpRuntime = {
 	provider: ACP_PROVIDER,
 	get initialMode() {
-		return delegateResultFromLaunch() ? "auto" : "default";
+		const ceiling = delegateCeilingFromLaunch();
+		if (!ceiling || ceiling === "ask") return "default";
+		return ceiling === "edits" ? "accept-edits" : "auto";
 	},
 	discoveryCommand: "poly-google-discover",
 	command: (activation) => ({ executable: runtimePath(activation, "agy"), args: ["acp"] }),
@@ -269,6 +271,7 @@ export class AcpSession {
 			saved?: { sessionId: string; cwd: string };
 			save(binding: { sessionId: string; cwd: string }): void;
 			report(message: string): void;
+			modeChanged?(mode: string | undefined): void;
 		},
 		private runtime: AcpRuntime = GOOGLE_ACP_RUNTIME,
 	) {}
@@ -313,8 +316,10 @@ export class AcpSession {
 
 	private receive(event: SessionNotification): void {
 		if (event.sessionId !== this.session?.sessionId) return;
-		if (event.update.sessionUpdate === "current_mode_update" && this.session?.modes)
+		if (event.update.sessionUpdate === "current_mode_update" && this.session?.modes) {
 			this.session.modes.currentModeId = event.update.currentModeId;
+			this.recovery?.modeChanged?.(this.currentMode);
+		}
 		if (this.active) this.update(event);
 	}
 
@@ -381,6 +386,7 @@ export class AcpSession {
 			{ sessionId: this.session!.sessionId, modeId: mode },
 			{ signal: AbortSignal.timeout(15000) },
 		);
+		this.recovery?.modeChanged?.(this.currentMode);
 	}
 
 	async prompt(
@@ -436,6 +442,7 @@ export class AcpSession {
 		this.port?.close();
 		this.port = undefined;
 		this.session = undefined;
+		this.recovery?.modeChanged?.(undefined);
 		this.nativeHistory = false;
 	}
 }

@@ -1,6 +1,6 @@
 import { assertEnvironment, CLAUDE_ACP_PROVIDER } from "../policy.ts";
 import { runtimePath } from "../profile.ts";
-import { delegateResultFromLaunch } from "../herdr-resume.ts";
+import { delegateCeilingFromLaunch } from "../herdr-resume.ts";
 import {
 	AcpRuntimeError,
 	adapterCommand,
@@ -25,7 +25,9 @@ export async function requireClaudeLogin(request: AcpPort["request"]): Promise<v
 export const CLAUDE_ACP_RUNTIME = {
 	provider: CLAUDE_ACP_PROVIDER,
 	get initialMode() {
-		return delegateResultFromLaunch() ? ["auto", "acceptEdits"] : "default";
+		const ceiling = delegateCeilingFromLaunch();
+		if (!ceiling || ceiling === "ask") return "default";
+		return ceiling === "edits" ? ["acceptEdits"] : ["auto", "acceptEdits"];
 	},
 	discoveryCommand: "poly-claude-discover",
 	command: (activation) => {

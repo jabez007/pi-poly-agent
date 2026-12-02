@@ -1,10 +1,11 @@
-import { registerDelegateResult } from "./herdr-resume.ts";
+import { registerDelegateResult, registerDelegatePermissions } from "./herdr-resume.ts";
 import { registerHerdr } from "./herdr.ts";
 import { doctor, formatDoctor } from "./doctor.ts";
 import { draftHandoff, handoffMarkdown, parseHandoffMarkdown } from "./handoff.ts";
 import { registerClaudeBridge } from "./providers/claude.ts";
 import {
 	registerClaudeAcp,
+	initialAcpMode,
 	registerGoogleAcp,
 	registerCodexAcp,
 } from "./providers/claude-acp-extension.ts";
@@ -47,6 +48,7 @@ export default async function polyExtension(
 	const policy = validateProfile(profile);
 	registerHerdr(pi);
 	registerDelegateResult(pi, profile);
+	registerDelegatePermissions(pi, profile, initialAcpMode);
 	const memoryEnabled = policy.memory.enabled;
 	const input = directPrompts(pi);
 	let ctx: ExtensionContext;

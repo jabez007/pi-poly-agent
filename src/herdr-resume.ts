@@ -1,7 +1,17 @@
-import { lstatSync, writeFileSync, renameSync, rmSync } from "node:fs";
-import { randomUUID } from "node:crypto";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+	lstatSync,
+	writeFileSync,
+	renameSync,
+	rmSync,
+	readFileSync,
+	existsSync,
+	mkdirSync,
+} from "node:fs";
+import { randomUUID, createHash } from "node:crypto";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { dirname, join, relative, resolve, isAbsolute } from "node:path";
+
+import { PROFILE } from "./profile.ts";
 
 export const NO_POLY_LAUNCH = {
 	PI_POLY_LAUNCH: "",
@@ -104,6 +114,149 @@ export function registerDelegateResult(pi: ExtensionAPI, profile: string): void 
 			);
 		} finally {
 			if (temporary) rmSync(temporary, { force: true });
+		}
+	});
+}
+
+export type PermissionLevel = "ask" | "edits" | "auto" | "full";
+const LEVELS: readonly string[] = ["ask", "edits", "auto", "full"];
+
+const MODE_LEVELS = new Map<string, Map<string, PermissionLevel>>([
+	[
+		"claude-acp",
+		new Map([
+			["acceptEdits", "edits"],
+			["auto", "auto"],
+		]),
+	],
+	[
+		"antigravity-acp",
+		new Map([
+			["accept-edits", "edits"],
+			["auto", "auto"],
+		]),
+	],
+	["codex-acp", new Map([["workspace-write", "auto"]])],
+]);
+
+export function permissionLevel(provider: string, mode?: string): PermissionLevel {
+	// Poly asks for every native Pi tool call. Unknown modes also fail closed to ask.
+	return MODE_LEVELS.get(provider)?.get(mode || "") ?? "ask";
+}
+
+// Pane IDs are local to a Herdr server; the socket hash prevents cross-server collisions.
+function paneStatePath(profile: string, pane: string): string {
+	if (!/^w[0-9]+:p[0-9]+$/.test(pane)) throw new Error("Invalid parent pane identity");
+	return checkedDelegatePath(
+		profile,
+		join(
+			profile,
+			"delegates",
+			`pane-${createHash("sha256")
+				.update(process.env.HERDR_SOCKET_PATH || "")
+				.digest("hex")}-${pane.replace(":", "-")}.json`,
+		),
+	);
+}
+
+export function parentPermissionLevel(profile: string, pane: string): PermissionLevel {
+	try {
+		const file = paneStatePath(profile, pane);
+		if (!existsSync(file)) return "full";
+		const state = JSON.parse(readFileSync(file, "utf8"));
+		if (
+			!Number.isSafeInteger(state.pid) ||
+			state.pid <= 0 ||
+			typeof state.provider !== "string" ||
+			!state.provider ||
+			!LEVELS.includes(state.level)
+		)
+			throw new Error("Invalid state");
+		return state.level;
+	} catch {
+		throw new Error("Parent permission state is missing, unsafe or invalid.");
+	}
+}
+
+export function delegateCeilingFromLaunch(): PermissionLevel | undefined {
+	const result = delegateResultFromLaunch();
+	if (!result) return;
+	try {
+		const profile = process.env.PI_POLY_PROFILE || process.env.PI_CODING_AGENT_DIR || PROFILE;
+		checkedDelegatePath(profile, result);
+		const file = checkedDelegatePath(profile, join(dirname(result), "record.json"));
+		// Older launch-scoped result files and records predate permission ceilings.
+		if (!existsSync(file)) return "full";
+		const record = JSON.parse(readFileSync(file, "utf8"));
+		if (record.resultPath !== result) throw new Error("Invalid result");
+		if (record.ceiling === undefined) return "full";
+		if (!LEVELS.includes(record.ceiling)) throw new Error("Invalid ceiling");
+		return record.ceiling;
+	} catch {
+		throw new Error("Delegate permission record is missing, unsafe or invalid.");
+	}
+}
+
+export function registerDelegatePermissions(
+	pi: ExtensionAPI,
+	profile: string,
+	initialMode: (provider: string) => string | undefined,
+): void {
+	const pane =
+		process.env.HERDR_ENV === "1" && process.env.HERDR_SOCKET_PATH && process.env.HERDR_PANE_ID;
+	if (!pane) return;
+	let context: ExtensionContext | undefined;
+	let stopped = false;
+	const modes = new Map<string, string>();
+	const publish = () => {
+		if (stopped || !context) return;
+		const provider = context.model?.provider || "unknown";
+		let temporary: string | undefined;
+		try {
+			const file = paneStatePath(profile, pane);
+			mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+			temporary = checkedDelegatePath(profile, join(dirname(file), `.pane-${randomUUID()}.tmp`));
+			writeFileSync(
+				temporary,
+				JSON.stringify({
+					pid: process.pid,
+					provider,
+					level: permissionLevel(provider, modes.get(provider) ?? initialMode(provider)),
+				}) + "\n",
+				{ mode: 0o600, flag: "wx" },
+			);
+			checkedDelegatePath(profile, file);
+			renameSync(temporary, file);
+		} catch {
+			context.ui.notify("Delegate permission state could not be saved.", "error");
+		} finally {
+			if (temporary) rmSync(temporary, { force: true });
+		}
+	};
+	const unsubscribe = pi.events?.on("poly:permission-mode", (data: unknown) => {
+		const event = data as { provider: string; mode?: string };
+		if (!event || typeof event.provider !== "string") return;
+		if (event.mode) modes.set(event.provider, event.mode);
+		else modes.delete(event.provider);
+		publish();
+	});
+	pi.on("session_start", (_event, ctx) => {
+		stopped = false;
+		context = ctx;
+		modes.clear();
+		publish();
+	});
+	pi.on("model_select", (_event, ctx) => {
+		context = ctx;
+		publish();
+	});
+	pi.on("session_shutdown", () => {
+		stopped = true;
+		unsubscribe?.();
+		try {
+			rmSync(paneStatePath(profile, pane), { force: true });
+		} catch {
+			/* Never remove an unsafe path. */
 		}
 	});
 }

@@ -21,7 +21,8 @@ It does not change providers or enable API billing after an error.
 
 Claude ACP keeps native tools, prompt and settings.
 Interactive Claude ACP selects `default` before prompting.
-Launcher-owned Claude ACP delegates prefer `auto`, falling back to `acceptEdits` when `auto` is not offered.
+Launcher-owned Claude ACP delegates cap startup at the parent pane's permission level.
+They prefer `auto` then `acceptEdits` for an `auto` or `full` ceiling, `acceptEdits` for `edits`, and `default` for `ask`.
 The native adapter may also select `acceptEdits` for a model without Auto support.
 Native permission settings determine which actions ask.
 A Claude ACP delegate in `auto` can write outside its workspace and use the network without asking, as shown by the [live delegate checks](herdr.md#hand-a-task-to-another-model).
@@ -42,9 +43,9 @@ For ACP, set `context.catchUp` to `false` to send only your submitted text.
 Remembered model listing does not start a runtime.
 Enabled Claude ACP, Codex ACP and Gemini accept generated input and start without startup confirmation.
 Interactive Codex starts in `read-only`.
-A launcher-owned Codex ACP delegate starts in `workspace-write`, using the same parent-PID and result-marker check as result capture.
+A launcher-owned Codex ACP delegate starts in `workspace-write` for an `auto` or `full` parent ceiling, and `read-only` for `ask` or `edits`.
 Interactive Gemini starts in `default`.
-A launcher-owned Gemini delegate starts in `auto` using the same launch check.
+A launcher-owned Gemini delegate starts in `auto` for an `auto` or `full` parent ceiling, `accept-edits` for `edits`, and `default` for `ask`.
 Antigravity [documents Auto](https://antigravity.google/docs/cli/headless#permissions-in-headless-mode) as permitting workspace edits and safe commands, with approval for outside-workspace writes and risky or irreversible actions.
 Gemini's `auto` can run network commands without Codex's `workspace-write` approval, as shown by the [live delegate checks](herdr.md#hand-a-task-to-another-model).
 Native permission settings determine which actions ask.
@@ -88,6 +89,11 @@ Only `poly delegate` sends terminal input, and only to the new pane it created.
 The state reporter sends no terminal input.
 Delegation targets are `openai-codex`, `codex-acp`, `claude-acp`, `antigravity-acp`, `kimi-coding` and `zai`, with activation and coding-plan policy checks.
 The Claude bridge is refused as a target.
+Native targets require `full`; native Poly parents use `ask` because managed tool calls need approval.
+ACP targets use the [parent ceiling mappings](herdr.md#hand-a-task-to-another-model).
+The ceiling is fixed at creation and does not constrain later mode choices by a person in the child pane.
+A missing pane state file gives an outside caller `full`; unsafe or malformed state is refused.
+Pane state and delegate ceilings are local policy, not an operating-system sandbox.
 A delegated child cannot use this command to start more children while its delegate-result environment marker is present.
 That marker is a recursion guard, not an operating-system sandbox.
 Tasks are passed to `herdr agent prompt` as one argument without a shell.

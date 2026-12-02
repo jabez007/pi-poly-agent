@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EventEmitter } from "node:events";
+import { registerDelegatePermissions } from "../src/herdr-resume.ts";
+import { initialAcpMode } from "../src/providers/claude-acp-extension.ts";
 import { test, type TestContext } from "node:test";
 import {
 	SessionManager,
@@ -58,7 +62,17 @@ async function setup(t: TestContext, provider = "claude-acp", nativeFallback = f
 	let closes = 0;
 	let failMode = false;
 	const sessionManager = SessionManager.inMemory(root);
+	const events = new EventEmitter();
 	const pi = {
+		events: {
+			on: (name: string, handler: (data: unknown) => void) => {
+				events.on(name, handler);
+				return () => events.off(name, handler);
+			},
+			emit: (name: string, data: unknown) => {
+				events.emit(name, data);
+			},
+		},
 		registerProvider: (id: string, config: any) => providers.set(id, config),
 		registerCommand: (id: string, config: any) => commands.set(id, config),
 		appendEntry: (type: string, data: any) => sessionManager.appendCustomEntry(type, data),
@@ -77,7 +91,13 @@ async function setup(t: TestContext, provider = "claude-acp", nativeFallback = f
 			notify: (message: string) => notices.push(message),
 		},
 	};
+	let nativeUpdate: (mode: string) => void = () => {};
 	const factory: AcpFactory = async (handlers) => {
+		nativeUpdate = (mode) =>
+			handlers.update({
+				sessionId: "claude-mock",
+				update: { sessionUpdate: "current_mode_update", currentModeId: mode },
+			});
 		starts++;
 		const port: AcpPort = {
 			supportsLoad: true,
@@ -145,6 +165,7 @@ async function setup(t: TestContext, provider = "claude-acp", nativeFallback = f
 		notices,
 		ctx,
 		factory,
+		nativeUpdate: (mode: string) => nativeUpdate(mode),
 		starts: () => starts,
 		closes: () => closes,
 		failMode: (value: boolean) => {
@@ -396,4 +417,61 @@ test("Claude mode selector shows the native fallback instead of the requested Au
 	await f.commands.get("poly-claude-mode").handler("", f.ctx);
 	assert.match(title, /current: acceptEdits/);
 	assert.doesNotMatch(title, /current: auto/);
+});
+
+test("parent permission file follows model selection, Claude mode changes and native notifications, then is removed", async (t) => {
+	const saved = {
+		HERDR_ENV: process.env.HERDR_ENV,
+		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
+		HERDR_SOCKET_PATH: process.env.HERDR_SOCKET_PATH,
+	};
+	t.after(() => {
+		for (const [key, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
+	Object.assign(process.env, {
+		HERDR_ENV: "1",
+		HERDR_PANE_ID: "w1:p1",
+		HERDR_SOCKET_PATH: "unused-fixture",
+	});
+	const f = await setup(t);
+	registerDelegatePermissions(f.pi, f.profile, initialAcpMode);
+	const fire = async (name: string) => {
+		for (const handler of f.handlers.get(name) || []) await handler({}, f.ctx);
+	};
+	const file = join(
+		f.profile,
+		"delegates",
+		`pane-${createHash("sha256").update("unused-fixture").digest("hex")}-w1-p1.json`,
+	);
+	const state = () => JSON.parse(readFileSync(file, "utf8"));
+	await fire("session_start");
+	assert.deepEqual(state(), { pid: process.pid, provider: "claude-acp", level: "ask" });
+	await f.commands.get("poly-claude-discover").handler("", f.ctx);
+	await f.commands.get("poly-claude-mode").handler("acceptEdits", f.ctx);
+	assert.equal(state().level, "edits");
+	f.nativeUpdate("auto");
+	assert.equal(state().level, "auto");
+	f.nativeUpdate("unrecognized-mode");
+	assert.equal(state().level, "ask");
+	f.nativeUpdate("toString");
+	assert.equal(state().level, "ask");
+	f.ctx.model.provider = "openai-codex";
+	await fire("model_select");
+	assert.deepEqual(state(), { pid: process.pid, provider: "openai-codex", level: "ask" });
+	f.nativeUpdate("auto");
+	assert.equal(state().level, "ask");
+	f.ctx.mode = "rpc";
+	f.ctx.model.provider = "claude-acp";
+	await fire("model_select");
+	assert.equal(state().provider, "claude-acp");
+	assert.equal(state().level, "auto");
+	f.ctx.model = undefined;
+	await fire("model_select");
+	assert.equal(state().provider, "unknown");
+	assert.equal(state().level, "ask");
+	await fire("session_shutdown");
+	assert.equal(existsSync(file), false);
 });
