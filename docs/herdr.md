@@ -181,6 +181,7 @@ For Claude ACP, enable Claude in ACP mode, run `claude auth login` and discover 
 Claude ACP delegates prefer `auto` and fall back to `acceptEdits` when the session does not offer `auto`.
 The native adapter also falls back to `acceptEdits` when a selected model does not support Auto.
 Native permission settings determine which actions ask in the child pane.
+In live checks with Claude Code 2.1.333, `auto` wrote to the caller's checkout and a scratch directory under home and ran `curl -sI https://example.com` without asking.
 In an `acceptEdits` live check, a write outside the working directory still required approval.
 `/poly-claude-mode` shows the current mode, including native fallbacks.
 A Herdr-restored Claude pane has no delegate-result marker and starts in `default`.
@@ -205,7 +206,8 @@ Afterwards, inspect your changes and use [`herdr worktree remove --workspace <wo
 The CLI uses [`pane split` and `pane run`](https://herdr.dev/tui/docs/cli-reference/#panes), followed by [`agent get` and `agent prompt`](https://herdr.dev/tui/docs/cli-reference/#agents).
 Only the new pane returned by the creation command receives launch input and the task.
 A blocked child receives no task; answer its question in the reported pane.
-Startup waits for a detected Pi agent to become idle for at most 30 seconds.
+Startup waits up to 30 seconds for the child to report Poly display metadata and become idle.
+A detected Pi process alone is not enough to submit a task.
 A startup failure can leave the created pane and delegate record behind; inspect the pane before retrying.
 Completion instead requires the answer file; an idle pane alone is not completion.
 

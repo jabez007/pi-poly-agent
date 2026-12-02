@@ -438,7 +438,14 @@ async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 			throw new DelegateError(
 				`Delegate ${record.id} pane ${record.pane} is blocked; answer it there. No task was sent.`,
 			);
-		if (["pi", "poly"].includes(agent?.agent) && agent.agent_status === "idle") return;
+		// Process detection can report idle before Pi initializes its editor and extensions.
+		// Poly display metadata follows our session_start report, after the submit handler is ready.
+		if (
+			["pi", "poly"].includes(agent?.agent) &&
+			agent.display_agent === "poly" &&
+			agent.agent_status === "idle"
+		)
+			return;
 		await delay(Math.min(200, Math.max(0, deadline - Date.now())));
 	}
 	throw new DelegateError(

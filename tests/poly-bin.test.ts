@@ -67,10 +67,11 @@ const fail=code=>{console.error(JSON.stringify({id,error:{code,message:'Fixture 
 if(c.fail===command)fail('fixture_error');
 if(c.empty===command||command==='pane run')process.exit(0);
 if(command==='agent get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found')fail('agent_not_found');}
+const polls=command==='agent get'?readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length:0;
 let result={};
 if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:c.pane||'w2:p3'}};
 if(a[0]==='worktree'&&a[1]==='create')result={root_pane:{pane_id:'w8:p4'},worktree:{path:c.checkout}};
-if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:'pi',pane_id:a[2],agent_status:c.state}};
+if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:'pi',pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
 console.log(JSON.stringify({id,result}));
 `,
 	);
@@ -215,6 +216,17 @@ test("delegate supports enabled Codex ACP records and waits for their answers", 
 	const answer = await f.run(["wait", id, "--timeout", "1"]);
 	assert.equal(answer.code, 0, answer.stderr);
 	assert.match(answer.stdout, /codex-acp\/codex-fixture.*w2:p3\nHello from Codex ACP/);
+});
+
+test("delegate waits for Poly readiness instead of the detected startup idle state", async (t) => {
+	const f = await delegateFixture(t);
+	writeFileSync(f.config, JSON.stringify({ state: "idle", reportAfter: 3 }));
+	const r = await f.run(["--model", "openai-codex/fixture", "Task"]);
+	assert.equal(r.code, 0, r.stderr);
+	assert.deepEqual(
+		f.calls().map((call: string[]) => call.slice(0, 2).join(" ")),
+		["pane split", "pane run", "agent get", "agent get", "agent get", "agent prompt"],
+	);
 });
 
 test("delegate worktree uses the returned root pane and checkout without trusting the repository", async (t) => {
