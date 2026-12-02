@@ -27,22 +27,29 @@ function sessionResponse() {
 			currentModeId: mode,
 			availableModes: availableModes.map((id) => ({ id, name: "Ask" })),
 		},
-		configOptions: [
-			{
-				id: "model",
-				name: "Model",
-				category: "model",
-				type: "select",
-				currentValue: model,
-				options: [{ value: model, name: "Fixture process" }],
-			},
-		],
+		configOptions: fixture.noModels
+			? []
+			: [
+					{
+						id: "model",
+						name: "Model",
+						category: "model",
+						type: "select",
+						currentValue: model,
+						options: [{ value: model, name: "Fixture process" }],
+					},
+				],
 	};
 }
 const app = agent({ name: "fixture" })
 	.onRequest("initialize", ({ params }) => {
 		if (params.clientInfo.name !== "pi-poly-agent") throw new Error("Unexpected client identity");
-		capture = { ...params, initialMode: process.env.INITIAL_AGENT_MODE, requests: [] };
+		capture = {
+			...params,
+			initialMode: process.env.INITIAL_AGENT_MODE,
+			literalArgs: process.argv.slice(4),
+			requests: [],
+		};
 		record("initialize", params);
 		return {
 			protocolVersion: PROTOCOL_VERSION,
@@ -73,7 +80,10 @@ const app = agent({ name: "fixture" })
 			});
 		return {};
 	})
-	.onRequest("session/set_config_option", () => ({ configOptions: [] }))
+	.onRequest("session/set_config_option", ({ params }) => {
+		record("session/set_config_option", params);
+		return { configOptions: [] };
+	})
 	.onRequest("session/prompt", async ({ params, client }) => {
 		record("session/prompt", params);
 		const permission = await client.request("session/request_permission", {

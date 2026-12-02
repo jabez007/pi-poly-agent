@@ -101,6 +101,34 @@ Native Pi models keep Pi's summarizer, and the Claude bridge remains refused.
 
 The Pi thinking selector is not mapped to ACP reasoning effort; the native runtime keeps its own reasoning configuration.
 
+## Profile-configured ACP agents
+
+`acpAgents` in the Poly profile's `poly.json` configures local ACP commands.
+Entries default to off and use the provider ID `acp-<id>`.
+IDs contain up to 32 lowercase letters, digits and hyphens and start with a letter.
+Poly refuses IDs that collide with a built-in provider.
+Each entry accepts `enabled`, `command` and optional `args`.
+The command is a plain name on `PATH` or an absolute path.
+Arguments are literal strings passed without a shell.
+Project configuration cannot add these commands.
+`npm run doctor` checks whether each configured command resolves without running it.
+
+Use `/poly-acp-discover <id>` to start an enabled agent and remember its models.
+Use `/poly-acp-discover <id> new` to explicitly open a fresh session instead of restoring its saved binding.
+An agent that reports no model options gets one model named `default`.
+Remembered models appear under `acp-<id>` at launch.
+If the scoped picker still shows a placeholder, press Tab in `/model` to see all models.
+Selected agents start on their next input without confirmation.
+They use the same text catch-up, single-use permission dialog and reviewed-handoff compaction as the built-in ACP runtimes.
+Poly does not start login or call `authenticate` for them.
+If an agent reports authentication required during session creation, Poly asks you to sign in with the agent's own command and retry discovery.
+
+Poly leaves the session's reported mode unchanged and sends no startup `session/set_mode` request.
+A generic ACP pane always has permission level `ask` for the parent ceiling.
+Generic ACP agents cannot be `poly delegate` targets in this release.
+Their own configuration controls authentication, billing, tools and permissions.
+The built-in runtime billing-variable guards do not apply to generic agents.
+
 ## Claude modes
 
 `claude.mode` defaults to `acp`.

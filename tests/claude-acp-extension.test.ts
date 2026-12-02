@@ -24,6 +24,7 @@ import {
 	registerClaudeAcp,
 	registerCodexAcp,
 	registerGoogleAcp,
+	registerConfiguredAcp,
 } from "../src/providers/claude-acp-extension.ts";
 import { CODEX_ACP_RUNTIME } from "../src/providers/codex-acp.ts";
 import type { AcpFactory, AcpPort } from "../src/providers/acp.ts";
@@ -474,4 +475,108 @@ test("parent permission file follows model selection, Claude mode changes and na
 	assert.equal(state().level, "ask");
 	await fire("session_shutdown");
 	assert.equal(existsSync(file), false);
+});
+
+async function localSetup(t: TestContext, emptyModels = false) {
+	const f = await setup(t);
+	f.policy.acpAgents = { local: { enabled: true, command: "never-execute", args: ["acp"] } };
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
+	registerConfiguredAcp(f.pi, f.profile, async (handlers) => {
+		const port = await f.factory(handlers);
+		return {
+			...port,
+			request: async (method, params, options) => {
+				const response = await port.request(method, params, options);
+				if (method !== "session/new" && method !== "session/load") return response;
+				return { ...response, modes: undefined, ...(emptyModels ? { configOptions: [] } : {}) };
+			},
+		};
+	});
+	f.ctx.model = { provider: "acp-local", id: "claude-fixture" };
+	return f;
+}
+
+test("configured ACP discovery registers and remembers models without a mode RPC or confirmation", async (t) => {
+	const f = await localSetup(t);
+	assert.equal(f.starts(), 0);
+	f.ctx.ui.confirm = async () => assert.fail("Generic startup must not confirm");
+	await f.commands.get("poly-acp-discover").handler("local", f.ctx);
+	const provider = f.providers.get("acp-local");
+	assert.deepEqual(
+		provider.models.map((m: any) => m.id),
+		["claude-fixture"],
+	);
+	assert.deepEqual(
+		JSON.parse(readFileSync(join(f.profile, "acp-models.json"), "utf8"))["acp-local"],
+		[{ id: "claude-fixture", name: "Runtime fixture" }],
+	);
+	assert.ok(!f.requests.some((r) => r.method === "session/set_mode"));
+	const model = { ...provider.models[0], provider: "acp-local", api: "acp-local" };
+	const input = f.handlers.get("input")!.at(-1);
+	for (const text of ["Generated one", "Generated two"]) {
+		assert.equal((await input({ source: "extension", text }, f.ctx)).action, "continue");
+		assert.equal(
+			(await provider.streamSimple(model, normalizeContext({ messages: [] })).result()).stopReason,
+			"stop",
+		);
+	}
+	assert.equal(f.starts(), 1);
+	assert.deepEqual(
+		f.requests.filter((r) => r.method === "session/prompt").map((r) => r.params),
+		["Generated one", "Generated two"].map((text) => ({
+			sessionId: "claude-mock",
+			prompt: [{ type: "text", text }],
+		})),
+	);
+});
+
+test("configured ACP discovery reads only the profile and preserves its own saved binding", async (t) => {
+	const f = await localSetup(t);
+	writeFileSync(
+		join(f.root, "poly.json"),
+		JSON.stringify({ acpAgents: { project: { enabled: true, command: "never-execute" } } }),
+	);
+	mkdirSync(join(f.root, ".pi"));
+	writeFileSync(
+		join(f.root, ".pi/settings.json"),
+		JSON.stringify({ acpAgents: { project: { enabled: true, command: "never-execute" } } }),
+	);
+	await f.commands.get("poly-acp-discover").handler("project", f.ctx);
+	assert.equal(f.starts(), 0);
+	assert.equal(f.providers.has("acp-project"), false);
+	assert.match(f.notices.at(-1)!, /No ACP agent configured.*acpAgents.project.*Poly profile/);
+	f.ctx.sessionManager.appendCustomEntry("poly-local-acp-binding:local", {
+		sessionId: "retained",
+		cwd: f.root,
+	});
+	await f.commands.get("poly-acp-discover").handler("local", f.ctx);
+	assert.equal(f.requests.find((r) => r.method === "session/load")!.params.sessionId, "retained");
+	await f.commands.get("poly-acp-discover").handler("local new", f.ctx);
+	assert.equal(f.requests.filter((r) => r.method === "session/new").length, 1);
+});
+
+test("configured ACP can register a profile entry added after Pi starts", async (t) => {
+	const f = await setup(t);
+	registerConfiguredAcp(f.pi, f.profile, f.factory);
+	assert.equal(f.providers.has("acp-later"), false);
+	f.policy.acpAgents = { later: { enabled: true, command: "never-execute", args: [] } };
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
+	await f.commands.get("poly-acp-discover").handler("later", f.ctx);
+	assert.equal(f.providers.get("acp-later").models[0].id, "claude-fixture");
+});
+
+test("configured ACP remembers a default model when the agent has no model option", async (t) => {
+	const f = await localSetup(t, true);
+	await f.commands.get("poly-acp-discover").handler("local", f.ctx);
+	assert.deepEqual(
+		f.providers.get("acp-local").models.map((model: any) => ({ id: model.id, name: model.name })),
+		[{ id: "default", name: "default" }],
+	);
+	assert.deepEqual(
+		JSON.parse(readFileSync(join(f.profile, "acp-models.json"), "utf8"))["acp-local"],
+		[{ id: "default", name: "default" }],
+	);
+	registerConfiguredAcp(f.pi, f.profile, f.factory);
+	assert.equal(f.providers.get("acp-local").models[0].id, "default");
+	assert.equal(f.starts(), 1);
 });

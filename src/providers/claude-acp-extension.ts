@@ -22,6 +22,7 @@ import {
 	AcpSession,
 	officialAcpFactory,
 	GOOGLE_ACP_RUNTIME,
+	configuredAcpRuntime,
 	type AcpFactory,
 	type AcpRuntime,
 } from "./acp.ts";
@@ -90,6 +91,7 @@ function registerAcp(
 	runtime: AcpRuntime,
 	input: ReturnType<typeof directPrompts>,
 	factory?: AcpFactory,
+	agentId?: string,
 ) {
 	const provider = runtime.provider;
 	const definition = {
@@ -121,7 +123,15 @@ function registerAcp(
 		binding: bindingType,
 		title,
 		url,
-	} = definition[provider as keyof typeof definition];
+	} = agentId
+		? {
+				name: agentId,
+				activation: undefined,
+				binding: `poly-local-acp-binding:${agentId}`,
+				title: `${agentId} via ACP`,
+				url: `acp://local/${agentId}`,
+			}
+		: definition[provider as keyof typeof definition];
 	let session: AcpSession | undefined;
 	let context: ExtensionContext | undefined;
 	let binding: { sessionId: string; cwd: string } | undefined;
@@ -172,7 +182,12 @@ function registerAcp(
 	function createSession(ctx: ExtensionContext): AcpSession {
 		const policy = loadPolicy(profile);
 		return new AcpSession(
-			factory || officialAcpFactory(policy[activation], ctx.cwd, runtime),
+			factory ||
+				officialAcpFactory(
+					activation ? policy[activation] : (policy.acpAgents?.[agentId!] ?? { enabled: false }),
+					ctx.cwd,
+					runtime,
+				),
 			ctx.cwd,
 			(title, choices) => selectAcpPermission(pi, ctx, title, choices),
 			{
@@ -197,6 +212,7 @@ function registerAcp(
 		try {
 			if (!allowed(ctx)) return;
 			session?.close();
+			binding ??= savedBinding(ctx, bindingType);
 			session = createSession(ctx);
 			models = await session.discover(fresh);
 			if (!models.length) throw new Error("No models discovered");
@@ -229,16 +245,17 @@ function registerAcp(
 		context = ctx;
 		if (!allowed(ctx)) return false;
 		const id = ctx.model?.id;
-		if (session?.availableModes().length) return selected(id, ctx);
+		if (session?.initialized) return selected(id, ctx);
 		return start(ctx).then((found) => !!found && selected(id, ctx));
 	});
-	pi.registerCommand(runtime.discoveryCommand, {
-		description: `Explicitly start ${name} ACP and discover its models`,
-		handler: async (args, ctx) => {
-			if (await start(ctx, args.trim() === "new"))
-				ctx.ui.notify(`${name} models discovered. Choose one with /model.`, "info");
-		},
-	});
+	if (!agentId)
+		pi.registerCommand(runtime.discoveryCommand, {
+			description: `Explicitly start ${name} ACP and discover its models`,
+			handler: async (args, ctx) => {
+				if (await start(ctx, args.trim() === "new"))
+					ctx.ui.notify(`${name} models discovered. Choose one with /model.`, "info");
+			},
+		});
 	pi.on("session_start", (_event, ctx) => {
 		context = ctx;
 		session?.close();
@@ -249,7 +266,7 @@ function registerAcp(
 				binding = entry.data as typeof binding;
 	});
 	pi.on("session_shutdown", () => session?.close());
-	return { check, session: () => session };
+	return { check, session: () => session, start };
 }
 
 export function initialAcpMode(provider: string): string | undefined {
@@ -257,4 +274,65 @@ export function initialAcpMode(provider: string): string | undefined {
 		(runtime) => runtime.provider === provider,
 	);
 	return runtime ? [runtime.initialMode ?? "default"].flat()[0] : undefined;
+}
+
+function savedBinding(
+	ctx: ExtensionContext,
+	type: string,
+): { sessionId: string; cwd: string } | undefined {
+	const entry = ctx.sessionManager
+		.getBranch()
+		.findLast((entry) => entry.type === "custom" && entry.customType === type);
+	return entry?.type === "custom" ? (entry.data as { sessionId: string; cwd: string }) : undefined;
+}
+
+export function registerConfiguredAcp(
+	pi: ExtensionAPI,
+	profile: string,
+	factory?: AcpFactory,
+	input = directPrompts(pi),
+): void {
+	const agents = new Map<string, ReturnType<typeof registerAcp>>();
+	const ensure = (id: string) => {
+		let registration = agents.get(id);
+		if (!registration) {
+			registration = registerAcp(
+				pi,
+				profile,
+				configuredAcpRuntime(profile, id),
+				input,
+				factory,
+				id,
+			);
+			agents.set(id, registration);
+		}
+		return registration;
+	};
+	for (const id of Object.keys(loadPolicy(profile).acpAgents || {})) ensure(id);
+	pi.registerCommand("poly-acp-discover", {
+		description: "Discover a profile-configured ACP agent: <id> [new]",
+		handler: async (args, ctx) => {
+			const [id, option, ...extra] = args.trim().split(/\s+/);
+			if (!id || extra.length || (option !== undefined && option !== "new")) {
+				ctx.ui.notify("Usage: /poly-acp-discover <id> [new]", "error");
+				return;
+			}
+			try {
+				const configured = loadPolicy(profile).acpAgents || {};
+				if (!Object.hasOwn(configured, id))
+					throw new AcpRuntimeError(
+						`No ACP agent configured at acpAgents.${id} in the Poly profile.`,
+					);
+				if (await ensure(id).start(ctx, option === "new"))
+					ctx.ui.notify(`${id} models discovered. Choose one with /model.`, "info");
+			} catch (error) {
+				ctx.ui.notify(
+					error instanceof AcpRuntimeError
+						? error.message
+						: "Configured ACP discovery refused; check the Poly profile.",
+					"error",
+				);
+			}
+		},
+	});
 }

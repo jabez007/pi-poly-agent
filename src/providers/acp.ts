@@ -16,7 +16,7 @@ import {
 	type InitializeResponse,
 } from "@agentclientprotocol/sdk";
 import type { Activation } from "../policy.ts";
-import { runtimePath } from "../profile.ts";
+import { runtimePath, loadPolicy, configuredAgentCommand } from "../profile.ts";
 import { delegateCeilingFromLaunch } from "../herdr-resume.ts";
 import { ACP_PROVIDER, assertEnvironment } from "../policy.ts";
 import { assertNoSecrets } from "../memory.ts";
@@ -34,7 +34,7 @@ export interface AcpHandlers {
 export type AcpFactory = (handlers: AcpHandlers) => Promise<AcpPort>;
 
 export interface AcpRuntime {
-	initialMode?: string | readonly string[];
+	initialMode?: string | readonly string[] | null;
 	beforeRequest?(
 		method: string,
 		cwd: string,
@@ -285,14 +285,17 @@ export class AcpSession {
 		return this.nativeHistory;
 	}
 
+	get initialized(): boolean {
+		return !!this.session;
+	}
+
 	get currentMode(): string | undefined {
 		return this.session?.modes?.currentModeId;
 	}
 
 	private async ensureSession(fresh: boolean): Promise<void> {
 		if (this.session) return;
-		const requested = this.runtime.initialMode ?? "default";
-		const preferences = [requested].flat();
+		const requested = this.runtime.initialMode === undefined ? "default" : this.runtime.initialMode;
 		try {
 			this.port = await this.factory({
 				update: (event) => this.receive(event),
@@ -302,16 +305,29 @@ export class AcpSession {
 						: Promise.resolve({ outcome: { outcome: "cancelled" } }),
 			});
 			this.session = await this.openSession(fresh);
-			const modeId = preferences.find((mode) => this.availableModes().includes(mode));
-			if (!modeId) throw new Error("Prompting mode unavailable");
-			await this.applyMode(modeId);
+			await this.applyInitialMode(requested);
 			this.recovery?.save({ sessionId: this.session!.sessionId, cwd: this.cwd });
 		} catch (error) {
 			this.close();
 			const label = typeof requested === "string" ? "mode" : "modes";
-			const message = `ACP session initialization failed. Check the executable, native login and requested ${label} ${JSON.stringify(requested)}.`;
+			const message =
+				requested === null
+					? "ACP session initialization failed. Check the configured executable and its native sign-in."
+					: `ACP session initialization failed. Check the executable, native login and requested ${label} ${JSON.stringify(requested)}.`;
 			throw this.runtime.error?.(error, message) || new Error(message);
 		}
+	}
+
+	private async applyInitialMode(requested: AcpRuntime["initialMode"]): Promise<void> {
+		if (requested === null) {
+			this.recovery?.modeChanged?.(this.currentMode);
+			return;
+		}
+		const modeId = [requested ?? "default"]
+			.flat()
+			.find((mode) => this.availableModes().includes(mode));
+		if (!modeId) throw new Error("Prompting mode unavailable");
+		await this.applyMode(modeId);
 	}
 
 	private receive(event: SessionNotification): void {
@@ -414,11 +430,7 @@ export class AcpSession {
 		};
 		signal?.addEventListener("abort", cancel, { once: true });
 		try {
-			await this.port!.request(
-				"session/set_config_option",
-				{ sessionId: this.session!.sessionId, configId: selected.configId, value: model },
-				{ signal },
-			);
+			await this.applyModel(selected.configId, model, signal);
 			onStart?.();
 			this.nativeHistory = true;
 			const result = await this.port!.request(
@@ -438,6 +450,15 @@ export class AcpSession {
 		}
 	}
 
+	private async applyModel(configId: string, model: string, signal?: AbortSignal): Promise<void> {
+		if (!configId) return;
+		await this.port!.request(
+			"session/set_config_option",
+			{ sessionId: this.session!.sessionId, configId, value: model },
+			{ signal },
+		);
+	}
+
 	close(): void {
 		this.port?.close();
 		this.port = undefined;
@@ -445,4 +466,34 @@ export class AcpSession {
 		this.recovery?.modeChanged?.(undefined);
 		this.nativeHistory = false;
 	}
+}
+
+/** Profile-owned commands use the same transport, never a shell or client-side login. */
+export function configuredAcpRuntime(profile: string, id: string): AcpRuntime {
+	return {
+		provider: `acp-${id}`,
+		initialMode: null,
+		discoveryCommand: `poly-acp-discover ${id}`,
+		command: () => {
+			const agent = loadPolicy(profile).acpAgents?.[id];
+			if (!agent?.enabled)
+				throw new AcpRuntimeError(
+					`ACP agent ${id} is off; enable acpAgents.${id}.enabled in poly.json`,
+				);
+			return { executable: configuredAgentCommand(agent, id), args: [...agent.args] };
+		},
+		login: async () => {},
+		models: (session) => {
+			const models = configModels(session);
+			return models.length ? models : [{ id: "default", name: "default", configId: "" }];
+		},
+		error: (error, fallback) =>
+			error instanceof AcpRuntimeError
+				? error
+				: new AcpRuntimeError(
+						(error as { code?: number })?.code === -32000
+							? `ACP agent ${id} requires sign-in. Sign in with the agent's own command, then retry /poly-acp-discover ${id}.`
+							: `ACP agent ${id}: ${fallback}`,
+					),
+	};
 }

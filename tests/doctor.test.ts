@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	writeFileSync,
+	rmSync,
+	chmodSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bootstrap } from "../src/profile.ts";
@@ -204,4 +212,26 @@ test("doctor labels bridge environment and executable checks with the selected p
 	assert.ok(!report.checks.some((c) => c.id.startsWith("claude-acp-")));
 	assert.ok(!JSON.stringify(report).includes("fixture-sensitive-value"));
 	assert.ok(report.providers.some((p) => p.includes("openai-codex")));
+});
+
+test("doctor resolves configured ACP commands without running them", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "poly-local-doctor-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const profile = join(root, "profile");
+	bootstrap(profile);
+	const command = join(root, "agent"),
+		marker = join(root, "executed");
+	writeFileSync(command, `#!/bin/sh\ntouch '${marker}'\n`);
+	chmodSync(command, 0o700);
+	const policy = JSON.parse(readFileSync(join(profile, "poly.json"), "utf8"));
+	policy.acpAgents = {
+		local: { enabled: true, command },
+		missing: { command: join(root, "absent") },
+	};
+	writeFileSync(join(profile, "poly.json"), JSON.stringify(policy));
+	const report = await doctor(profile, root);
+	assert.equal(report.checks.find((c) => c.id === "acp-local-executable")?.status, "ok");
+	assert.equal(report.checks.find((c) => c.id === "acp-missing-executable")?.status, "warning");
+	assert.ok(report.providers.some((p) => p.includes("acp-local | on")));
+	assert.equal(existsSync(marker), false);
 });

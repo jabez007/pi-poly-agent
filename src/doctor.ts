@@ -9,11 +9,13 @@ import {
 	claudeMode,
 	conflictingEnvironment,
 	providerStatus,
+	AcpConfigurationError,
 	type Policy,
 } from "./policy.ts";
 import {
 	assertInteractiveResourceTrust,
 	runtimePath,
+	configuredAgentCommand,
 	validateProfile,
 	validateProjectSafetySettings,
 } from "./profile.ts";
@@ -102,6 +104,7 @@ export async function doctor(profile: string, project: string): Promise<DoctorRe
 	return report;
 }
 function providerChecks(report: DoctorReport, policy: Policy): void {
+	configuredAgentChecks(report, policy);
 	report.providers = [
 		"openai-codex",
 		CODEX_ACP_PROVIDER,
@@ -110,7 +113,9 @@ function providerChecks(report: DoctorReport, policy: Policy): void {
 		"claude-acp",
 		"claude-bridge",
 		ACP_PROVIDER,
-	].map((id) => providerStatus(id, policy));
+	]
+		.concat(Object.keys(policy.acpAgents || {}).map((id) => `acp-${id}`))
+		.map((id) => providerStatus(id, policy));
 	for (const [id, activation, command] of [
 		[`claude-${claudeMode(policy)}`, policy.claude, "claude"],
 		[ACP_PROVIDER, policy.google, "agy"],
@@ -138,6 +143,19 @@ function providerChecks(report: DoctorReport, policy: Policy): void {
 		);
 	}
 }
+function configuredAgentChecks(report: DoctorReport, policy: Policy): void {
+	for (const [id, agent] of Object.entries(policy.acpAgents || {}))
+		check(
+			report,
+			`acp-${id}-executable`,
+			() => {
+				configuredAgentCommand(agent, id);
+			},
+			`acp-${id} command resolves, not executed.`,
+			`Check acpAgents.${id}.command in the Poly profile.`,
+			"warning",
+		);
+}
 function check(
 	report: DoctorReport,
 	id: string,
@@ -149,8 +167,16 @@ function check(
 	try {
 		run();
 		report.checks.push({ id, status: "ok", summary });
-	} catch {
-		report.checks.push({ id, status, summary: `${id} check failed; values withheld.`, action });
+	} catch (error) {
+		report.checks.push({
+			id,
+			status,
+			summary:
+				error instanceof AcpConfigurationError
+					? error.message
+					: `${id} check failed; values withheld.`,
+			action,
+		});
 	}
 }
 export function formatDoctor(report: DoctorReport): string {

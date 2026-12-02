@@ -12,6 +12,8 @@ import {
 import {
 	CODEX_ACP_PROVIDER,
 	NATIVE_PROVIDERS,
+	isGenericAcpProvider,
+	AcpConfigurationError,
 	delegationProvider,
 	assertInvocationEnvironment,
 	assertRequest,
@@ -322,6 +324,8 @@ function validateDelegate(
 	project: string,
 ): void {
 	const provider = input.model.split("/")[0];
+	if (isGenericAcpProvider(provider))
+		throw new DelegateError("Generic ACP agents are not delegate targets in this release.");
 	if (!delegationProvider(provider) || !/^[\w-]+\/[\w.:[\]-]+$/.test(input.model))
 		throw new DelegateError(
 			"Delegate target must be native Codex, Kimi, Z.AI or an enabled Codex, Gemini or Claude ACP provider.",
@@ -658,7 +662,9 @@ async function waitDelegate(args: string[], profile: string): Promise<void> {
 export async function runCli(input: string[]): Promise<void> {
 	await main(input).catch((error) => {
 		console.error(
-			error instanceof ResourceTrustRequired || error instanceof DelegateError
+			error instanceof AcpConfigurationError ||
+				error instanceof ResourceTrustRequired ||
+				error instanceof DelegateError
 				? error.message
 				: "Managed operation failed. Check Node >=22.19, npm ci --ignore-scripts, profile configuration, and npm run validate. Diagnostic values were withheld.",
 		);

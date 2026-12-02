@@ -10,6 +10,7 @@ import {
 import { registerClaudeBridge } from "./providers/claude.ts";
 import {
 	registerClaudeAcp,
+	registerConfiguredAcp,
 	initialAcpMode,
 	registerGoogleAcp,
 	registerCodexAcp,
@@ -81,6 +82,7 @@ export default async function polyExtension(
 
 	registerGoogleAcp(pi, profile, acpFactory, input);
 	registerCodexAcp(pi, profile, undefined, input);
+	registerConfiguredAcp(pi, profile, acpFactory, input);
 
 	async function recall(
 		context: ExtensionContext,
@@ -153,6 +155,7 @@ export default async function polyExtension(
 						CLAUDE_ACP_PROVIDER,
 						BRIDGE_PROVIDER,
 						ACP_PROVIDER,
+						...Object.keys(current.acpAgents || {}).map((id) => `acp-${id}`),
 					].map((id) => providerStatus(id, current)),
 					`memory: ${current.memory.enabled ? "enabled" : "optional, disabled"}`,
 				].join("\n"),

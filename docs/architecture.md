@@ -12,6 +12,7 @@ flowchart LR
     ACP --> Claude[Claude Code ACP adapter]
     ACP --> Codex[Codex App Server ACP adapter]
     ACP --> Google[Official agy acp]
+    ACP --> Local[Profile-configured local ACP agents]
     Pi --> Handoff[Reviewed context handoff]
     Handoff --> Memory[Optional MemPalace]
 ```
@@ -52,6 +53,13 @@ The bridge uses Pi's transcript and tools for the current human-initiated turn.
 Claude ACP sends no tool or system-prompt override.
 Its only session metadata disables bypass availability.
 Native runtime modes remain user-selectable.
+
+Profile-owned `acpAgents` entries build runtime descriptions in [`src/providers/acp.ts`](../src/providers/acp.ts).
+They reuse model registration, bindings, text catch-up and the permission dialog through `/poly-acp-discover <id> [new]`.
+The command inherits Poly's environment and receives literal arguments without a shell.
+Generic sessions keep their reported mode without a startup mode request.
+Their parent permission level is always `ask`, and they are not delegation targets.
+Doctor resolves their executables without starting them.
 
 ## Profile and resources
 

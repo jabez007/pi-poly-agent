@@ -8,12 +8,20 @@ import {
 	rmSync,
 	writeFileSync,
 	chmodSync,
+	existsSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { AcpSession, GOOGLE_ACP_RUNTIME, officialAcpFactory } from "../src/providers/acp.ts";
+import { bootstrap } from "../src/profile.ts";
+import { defaultPolicy } from "../src/policy.ts";
+import {
+	AcpSession,
+	GOOGLE_ACP_RUNTIME,
+	officialAcpFactory,
+	configuredAcpRuntime,
+} from "../src/providers/acp.ts";
 import { CLAUDE_ACP_RUNTIME } from "../src/providers/claude-acp.ts";
 import { CODEX_ACP_RUNTIME, CODEX_LOGIN_MESSAGE } from "../src/providers/codex-acp.ts";
 
@@ -652,3 +660,127 @@ for (const [provider, base, modes, expected] of [
 		});
 	}
 }
+
+test("generic ACP keeps the reported mode without a startup mode RPC", async () => {
+	const calls: string[] = [];
+	const runtime = { ...GOOGLE_ACP_RUNTIME, initialMode: null };
+	const session = new AcpSession(
+		async () => ({
+			request: async (method) => {
+				calls.push(method);
+				return {
+					sessionId: "generic",
+					modes: { currentModeId: "build", availableModes: [{ id: "build", name: "Build" }] },
+					configOptions: [],
+				};
+			},
+			notify: async () => {},
+			close: () => {},
+		}),
+		tmpdir(),
+		async () => undefined,
+		undefined,
+		runtime,
+	);
+	await session.discover();
+	assert.equal(session.currentMode, "build");
+	assert.deepEqual(calls, ["session/new"]);
+	session.close();
+});
+
+for (const fallback of [false, true]) {
+	test(`configured ACP subprocess preserves literal args, permissions and ${fallback ? "fallback" : "reported"} models`, async (t) => {
+		const root = mkdtempSync(join(tmpdir(), "poly-configured-wire-"));
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		const profile = join(root, "profile"),
+			capture = join(root, "capture.json"),
+			script = join(root, "agent.mjs");
+		bootstrap(profile);
+		cpSync(resolve("tests/fixtures/acp-agent.mjs"), script);
+		symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+		const literal = `quotes'"\n$(touch ${join(root, "must-not-exist")})`;
+		const policy = defaultPolicy();
+		policy.acpAgents = {
+			local: {
+				enabled: true,
+				command: process.execPath,
+				args: [
+					script,
+					capture,
+					JSON.stringify({ noModels: fallback, availableModes: [] }),
+					literal,
+				],
+			},
+		};
+		writeFileSync(join(profile, "poly.json"), JSON.stringify(policy));
+		const runtime = configuredAcpRuntime(profile, "local");
+		let approvals = 0;
+		const session = new AcpSession(
+			officialAcpFactory({ enabled: true }, root, runtime),
+			root,
+			async (title, choices) => {
+				assert.match(title, /Fixture permission/);
+				assert.equal(choices.length, 1);
+				approvals++;
+				return choices[0];
+			},
+			undefined,
+			runtime,
+		);
+		t.after(() => session.close());
+		const models = await session.discover();
+		assert.equal(models[0].id, fallback ? "default" : "gemini-fixture-process");
+		await session.prompt(models[0].id, "Generated input", undefined, () => {});
+		const recorded = JSON.parse(readFileSync(capture, "utf8"));
+		assert.deepEqual(recorded.literalArgs, [literal]);
+		// The SDK parser expands the empty advertised capabilities to false defaults.
+		assert.deepEqual(recorded.clientCapabilities, {
+			fs: { readTextFile: false, writeTextFile: false },
+			terminal: false,
+			auth: { terminal: false },
+		});
+		assert.equal(approvals, 1);
+		assert.equal(existsSync(join(root, "must-not-exist")), false);
+		assert.ok(
+			!recorded.requests.some((r: any) => ["authenticate", "session/set_mode"].includes(r.method)),
+		);
+		assert.equal(
+			recorded.requests.some((r: any) => r.method === "session/set_config_option"),
+			!fallback,
+		);
+		assert.deepEqual(recorded.requests.find((r: any) => r.method === "session/prompt").params, {
+			sessionId: "fixture-process",
+			prompt: [{ type: "text", text: "Generated input" }],
+		});
+	});
+}
+
+test("configured ACP authentication-required errors direct native sign-in without authenticating", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "poly-local-auth-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const methods: string[] = [];
+	let closed = false;
+	const runtime = configuredAcpRuntime(root, "local");
+	const session = new AcpSession(
+		async () => ({
+			request: async (method) => {
+				methods.push(method);
+				throw { code: -32000 };
+			},
+			notify: async () => {},
+			close: () => {
+				closed = true;
+			},
+		}),
+		root,
+		async () => undefined,
+		undefined,
+		runtime,
+	);
+	await assert.rejects(
+		session.discover(),
+		/Sign in with the agent's own command, then retry \/poly-acp-discover local/,
+	);
+	assert.deepEqual(methods, ["session/new"]);
+	assert.equal(closed, true);
+});

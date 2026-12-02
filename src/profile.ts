@@ -8,15 +8,14 @@ import {
 	rmSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, isAbsolute } from "node:path";
 import {
 	defaultPolicy,
 	validatePolicy,
 	assertRequest,
-	ACP_PROVIDER,
-	CLAUDE_ACP_PROVIDER,
-	CODEX_ACP_PROVIDER,
+	isAcpProvider,
 	type Activation,
+	type AcpAgentConfiguration,
 	type Policy,
 } from "./policy.ts";
 import { accessSync, constants } from "node:fs";
@@ -155,11 +154,13 @@ function readModelCache(profile: string): Record<string, RememberedAcpModel[]> {
 		if (!existsSync(file)) return {};
 		const value = readConfiguration(file) as Record<string, unknown>;
 		return Object.fromEntries(
-			[CLAUDE_ACP_PROVIDER, ACP_PROVIDER, CODEX_ACP_PROVIDER].flatMap((provider) => {
-				const models = value[provider];
-				if (!Array.isArray(models) || !models.every(validRememberedModel)) return [];
-				return [[provider, models.map(({ id, name }) => ({ id, name }))]];
-			}),
+			Object.keys(value)
+				.filter(isAcpProvider)
+				.flatMap((provider) => {
+					const models = value[provider];
+					if (!Array.isArray(models) || !models.every(validRememberedModel)) return [];
+					return [[provider, models.map(({ id, name }) => ({ id, name }))]];
+				}),
 		);
 	} catch {
 		return {};
@@ -188,7 +189,7 @@ function createOrCheck(file: string, value: unknown): void {
 	writeFileSync(file, content, { flag: "wx", mode: 0o600 });
 }
 
-export function runtimePath(a: Activation, name: "claude" | "agy" | "codex"): string {
+export function runtimePath(a: Activation, name: string): string {
 	const candidates = a.path
 		? [a.path]
 		: (process.env.PATH || "")
@@ -279,4 +280,17 @@ export function assertInteractiveResourceTrust(profile: string): void {
 	const trust = readConfiguration(file) as any;
 	if (trust.version !== 1 || trust.nativeResources !== "trusted-application-code")
 		throw new ResourceTrustRequired();
+}
+
+export function configuredAgentCommand(agent: AcpAgentConfiguration, id: string): string {
+	try {
+		return runtimePath(
+			{ enabled: agent.enabled, path: isAbsolute(agent.command) ? agent.command : undefined },
+			agent.command,
+		);
+	} catch {
+		throw new Error(
+			`Cannot resolve acpAgents.${id}.command; check PATH or its configured absolute path.`,
+		);
+	}
 }

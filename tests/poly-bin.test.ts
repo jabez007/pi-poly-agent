@@ -773,3 +773,12 @@ for (const scenario of ["running", "finished", "unknown", "different-agent"]) {
 		if (scenario === "finished") assert.equal(readFileSync(record.resultPath, "utf8"), "finished");
 	});
 }
+
+test("generic ACP delegation is refused before records or Herdr commands", async (t) => {
+	const f = await delegateFixture(t);
+	const result = await f.run(["--model", "acp-local/default", "Task"]);
+	assert.equal(result.code, 1);
+	assert.match(result.stderr, /Generic ACP agents are not delegate targets/);
+	assert.deepEqual(f.calls(), []);
+	assert.equal(existsSync(join(f.profile, "delegates")), false);
+});

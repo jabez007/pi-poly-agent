@@ -32,6 +32,21 @@ Permission requests that reach Poly show contextual details and offer only singl
 Opaque requests are denied.
 The bridge uses Pi's tools; managed Pi tool calls require interactive approval.
 
+## Profile-configured ACP agents
+
+Poly reads `acpAgents` only from the selected Poly profile's `poly.json`.
+It runs the configured command with your user permissions and inherited environment.
+Arguments are passed directly without a shell.
+A repository's project configuration cannot define these commands.
+Poly sends no Pi tools, system prompt or terminal-auth capability to the agent.
+It never calls `authenticate` or starts a login.
+The agent owns its credentials, configuration and permission policy.
+The built-in billing-variable guards do not cover generic agents.
+Permission requests that reach Poly use its contextual single-use dialog.
+Poly leaves the session's mode unchanged.
+A generic ACP parent always has level `ask`, regardless of its reported mode.
+It is refused as a delegate target.
+
 ## Human input
 
 The Claude bridge requires Pi's interactive input source and a terminal UI.

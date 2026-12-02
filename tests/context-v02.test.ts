@@ -283,7 +283,13 @@ test("manual compaction requires a reviewed checkpoint for Pi models and never a
 	);
 });
 
-for (const provider of ["claude-acp", "codex-acp", "antigravity-acp", "openai-codex"]) {
+for (const provider of [
+	"claude-acp",
+	"codex-acp",
+	"antigravity-acp",
+	"acp-local",
+	"openai-codex",
+]) {
 	test(`${provider} compaction supplies a reviewed summary only for ACP after confirmation and saving`, async () => {
 		const calls: string[] = [];
 		const result = await compactReviewedHandoff(

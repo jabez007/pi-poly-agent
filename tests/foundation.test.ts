@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -19,7 +19,11 @@ import {
 	defaultPolicy,
 	guardedProvider,
 	validatePolicy,
+	validateAcpAgents,
+	isAcpProvider,
+	delegationProvider,
 } from "../src/policy.ts";
+import { permissionLevel } from "../src/herdr-resume.ts";
 import { assertNode, launchArguments, assertProjectConfiguration } from "../scripts/cli.ts";
 
 test("bootstrap preserves policy and native resources and registers only its own extension idempotently", () => {
@@ -259,4 +263,57 @@ test("launcher accepts native resources and session references but refuses autom
 		JSON.stringify({ packages: ["./native"], httpProxy: "fixture" }),
 	);
 	assert.doesNotThrow(() => assertProjectConfiguration(project));
+});
+
+test("profile accepts local ACP commands and defaults unspecified agents to off", (t) => {
+	const profile = mkdtempSync(join(tmpdir(), "poly-local-acp-"));
+	t.after(() => rmSync(profile, { recursive: true, force: true }));
+	bootstrap(profile);
+	const file = join(profile, "poly.json"),
+		policy = JSON.parse(readFileSync(file, "utf8"));
+	policy.acpAgents = {
+		fixture: { command: "fixture-agent", args: ["acp"] },
+		second: { enabled: true, command: "/tmp/owned-agent", args: [] },
+	};
+	writeFileSync(file, JSON.stringify(policy));
+	const actual = validateProfile(profile) as unknown as { acpAgents: unknown };
+	assert.deepEqual(actual.acpAgents, {
+		fixture: { enabled: false, command: "fixture-agent", args: ["acp"] },
+		second: { enabled: true, command: "/tmp/owned-agent", args: [] },
+	});
+});
+
+test("local ACP validation names invalid keys and rejects reserved provider IDs", () => {
+	const valid = { command: "fixture", args: [] };
+	for (const [entry, key] of [
+		[{}, "command"],
+		[{ command: "./fixture" }, "command"],
+		[{ command: "fixture", args: [42] }, "args[0]"],
+		[{ command: "fixture", enabled: "yes" }, "enabled"],
+		[{ command: "fixture", env: {} }, '["env"]'],
+	] as const)
+		assert.throws(
+			() => validateAcpAgents({ local: entry }),
+			(error: Error) => {
+				assert.ok(error.message.includes(`acpAgents.local${key.startsWith("[") ? "" : "."}${key}`));
+				return true;
+			},
+		);
+	assert.throws(() => validateAcpAgents({ "bad/id": valid }), /acpAgents.*bad\/id/);
+	assert.throws(
+		() => validateAcpAgents({ clash: valid }, new Set(["acp-clash"])),
+		/acpAgents.clash.*collides/,
+	);
+	assert.deepEqual(validateAcpAgents(undefined), {});
+});
+
+test("configured ACP accepts generated requests but stays ask-level and outside delegation", () => {
+	const policy = defaultPolicy();
+	policy.acpAgents = { local: { enabled: true, command: "fixture", args: [] } };
+	assert.equal(isAcpProvider("acp-local"), true);
+	assert.doesNotThrow(() => assertRequest("acp-local", policy));
+	assert.equal(delegationProvider("acp-local"), false);
+	assert.equal(permissionLevel("acp-local", "auto"), "ask");
+	policy.acpAgents.local.enabled = false;
+	assert.throws(() => assertRequest("acp-local", policy), /acpAgents.local.enabled/);
 });

@@ -1,3 +1,5 @@
+import { isAbsolute } from "node:path";
+import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import type { Provider } from "@earendil-works/pi-ai";
 
 export const NATIVE_PROVIDERS = ["openai-codex", "kimi-coding", "zai"] as const;
@@ -10,8 +12,14 @@ export interface Activation {
 	enabled: boolean;
 	path?: string;
 }
+export interface AcpAgentConfiguration {
+	enabled: boolean;
+	command: string;
+	args: string[];
+}
 export interface Policy {
 	version: 1;
+	acpAgents?: Record<string, AcpAgentConfiguration>;
 	claude: Activation & { mode?: "acp" | "bridge" };
 	google: Activation;
 	codex: Activation;
@@ -24,6 +32,7 @@ export interface Policy {
 export function defaultPolicy(): Policy {
 	return {
 		version: 1,
+		acpAgents: {},
 		claude: { enabled: false, mode: "acp" },
 		google: { enabled: false },
 		codex: { enabled: false },
@@ -43,15 +52,25 @@ export function isClaudeProvider(provider: string): boolean {
 export function directOnlyProvider(provider: string): boolean {
 	return provider === BRIDGE_PROVIDER;
 }
+export function isGenericAcpProvider(provider: string): boolean {
+	return /^acp-[a-z][a-z0-9-]{0,31}$/.test(provider);
+}
 export function isAcpProvider(provider: string): boolean {
 	return (
-		provider === CLAUDE_ACP_PROVIDER || provider === CODEX_ACP_PROVIDER || provider === ACP_PROVIDER
+		provider === CLAUDE_ACP_PROVIDER ||
+		provider === CODEX_ACP_PROVIDER ||
+		provider === ACP_PROVIDER ||
+		isGenericAcpProvider(provider)
 	);
 }
 export function delegationProvider(provider: string): boolean {
-	return isAcpProvider(provider) || NATIVE_PROVIDERS.some((id) => id === provider);
+	return (
+		!isGenericAcpProvider(provider) &&
+		(isAcpProvider(provider) || NATIVE_PROVIDERS.some((id) => id === provider))
+	);
 }
 export function providerStatus(provider: string, policy: Policy): string {
+	if (isGenericAcpProvider(provider)) return configuredAgentStatus(provider, policy);
 	if (isClaudeProvider(provider)) {
 		const state = !policy.claude.enabled
 			? "off"
@@ -82,6 +101,7 @@ export function validatePolicy(value: unknown): Policy {
 	return {
 		version: 1,
 		claude,
+		acpAgents: validateAcpAgents(p.acpAgents),
 		google: activation(p.google ?? defaults.google),
 		codex: activation(p.codex ?? defaults.codex),
 		kimiApiKey,
@@ -186,6 +206,7 @@ export function assertInvocationEnvironment(
 	assertEnvironment(provider, options?.env || {});
 }
 export function assertRequest(provider: string, policy: Policy, direct = false): void {
+	assertConfiguredAgent(provider, policy);
 	if (provider === CODEX_ACP_PROVIDER)
 		assertEnabled(policy.codex, "Codex ACP is off; enable codex in poly.json");
 	if (provider === ACP_PROVIDER)
@@ -222,4 +243,76 @@ export function guardedProvider(provider: Provider, check: () => void): Provider
 			} as (typeof args)[2]);
 		},
 	};
+}
+
+export class AcpConfigurationError extends Error {}
+let builtinProviderIds: ReadonlySet<string> | undefined;
+
+export function validateAcpAgents(
+	value: unknown,
+	reserved?: ReadonlySet<string>,
+): Record<string, AcpAgentConfiguration> {
+	if (value === undefined) return {};
+	if (!value || typeof value !== "object" || Array.isArray(value))
+		badAgent("acpAgents", "must be an object keyed by short IDs");
+	const entries = Object.entries(value);
+	if (!entries.length) return {};
+	reserved ??= builtinProviderIds ??= new Set([
+		...builtinProviders().map((p) => p.id),
+		...NATIVE_PROVIDERS,
+		BRIDGE_PROVIDER,
+		CLAUDE_ACP_PROVIDER,
+		CODEX_ACP_PROVIDER,
+		ACP_PROVIDER,
+	]);
+	return Object.fromEntries(
+		entries.map(([id, entry]) => {
+			const key = `acpAgents.${id}`;
+			if (!/^[a-z][a-z0-9-]{0,31}$/.test(id))
+				badAgent(`acpAgents[${JSON.stringify(id)}]`, "must use a short lowercase ID");
+			if (reserved.has(`acp-${id}`)) badAgent(key, "collides with a built-in provider");
+			return [id, acpAgentEntry(entry, key)];
+		}),
+	);
+}
+function badAgent(key: string, reason: string): never {
+	throw new AcpConfigurationError(`${key} ${reason}.`);
+}
+function acpAgentEntry(value: unknown, key: string): AcpAgentConfiguration {
+	if (!value || typeof value !== "object" || Array.isArray(value))
+		badAgent(key, "must be an object");
+	const entry = value as Record<string, unknown>;
+	const extra = Object.keys(entry).find((key) => !["enabled", "command", "args"].includes(key));
+	if (extra) badAgent(`${key}[${JSON.stringify(extra)}]`, "is not supported");
+	if (entry.enabled !== undefined && typeof entry.enabled !== "boolean")
+		badAgent(`${key}.enabled`, "must be boolean");
+	return {
+		enabled: entry.enabled === true,
+		command: acpAgentCommand(entry.command, `${key}.command`),
+		args: acpAgentArguments(entry.args, `${key}.args`),
+	};
+}
+function acpAgentCommand(value: unknown, key: string): string {
+	if (typeof value !== "string" || !value || value.includes("\0"))
+		badAgent(key, "must name an executable");
+	if (!isAbsolute(value) && !/^(?!-)[a-zA-Z0-9_.-]+$/.test(value))
+		badAgent(key, "must be a plain command on PATH or an absolute path");
+	return value;
+}
+function acpAgentArguments(value: unknown, key: string): string[] {
+	if (value === undefined) return [];
+	if (!Array.isArray(value)) badAgent(key, "must be an array of literal strings");
+	for (const [index, arg] of value.entries())
+		if (typeof arg !== "string" || arg.includes("\0"))
+			badAgent(`${key}[${index}]`, "must be a literal string without NUL");
+	return [...value];
+}
+function configuredAgentStatus(provider: string, policy: Policy): string {
+	return `Poly | ${provider} | ${policy.acpAgents?.[provider.slice(4)]?.enabled ? "on, configured local ACP agent" : "off"}`;
+}
+function assertConfiguredAgent(provider: string, policy: Policy): void {
+	if (!isGenericAcpProvider(provider)) return;
+	const id = provider.slice(4);
+	if (!policy.acpAgents?.[id]?.enabled)
+		throw new Error(`ACP agent ${id} is off; enable acpAgents.${id}.enabled in poly.json`);
 }
