@@ -42,6 +42,10 @@ export const CLAUDE_ACP_RUNTIME = {
 		await requireClaudeLogin(request);
 	},
 	models: (session) => configModels(session),
-	beforeRequest: async () => assertEnvironment(CLAUDE_ACP_PROVIDER),
+	beforeRequest: async (method, _cwd, _request, params) => {
+		assertEnvironment(CLAUDE_ACP_PROVIDER);
+		if (method === "session/new" || method === "session/load")
+			params._meta = { claudeCode: { options: { allowDangerouslySkipPermissions: false } } };
+	},
 	error: claudeAcpError,
 } satisfies AcpRuntime;

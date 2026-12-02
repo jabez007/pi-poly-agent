@@ -13,7 +13,52 @@ import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { AcpSession, GOOGLE_ACP_RUNTIME, officialAcpFactory } from "../src/providers/acp.ts";
+import { CLAUDE_ACP_RUNTIME } from "../src/providers/claude-acp.ts";
 import { CODEX_ACP_RUNTIME, CODEX_LOGIN_MESSAGE } from "../src/providers/codex-acp.ts";
+
+for (const method of ["session/new", "session/load"]) {
+	test(`Claude ACP ${method} disables native bypass availability without changing prompt params`, async (t) => {
+		const root = mkdtempSync(join(tmpdir(), "poly-claude-wire-"));
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		const script = join(root, "agent.mjs"),
+			captured = join(root, "requests.json");
+		cpSync(resolve("tests/fixtures/acp-agent.mjs"), script);
+		symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+		const runtime = {
+			...CLAUDE_ACP_RUNTIME,
+			command: () => ({
+				executable: process.execPath,
+				args: [script, captured, JSON.stringify({ provider: "claude" })],
+			}),
+		};
+		const recovery =
+			method === "session/load"
+				? { saved: { sessionId: "saved", cwd: root }, save: () => {}, report: () => {} }
+				: undefined;
+		const session = new AcpSession(
+			officialAcpFactory({ enabled: true }, root, runtime),
+			root,
+			async (_title, options) => options[0],
+			recovery,
+			runtime,
+		);
+		t.after(() => session.close());
+		const models = await session.discover();
+		let capture = JSON.parse(readFileSync(captured, "utf8"));
+		assert.deepEqual(capture.requests.find((r: any) => r.method === method).params, {
+			cwd: root,
+			mcpServers: [],
+			...(method === "session/load" ? { sessionId: "saved" } : {}),
+			_meta: { claudeCode: { options: { allowDangerouslySkipPermissions: false } } },
+		});
+		await session.prompt(models[0].id, "User-authored fixture", undefined, () => {});
+		capture = JSON.parse(readFileSync(captured, "utf8"));
+		assert.deepEqual(capture.requests.find((r: any) => r.method === "session/prompt").params, {
+			sessionId: method === "session/load" ? "saved" : "fixture-process",
+			prompt: [{ type: "text", text: "User-authored fixture" }],
+		});
+	});
+}
 
 for (const mode of ["default", "read-only", "workspace-write", "auto"]) {
 	test(`ACP initialization failure identifies requested ${mode} mode`, async () => {

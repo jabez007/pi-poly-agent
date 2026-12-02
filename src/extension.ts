@@ -271,7 +271,7 @@ export default async function polyExtension(
 		);
 		if (!allowed) {
 			context.ui.notify(
-				"Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. Claude and automatic recovery compaction remain disabled.",
+				"Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
 				"warning",
 			);
 			return { cancel: true };

@@ -48,8 +48,7 @@ A restored Gemini pane uses `default`.
 Pi restores the recorded model when it is available with configured authentication, so the command does not override the model.
 Herdr's [resume protocol](https://herdr.dev/tui/docs/add-herdr-support/#report-the-resume-command) describes replaying that command after a server restart.
 
-After a Herdr restore, submit a prompt to a remembered Claude model to confirm its startup once.
-Codex ACP and Gemini start or restore on their next submitted input without startup confirmation.
+After a Herdr restore, enabled Claude ACP, Codex ACP and Gemini start or restore on their next submitted input without startup confirmation.
 The `/poly-claude-discover` and `/poly-google-discover` commands remain available.
 Restoring Pi history does not reconnect those runtimes or send a prompt.
 
@@ -144,9 +143,9 @@ Catch-up on the next ACP prompt can resend earlier turns that the runtime alread
 
 ## Choose helper providers yourself
 
-Start Claude panes yourself.
-Use Codex, Gemini, Kimi or Z.AI for helpers started with [`herdr agent start`](https://herdr.dev/tui/docs/cli-reference/#agents) and driven with [`herdr agent prompt`](https://herdr.dev/tui/docs/cli-reference/#agents).
-`herdr agent prompt` types into a pane, so Poly cannot distinguish it from your typing in a Claude pane.
+Start Claude bridge panes yourself.
+Use Claude ACP, Codex, Gemini, Kimi or Z.AI for helpers started with [`herdr agent start`](https://herdr.dev/tui/docs/cli-reference/#agents) and driven with [`herdr agent prompt`](https://herdr.dev/tui/docs/cli-reference/#agents).
+`herdr agent prompt` types into a pane, so Poly cannot distinguish it from your typing in a Claude bridge pane.
 Poly cannot enforce provider selection inside Herdr.
 Herdr does not replace Poly's retired sandbox or independent-review integration gate.
 
@@ -177,7 +176,8 @@ Claude Code applies its own Bash permission rules to these commands and asks for
 Poly adds no tool to Claude Code.
 The child pane is a normal Poly session that you can read and type into.
 
-Only `openai-codex`, `codex-acp`, `antigravity-acp`, `kimi-coding` and `zai` targets are accepted.
+Only `openai-codex`, `codex-acp`, `claude-acp`, `antigravity-acp`, `kimi-coding` and `zai` targets are accepted.
+For Claude ACP, enable Claude in ACP mode, run `claude auth login` and discover models with `/poly-claude-discover` first.
 For Codex ACP, enable `codex`, run `codex login` and discover models with `/poly-codex-discover` first.
 Codex ACP delegates use `workspace-write` to edit workspace files without per-file approvals.
 Requests for broader file or network access ask in the child pane.

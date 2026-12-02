@@ -75,8 +75,8 @@ test("round nine activation fields and retired files are ignored with one notice
 	}
 });
 
-test("both Claude modes require opt-in and direct human input", () => {
-	for (const provider of [BRIDGE_PROVIDER, CLAUDE_ACP_PROVIDER]) {
+test("the Claude bridge requires opt-in and direct human input", () => {
+	for (const provider of [BRIDGE_PROVIDER]) {
 		const policy = defaultPolicy();
 		assert.throws(() => assertRequest(provider, policy, true), /off/);
 		policy.claude.enabled = true;
@@ -87,6 +87,23 @@ test("both Claude modes require opt-in and direct human input", () => {
 	assert.throws(() => assertRequest("zai", defaultPolicy()), /opt-in/);
 	for (const provider of ["openai-codex", "kimi-coding"])
 		assert.doesNotThrow(() => assertRequest(provider, defaultPolicy()));
+});
+
+test("enabled Claude ACP accepts generated requests while activation and bridge-only input remain enforced", () => {
+	const policy = defaultPolicy();
+	assert.throws(() => assertRequest(CLAUDE_ACP_PROVIDER, policy), {
+		message: "Claude is off; enable it in poly.json",
+	});
+	policy.claude.enabled = true;
+	assert.doesNotThrow(() => assertRequest(CLAUDE_ACP_PROVIDER, policy));
+	policy.claude.mode = "bridge";
+	assert.throws(() => assertRequest(CLAUDE_ACP_PROVIDER, policy), {
+		message: "Claude mode is not selected in poly.json",
+	});
+	assert.throws(() => assertRequest(BRIDGE_PROVIDER, policy), /direct interactive/);
+	assert.doesNotThrow(() => assertRequest(BRIDGE_PROVIDER, policy, true));
+	policy.claude.mode = "acp";
+	assert.throws(() => assertRequest(BRIDGE_PROVIDER, policy, true), /mode is not selected/);
 });
 
 test("enabled Gemini accepts generated requests while disabled Google remains refused", () => {

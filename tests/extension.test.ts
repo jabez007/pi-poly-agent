@@ -407,7 +407,6 @@ for (const [name, providerId] of [
 	["Claude", "claude-acp"],
 	["Gemini", "antigravity-acp"],
 ]) {
-	const claude = providerId === "claude-acp";
 	test(`${name} remembered models appear at launch without starting a runtime and respect activation`, async (t) => {
 		const f = await switchingFixture(t, providerId, true);
 		const expected = providerId === "claude-acp" ? "claude-fixture" : "gemini-fixture";
@@ -449,60 +448,30 @@ for (const [name, providerId] of [
 		assert.ok(f.notices.some((notice) => notice.includes("could not be remembered")));
 	});
 
-	test(
-		claude
-			? "Claude first prompt confirms startup once and sends only directly authored input"
-			: "Gemini first prompt starts without confirmation and accepts generated input",
-		async (t) => {
-			const f = await switchingFixture(t, providerId, true);
-			if (claude) {
-				for (const source of ["extension", "rpc"])
-					assert.equal(
-						(await f.fire("input", { source, text: "Generated context" })).action,
-						"handled",
-					);
-			} else f.setApproval(false);
-			assert.equal(f.starts(), 0);
-			assert.equal(
-				(await f.send("First submitted prompt", claude ? "interactive" : "extension"))?.stopReason,
-				"stop",
-			);
-			assert.equal(
-				(await f.send("Second submitted prompt", claude ? "interactive" : "rpc"))?.stopReason,
-				"stop",
-			);
-			assert.deepEqual(f.confirmations, claude ? ["Start Claude Code?"] : []);
-			assert.equal(f.starts(), 1);
-			assert.deepEqual(
-				f.requests
-					.filter((request) => request.method === "session/prompt")
-					.map((request) => request.params),
-				[
-					{
-						sessionId: "native-fixture",
-						prompt: [{ type: "text", text: "First submitted prompt" }],
-					},
-					{
-						sessionId: "native-fixture",
-						prompt: [{ type: "text", text: "Second submitted prompt" }],
-					},
-				],
-			);
-		},
-	);
-
-	if (claude)
-		test(`${name} declined first-prompt startup sends nothing and reports that the prompt was not sent`, async (t) => {
-			const f = await switchingFixture(t, providerId, true);
-			f.setApproval(false);
-			await assert.doesNotReject(async () => {
-				assert.equal(await f.send("Do not send this"), undefined);
-			});
-			assert.equal(f.confirmations.length, 1);
-			assert.equal(f.starts(), 0);
-			assert.equal(f.requests.length, 0);
-			assert.ok(f.notices.some((notice) => /[Pp]rompt.*not sent/.test(notice)));
-		});
+	test(`${name} first prompt starts without confirmation and accepts generated input`, async (t) => {
+		const f = await switchingFixture(t, providerId, true);
+		f.setApproval(false);
+		assert.equal(f.starts(), 0);
+		assert.equal((await f.send("First submitted prompt", "extension"))?.stopReason, "stop");
+		assert.equal((await f.send("Second submitted prompt", "rpc"))?.stopReason, "stop");
+		assert.deepEqual(f.confirmations, []);
+		assert.equal(f.starts(), 1);
+		assert.deepEqual(
+			f.requests
+				.filter((request) => request.method === "session/prompt")
+				.map((request) => request.params),
+			[
+				{
+					sessionId: "native-fixture",
+					prompt: [{ type: "text", text: "First submitted prompt" }],
+				},
+				{
+					sessionId: "native-fixture",
+					prompt: [{ type: "text", text: "Second submitted prompt" }],
+				},
+			],
+		);
+	});
 
 	test(`${name} first-prompt startup restores the saved native binding before sending`, async (t) => {
 		const f = await switchingFixture(t, providerId, true);
@@ -520,7 +489,7 @@ for (const [name, providerId] of [
 			sessionId: "saved-native",
 			prompt: [{ type: "text", text: "Prompt after restart" }],
 		});
-		assert.equal(f.confirmations.length, claude ? 1 : 0);
+		assert.equal(f.confirmations.length, 0);
 	});
 
 	test(`${name} missing remembered model registers the discovered list without sending the prompt`, async (t) => {
@@ -553,17 +522,6 @@ for (const [name, providerId] of [
 		assert.equal(f.requests.length, 0);
 		assert.ok(f.notices.some((notice) => notice.includes("environment override refused")));
 		delete process.env[key];
-		if (!claude) return;
-		f.context.ui.confirm = async () => {
-			process.env[key] = "changed-during-confirmation";
-			return true;
-		};
-		assert.equal(
-			(await f.fire("input", { source: "interactive", text: "Still blocked" })).action,
-			"handled",
-		);
-		assert.equal(f.starts(), 0);
-		assert.equal(f.requests.length, 0);
 	});
 
 	test(`${name} asynchronous startup cannot authorize input after a model change`, async (t) => {
@@ -572,8 +530,7 @@ for (const [name, providerId] of [
 		const gate = new Promise<boolean>((resolve) => {
 			finish = resolve;
 		});
-		if (claude) f.context.ui.confirm = () => gate;
-		else f.setStartupDelay(gate);
+		f.setStartupDelay(gate);
 		const pending = f.fire("input", { source: "interactive", text: "Old selected model" });
 		await Promise.resolve();
 		assert.equal(typeof finish, "function");

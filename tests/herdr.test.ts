@@ -419,7 +419,7 @@ for (const providerId of ["antigravity-acp", "claude-acp"])
 		await f.fire("session_shutdown", { reason: "quit" });
 	});
 
-test("Herdr restoration starts no runtime and Claude discovery asks while Gemini discovery does not", async (t) => {
+test("Herdr restoration starts no runtime and explicit ACP discovery needs no startup confirmation", async (t) => {
 	const f = await fixture(t);
 	const profile = join(f.root, "profile");
 	bootstrap(profile);
@@ -454,8 +454,8 @@ test("Herdr restoration starts no runtime and Claude discovery asks while Gemini
 	assert.equal(starts, 1);
 	assert.deepEqual(confirmations, []);
 	await f.commands.get("poly-claude-discover").handler("", f.context);
-	assert.equal(starts, 1);
-	assert.deepEqual(confirmations, ["Start Claude Code?"]);
+	assert.equal(starts, 2);
+	assert.deepEqual(confirmations, []);
 });
 
 test("Herdr reports the detected pi name for resume reconciliation", async (t) => {

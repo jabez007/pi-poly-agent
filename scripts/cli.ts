@@ -238,7 +238,7 @@ class DelegateError extends Error {}
 
 const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] "<task>"
 Creates a new Herdr pane, launches Poly and sends the task after native Pi is idle.
-Targets: openai-codex, kimi-coding, zai, codex-acp, antigravity-acp; their existing policy checks apply.
+Targets: openai-codex, kimi-coding, zai, codex-acp, antigravity-acp, claude-acp; their existing policy checks apply.
 Only panes created by this command receive input. A blocked startup needs your answer in that pane.
 Prints a delegate ID immediately after submitting the task; it does not wait for the answer.
 poly delegate wait <id> [--timeout <seconds>]
@@ -295,7 +295,7 @@ function validateDelegate(
 	const provider = input.model.split("/")[0];
 	if (!delegationProvider(provider) || !/^[\w-]+\/[\w.:[\]-]+$/.test(input.model))
 		throw new DelegateError(
-			"Delegate target must be native Codex, Kimi, Z.AI, enabled Codex ACP or enabled Gemini ACP.",
+			"Delegate target must be native Codex, Kimi, Z.AI or an enabled Codex, Gemini or Claude ACP provider.",
 		);
 	const problem = resumeProblem([
 		"poly",

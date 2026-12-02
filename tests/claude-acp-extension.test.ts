@@ -136,14 +136,13 @@ async function setup(t: TestContext, provider = "claude-acp") {
 	};
 }
 
-test("Claude ACP registration starts nothing and discovery requires live confirmation", async (t) => {
+test("Claude ACP registration starts nothing and discovery never asks for startup confirmation", async (t) => {
 	const f = await setup(t);
 	assert.equal(f.starts(), 0);
 	assert.equal(f.providers.get("claude-acp").models[0].id, "activation-required");
-	f.ctx.ui.confirm = async () => false;
-	await f.commands.get("poly-claude-discover").handler("", f.ctx);
-	assert.equal(f.starts(), 0);
-	f.ctx.ui.confirm = async () => true;
+	f.ctx.ui.confirm = async () => {
+		assert.fail("ACP startup must not ask for confirmation");
+	};
 	await f.commands.get("poly-claude-discover").handler("", f.ctx);
 	assert.equal(f.starts(), 1);
 	assert.equal(f.providers.get("claude-acp").models[0].id, "claude-fixture");
@@ -188,7 +187,7 @@ test("enabled Codex ACP discovers its models and handles generated prompts witho
 	);
 });
 
-for (const providerId of ["codex-acp", "antigravity-acp"]) {
+for (const providerId of ["codex-acp", "antigravity-acp", "claude-acp"]) {
 	test(`${providerId} forwards only text from image attachments and literal generated bang input`, async (t) => {
 		const f = await setup(t, providerId);
 		f.ctx.ui.confirm = async () => {
@@ -296,30 +295,31 @@ test("Claude ACP discovery remains selectable in Pi's All scope without relaunch
 	assert.equal(f.starts(), 1);
 	assert.ok(!f.requests.some((request) => request.method === "session/prompt"));
 });
-test("Claude ACP rejects generated, RPC, queued and automatic handoff prompts and consumes direct input once", async (t) => {
+test("Claude ACP consumes generated, RPC and interactive input once without automatic replay", async (t) => {
 	const f = await setup(t);
 	await f.commands.get("poly-claude-discover").handler("", f.ctx);
 	const provider = f.providers.get("claude-acp");
 	const model = { ...provider.models[0], provider: "claude-acp", api: "claude-acp" };
 	const input = f.handlers.get("input")![0];
 	const stream = () => provider.streamSimple(model, normalizeContext({ messages: [] }));
-	for (const source of ["extension", "rpc"]) {
-		assert.equal(input({ source, text: "Generated handoff" }, f.ctx).action, "handled");
+	for (const source of ["extension", "rpc", "interactive"]) {
+		assert.equal((await input({ source, text: `${source} task` }, f.ctx)).action, "continue");
+		assert.equal((await stream().result()).stopReason, "stop");
 		assert.throws(stream, /direct interactive/);
 	}
-	assert.equal(
-		input({ source: "interactive", text: "Queued", streamingBehavior: "steer" }, f.ctx).action,
-		"handled",
+	assert.deepEqual(
+		f.requests.filter((r) => r.method === "session/prompt").map((r) => r.params),
+		["extension", "rpc", "interactive"].map((source) => ({
+			sessionId: "claude-mock",
+			prompt: [{ type: "text", text: `${source} task` }],
+		})),
 	);
-	input({ source: "interactive", text: "Human prompt" }, f.ctx);
-	assert.equal((await stream().result()).stopReason, "stop");
-	assert.throws(stream, /direct interactive/);
-	assert.deepEqual(f.requests.find((r) => r.method === "session/prompt")!.params.prompt, [
-		{ type: "text", text: "Human prompt" },
-	]);
 });
-test("Claude ACP command restores its own binding only after confirmation and mode selection stays explicit", async (t) => {
+test("Claude ACP command restores its own binding without confirmation and mode selection stays explicit", async (t) => {
 	const f = await setup(t);
+	f.ctx.ui.confirm = async () => {
+		assert.fail("Restoration must not ask for startup confirmation");
+	};
 	await f.commands.get("poly-claude-discover").handler("", f.ctx);
 	await f.commands.get("poly-claude-mode").handler("plan", f.ctx);
 	assert.equal(f.requests.at(-1)!.params.modeId, "plan");

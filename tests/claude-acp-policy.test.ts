@@ -11,7 +11,7 @@ test("Claude selects ACP by default and bridge only when explicitly selected", (
 	assert.doesNotThrow(() => assertRequest("claude-bridge", policy, true));
 	assert.throws(() => assertRequest("claude-acp", policy, true), /selected/);
 });
-for (const provider of ["claude-acp", "claude-bridge"])
+for (const provider of ["claude-bridge"])
 	test(`${provider} compaction refuses without invoking a provider or a checkpoint`, async () => {
 		let called = false;
 		assert.equal(

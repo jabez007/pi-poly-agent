@@ -41,10 +41,11 @@ export function isClaudeProvider(provider: string): boolean {
 	return provider === BRIDGE_PROVIDER || provider === CLAUDE_ACP_PROVIDER;
 }
 export function directOnlyProvider(provider: string): boolean {
-	return isClaudeProvider(provider);
+	return provider === BRIDGE_PROVIDER;
 }
 export function delegationProvider(provider: string): boolean {
 	return (
+		provider === CLAUDE_ACP_PROVIDER ||
 		provider === CODEX_ACP_PROVIDER ||
 		provider === ACP_PROVIDER ||
 		NATIVE_PROVIDERS.some((id) => id === provider)
@@ -55,7 +56,9 @@ export function providerStatus(provider: string, policy: Policy): string {
 		const state = !policy.claude.enabled
 			? "off"
 			: provider === `claude-${claudeMode(policy)}`
-				? "on, native login, direct user only"
+				? directOnlyProvider(provider)
+					? "on, native login, direct user only"
+					: "on, native Claude Code login"
 				: "unselected";
 		return `Poly | ${provider} | ${state}`;
 	}
@@ -187,11 +190,12 @@ export function assertRequest(provider: string, policy: Policy, direct = false):
 		assertEnabled(policy.codex, "Codex ACP is off; enable codex in poly.json");
 	if (provider === ACP_PROVIDER)
 		assertEnabled(policy.google, "Google ACP is off; enable it in poly.json");
-	if (directOnlyProvider(provider)) {
+	if (isClaudeProvider(provider)) {
 		assertEnabled(policy.claude, "Claude is off; enable it in poly.json");
 		if (provider !== `claude-${claudeMode(policy)}`)
 			throw new Error("Claude mode is not selected in poly.json");
-		if (!direct) throw new Error("This runtime requires a direct interactive user prompt");
+		if (directOnlyProvider(provider) && !direct)
+			throw new Error("This runtime requires a direct interactive user prompt");
 	}
 	if (provider === "zai" && !policy.zaiCodingPlan)
 		throw new Error("Z.AI requires explicit coding-plan opt-in");

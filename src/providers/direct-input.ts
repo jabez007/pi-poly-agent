@@ -4,7 +4,7 @@ import type {
 	InputEvent,
 	InputEventResult,
 } from "@earendil-works/pi-coding-agent";
-import { BRIDGE_PROVIDER, directOnlyProvider } from "../policy.ts";
+import { directOnlyProvider } from "../policy.ts";
 
 /** Track prompt text and startup. Direct-only runtimes additionally require the interactive editor. */
 export function directPrompts(pi: ExtensionAPI) {
@@ -21,7 +21,7 @@ export function directPrompts(pi: ExtensionAPI) {
 		const direct = directOnlyProvider(provider);
 		const preparation = preparations.get(provider);
 		if (!direct && !preparation) return { action: "continue" };
-		if (direct && !eligibleInput(event, context, provider)) return { action: "handled" };
+		if (direct && !eligibleInput(event, context)) return { action: "handled" };
 		const started = generation;
 		const complete = (ready: boolean): InputEventResult => {
 			if (!ready || generation !== started) return { action: "handled" };
@@ -52,7 +52,7 @@ export function directPrompts(pi: ExtensionAPI) {
 	};
 }
 
-function eligibleInput(event: InputEvent, context: ExtensionContext, provider: string): boolean {
+function eligibleInput(event: InputEvent, context: ExtensionContext): boolean {
 	if (event.source !== "interactive" || !context.hasUI || context.mode !== "tui") {
 		context.ui.notify("This runtime accepts direct interactive user input only.", "error");
 		return false;
@@ -60,13 +60,6 @@ function eligibleInput(event: InputEvent, context: ExtensionContext, provider: s
 	if (event.streamingBehavior) {
 		context.ui.notify(
 			"Wait for or cancel the current runtime turn before submitting another prompt.",
-			"warning",
-		);
-		return false;
-	}
-	if (provider !== BRIDGE_PROVIDER && (event.images?.length || event.text.startsWith("!"))) {
-		context.ui.notify(
-			"Claude ACP accepts direct text prompts. Images and shell commands are not forwarded.",
 			"warning",
 		);
 		return false;

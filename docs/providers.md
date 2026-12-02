@@ -56,16 +56,13 @@ Codex ACP requires the adapter's `auth.status` capability.
 Only an `authenticated` status permits a session.
 An initial `unknown` status gets up to five seconds to finish loading before Poly refuses startup.
 
-Run `/poly-claude-discover` and confirm startup to discover Claude models.
+Run `/poly-claude-discover` to discover Claude models after enabling Claude ACP.
 Run `/poly-google-discover` to discover Gemini models after enabling `google`.
 Run `/poly-codex-discover` to discover Codex models after enabling `codex`.
 If `/model` still shows the placeholder after Claude, Codex or Gemini discovery, press Tab to switch from scoped to all models and select a discovered model without relaunching.
 Successful discovery remembers only model IDs and names in the profile's `acp-models.json`, keyed by provider.
 Enabled ACP providers register remembered models for `/model` at launch without starting a runtime.
-When you submit a Claude prompt and that runtime is not running, Poly asks "Start Claude Code?" once.
-Confirmation opens or restores the native session before sending your prompt.
-Declining starts nothing and reports that the prompt was not sent.
-Enabled Codex ACP and Gemini start or restore on their next input without that confirmation.
+Enabled Claude ACP, Codex ACP and Gemini start or restore on their next input without startup confirmation.
 Both accept generated input and `poly delegate` targets as well as interactive prompts.
 Interactive Codex starts in `read-only`.
 Launcher-owned Codex ACP children start in `workspace-write`.
@@ -101,10 +98,12 @@ The Pi thinking selector is not mapped to ACP reasoning effort; the native runti
 
 `claude.mode` defaults to `acp`.
 ACP leaves Claude Code's tools, system prompt and user/project/local settings with the native runtime.
-Poly sends no tool, system-prompt or `_meta` override.
+Poly sends no tool or system-prompt override.
+Session creation and restoration send only the `_meta` option that disables bypass availability.
 It selects `default` before prompting on a newly opened or restored session.
 `/poly-claude-mode` lets you select any mode that session offers while it is idle.
-Poly does not disable native bypass or Auto modes.
+Bypass permissions are not offered in Claude ACP sessions.
+Auto availability remains controlled by the native runtime.
 
 The bridge loads only when `claude.enabled` is true and `claude.mode` is `bridge`.
 It uses Pi's agent loop and tools through the upstream bridge.
@@ -149,6 +148,6 @@ Codex documents `openai_base_url` in native configuration rather than a current 
 Native settings can also affect authentication and billing; Poly no longer preflights them.
 The login check does not attest an account's subscription plan.
 
-Both Claude modes require direct interactive Pi input.
+Only the Claude bridge requires direct interactive Pi input.
 `/handoff-use` only prepares editor text; you submit it yourself.
 See [security limits](security.md) and [Herdr helper restrictions](herdr.md).

@@ -146,7 +146,7 @@ test("delegate split launches its own pane and passes the task as one unchanged 
 	assert.doesNotMatch(readFileSync(join(dir, "record.json"), "utf8"), /do-not-run/);
 });
 
-test("delegate accepts enabled Gemini, waits for results and refuses disabled Gemini and Claude", async (t) => {
+test("delegate accepts enabled Gemini, waits for results and refuses disabled Gemini and the bridge", async (t) => {
 	const f = await delegateFixture(t);
 	const policy = JSON.parse(readFileSync(join(f.profile, "poly.json"), "utf8"));
 	policy.google.enabled = true;
@@ -166,9 +166,39 @@ test("delegate accepts enabled Gemini, waits for results and refuses disabled Ge
 	const off = await f.run(["--model", "antigravity-acp/gemini-fixture", "say hello"]);
 	assert.equal(off.code, 1);
 	assert.match(off.stderr, /Google ACP is off; enable it in poly.json/);
-	const claude = await f.run(["--model", "claude-acp/claude-fixture", "say hello"]);
+	const claude = await f.run(["--model", "claude-bridge/claude-fixture", "say hello"]);
 	assert.equal(claude.code, 1);
 	assert.match(claude.stderr, /Delegate target must be/);
+	assert.deepEqual(f.calls(), calls);
+});
+
+test("delegate accepts enabled Claude ACP records and rejects disabled, unselected and bridge targets", async (t) => {
+	const f = await delegateFixture(t);
+	const policy = JSON.parse(readFileSync(join(f.profile, "poly.json"), "utf8"));
+	policy.claude = { enabled: true, mode: "acp" };
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(policy));
+	const started = await f.run(["--model", "claude-acp/fixture", "say hello"]);
+	assert.equal(started.code, 0, started.stderr);
+	const id = started.stdout.trim();
+	assert.deepEqual(f.calls().at(-1), ["agent", "prompt", "w2:p3", "say hello"]);
+	writeFileSync(join(f.profile, "delegates", id, "result.txt"), "Hello from Claude ACP");
+	const answer = await f.run(["wait", id, "--timeout", "1"]);
+	assert.equal(answer.code, 0, answer.stderr);
+	assert.match(answer.stdout, /claude-acp\/fixture.*w2:p3\nHello from Claude ACP/);
+	const calls = f.calls();
+	policy.claude.enabled = false;
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(policy));
+	const off = await f.run(["--model", "claude-acp/fixture", "say hello"]);
+	assert.equal(off.code, 1);
+	assert.match(off.stderr, /Claude is off; enable it in poly.json/);
+	policy.claude = { enabled: true, mode: "bridge" };
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(policy));
+	const unselected = await f.run(["--model", "claude-acp/fixture", "say hello"]);
+	assert.equal(unselected.code, 1);
+	assert.match(unselected.stderr, /Claude mode is not selected in poly.json/);
+	const bridge = await f.run(["--model", "claude-bridge/fixture", "say hello"]);
+	assert.equal(bridge.code, 1);
+	assert.match(bridge.stderr, /Delegate target must be/);
 	assert.deepEqual(f.calls(), calls);
 });
 
@@ -302,7 +332,7 @@ for (const reason of [
 		if (reason === "branch-path") extra = ["--worktree", "bad'branch"];
 		const r = await f.run(["--model", model, ...extra, "Task"]);
 		assert.equal(r.code, 1);
-		assert.match(r.stderr, /native|Herdr|child|Kimi|Z.AI|Google|apostrophe/i);
+		assert.match(r.stderr, /native|Herdr|child|Kimi|Z.AI|Google|Claude|apostrophe/i);
 		assert.deepEqual(f.calls(), []);
 		assert.ok(!existsSync(join(f.profile, "delegates")));
 	});

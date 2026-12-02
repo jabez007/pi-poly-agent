@@ -19,7 +19,7 @@ import { bootstrap, PROFILE } from "../src/profile.ts";
 import { defaultPolicy } from "../src/policy.ts";
 import extension from "../src/extension.ts";
 
-for (const provider of ["claude-acp", "claude-bridge"])
+for (const provider of ["claude-bridge"])
 	test(`${provider} requires an interactive Pi turn and discards authorization at turn or model changes`, () => {
 		const handlers = new Map<string, any[]>();
 		const input = directPrompts({
@@ -46,7 +46,7 @@ for (const provider of ["claude-acp", "claude-bridge"])
 		}
 	});
 
-for (const provider of ["codex-acp", "antigravity-acp"])
+for (const provider of ["codex-acp", "antigravity-acp", "claude-acp"])
 	test(`${provider} accepts generated input once and clears it at turn or model changes`, () => {
 		const handlers = new Map<string, any[]>();
 		const input = directPrompts({

@@ -7,13 +7,37 @@ import { agent, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk"
 // Protocol fixture only. No provider runtime, account, or network connection.
 const fixture = JSON.parse(process.argv[3] || "{}");
 const codex = fixture.provider === "codex";
+const claude = fixture.provider === "claude";
 const mode = codex ? process.env.INITIAL_AGENT_MODE || "read-only" : "default";
 const availableModes = fixture.availableModes || [mode];
-const model = codex ? "codex-fixture-process" : "gemini-fixture-process";
+const model = codex
+	? "codex-fixture-process"
+	: claude
+		? "claude-fixture-process"
+		: "gemini-fixture-process";
 let capture = { requests: [] };
 function record(method, params) {
 	capture.requests.push({ method, params });
 	if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify(capture));
+}
+function sessionResponse() {
+	return {
+		sessionId: "fixture-process",
+		modes: {
+			currentModeId: mode,
+			availableModes: availableModes.map((id) => ({ id, name: "Ask" })),
+		},
+		configOptions: [
+			{
+				id: "model",
+				name: "Model",
+				category: "model",
+				type: "select",
+				currentValue: model,
+				options: [{ value: model, name: "Fixture process" }],
+			},
+		],
+	};
 }
 const app = agent({ name: "fixture" })
 	.onRequest("initialize", ({ params }) => {
@@ -22,9 +46,9 @@ const app = agent({ name: "fixture" })
 		record("initialize", params);
 		return {
 			protocolVersion: PROTOCOL_VERSION,
-			agentCapabilities: codex ? { auth: { status: {} } } : {},
+			agentCapabilities: codex || claude ? { auth: { status: {} }, loadSession: claude } : {},
 			agentInfo: { name: "fixture", version: "0.0.0" },
-			authMethods: [{ id: "oauth-personal", name: "Fixture native auth" }],
+			authMethods: claude ? [] : [{ id: "oauth-personal", name: "Fixture native auth" }],
 		};
 	})
 	.onRequest("auth/status", { parse: (params) => params }, () => {
@@ -33,23 +57,11 @@ const app = agent({ name: "fixture" })
 	})
 	.onRequest("session/new", ({ params }) => {
 		record("session/new", params);
-		return {
-			sessionId: "fixture-process",
-			modes: {
-				currentModeId: mode,
-				availableModes: availableModes.map((id) => ({ id, name: "Ask" })),
-			},
-			configOptions: [
-				{
-					id: "model",
-					name: "Model",
-					category: "model",
-					type: "select",
-					currentValue: model,
-					options: [{ value: model, name: "Fixture process" }],
-				},
-			],
-		};
+		return sessionResponse();
+	})
+	.onRequest("session/load", ({ params }) => {
+		record("session/load", params);
+		return sessionResponse();
 	})
 	.onRequest("session/set_mode", ({ params }) => {
 		record("session/set_mode", params);

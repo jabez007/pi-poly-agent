@@ -16,14 +16,10 @@ function response(mode = "plan") {
 		sessionId: "claude-fixture",
 		modes: {
 			currentModeId: mode,
-			availableModes: [
-				"default",
-				"plan",
-				"acceptEdits",
-				"bypassPermissions",
-				"dontAsk",
-				"auto",
-			].map((id) => ({ id, name: id })),
+			availableModes: ["default", "plan", "acceptEdits", "dontAsk", "auto"].map((id) => ({
+				id,
+				name: id,
+			})),
 		},
 		configOptions: [
 			{
@@ -96,7 +92,7 @@ function fixture(saved?: string) {
 	};
 }
 
-test("Claude ACP selects default before prompting without tools, prompt or metadata overrides", async () => {
+test("Claude ACP selects default before prompting without tool or system prompt overrides", async () => {
 	const f = fixture();
 	assert.equal((await f.session.discover())[0].id, "claude-fixture");
 	assert.deepEqual(f.calls[0], {
@@ -211,7 +207,7 @@ test("Claude startup resolves PATH or an explicit path without inspecting settin
 	}
 });
 
-test("Claude ACP protocol fixture receives no terminal auth, provider routing or session overrides", async (t) => {
+test("Claude ACP protocol fixture receives only the bypass opt-out and no terminal auth or provider routing", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "poly-claude-wire-"));
 	const script = join(root, "wire.mjs");
 	writeFileSync(
@@ -222,10 +218,10 @@ createInterface({input:process.stdin}).on('line',line=>{
  const m=JSON.parse(line);if(!m.method)return;let result={};
  if(m.method==='initialize'){if(JSON.stringify(m.params.clientCapabilities)!=='{}')process.exit(41); result={protocolVersion:1,authMethods:[],agentCapabilities:{loadSession:true,auth:{status:{}}}};}
  else if(m.method==='auth/status')result={state:'authenticated'};
- else if(m.method==='session/new'||m.method==='session/load'){const keys=Object.keys(m.params);if(keys.some(k=>!['cwd','mcpServers','sessionId'].includes(k)))process.exit(42);result=session;}
+ else if(m.method==='session/new'||m.method==='session/load'){const keys=Object.keys(m.params);if(keys.some(k=>!['cwd','mcpServers','sessionId','_meta'].includes(k)))process.exit(42);if(JSON.stringify(m.params._meta)!==JSON.stringify({claudeCode:{options:{allowDangerouslySkipPermissions:false}}}))process.exit(45);result=session;}
  else if(m.method==='session/set_mode'){if(!session.modes.availableModes.some(x=>x.id===m.params.modeId))process.exit(43);}
  else if(m.method==='session/set_config_option')result={configOptions:[]};
- else if(m.method==='session/prompt')result={stopReason:'end_turn'};else process.exit(44);
+ else if(m.method==='session/prompt'){if(Object.keys(m.params).sort().join(',')!=='prompt,sessionId')process.exit(46);result={stopReason:'end_turn'};}else process.exit(44);
  process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');});`,
 	);
 	const runtime = {

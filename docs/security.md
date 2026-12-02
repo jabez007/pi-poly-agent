@@ -21,23 +21,22 @@ It does not change providers or enable API billing after an error.
 
 Claude ACP keeps native tools, prompt and settings.
 It selects `default` before prompting.
-You may explicitly choose any mode the runtime offers, including modes that reduce native permission prompts.
+You may explicitly choose any mode the runtime offers.
+Claude ACP session metadata disables bypass availability without changing native settings.
 Permission requests that reach Poly show contextual details and offer only single-use decisions.
 Opaque requests are denied.
 The bridge uses Pi's tools; managed Pi tool calls require interactive approval.
 
 ## Human input
 
-One shared input check covers both Claude modes.
-It requires Pi's interactive input source and a terminal UI.
-ACP consumes that input for one prompt.
+The Claude bridge requires Pi's interactive input source and a terminal UI.
+ACP runtimes accept generated or interactive text and consume each fresh input once.
 Default catch-up prepends a bounded selection of earlier user and assistant text and tool names from the current Pi branch.
 It excludes system prompts, thinking, images and tool output bodies.
 Pi converts `!` commands and their output, and extension conversation messages, into user text, so catch-up includes them; Pi excludes `!!` commands.
-For ACP, set `context.catchUp` to `false` to send only your typed text.
+For ACP, set `context.catchUp` to `false` to send only your submitted text.
 Remembered model listing does not start a runtime.
-Claude first-prompt startup requires confirmation before its runtime is opened or restored.
-Enabled Codex ACP and Gemini accept generated input and start without that confirmation.
+Enabled Claude ACP, Codex ACP and Gemini accept generated input and start without startup confirmation.
 Interactive Codex starts in `read-only`.
 A launcher-owned Codex ACP delegate starts in `workspace-write`, using the same parent-PID and result-marker check as result capture.
 Interactive Gemini starts in `default`.
@@ -51,7 +50,7 @@ The bridge may continue Pi tool results within that human-initiated turn.
 Turn completion, model changes and session changes clear the authorization.
 Generated handoffs only populate the editor.
 Automatic compaction, retries and cache warming remain disabled in the managed profile.
-Manual compaction requires a confirmed MemPalace checkpoint and is unavailable for both Claude modes.
+Manual compaction requires a confirmed MemPalace checkpoint and is unavailable for the Claude bridge.
 
 Trusted native Pi extensions execute with the host process's privileges.
 Poly does not sandbox that code.
@@ -81,8 +80,8 @@ Provider-private execution state is not a shared-memory artifact.
 
 Only `poly delegate` sends terminal input, and only to the new pane it created.
 The state reporter sends no terminal input.
-Delegation targets are `openai-codex`, `codex-acp`, `antigravity-acp`, `kimi-coding` and `zai`, with activation and coding-plan policy checks.
-Both Claude modes are refused as targets.
+Delegation targets are `openai-codex`, `codex-acp`, `claude-acp`, `antigravity-acp`, `kimi-coding` and `zai`, with activation and coding-plan policy checks.
+The Claude bridge is refused as a target.
 A delegated child cannot use this command to start more children while its delegate-result environment marker is present.
 That marker is a recursion guard, not an operating-system sandbox.
 Tasks are passed to `herdr agent prompt` as one argument without a shell.

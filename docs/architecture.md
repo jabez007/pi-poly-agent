@@ -33,7 +33,7 @@ Quit waits for one bounded release request; session changes do not release the p
 The launcher sets `PI_POLY_LAUNCH` to its PID, `PI_POLY_EXPLICIT_PROFILE` to an explicitly selected profile, and `PI_POLY_TRUST_NATIVE_RESOURCES` to the explicit trust choice.
 The extension accepts launch provenance only when the PID matches its parent, so inherited flags do not turn an unrelated Pi process into a managed launch.
 ACP approval selectors emit balanced `herdr:blocked` events while their UI waits.
-After Pi restores local history, Claude requests startup confirmation on your first submitted prompt or a discovery command.
+After Pi restores local history, enabled ACP runtimes start on your next input or discovery command without startup confirmation.
 
 [`src/extension.ts`](../src/extension.ts) registers native provider wrappers, ACP integrations and memory commands.
 [`src/providers/claude-acp-extension.ts`](../src/providers/claude-acp-extension.ts) shares Claude, Codex and Gemini's Pi model registration, startup and discovery.
@@ -41,16 +41,16 @@ After Pi restores local history, Claude requests startup confirmation on your fi
 ACP and MemPalace share the `pi-poly-agent` client identity from [`src/client-info.ts`](../src/client-info.ts).
 That module reads the client version and dependency pins from `package.json` once at module load.
 The launcher, doctor and ACP adapters use the shared pins.
-A binding is saved in Pi history; Claude restores after startup confirmation.
-Enabled Codex ACP and Gemini restore on their next input without that confirmation.
+A binding is saved in Pi history; enabled Claude ACP, Codex ACP and Gemini restore on their next input without startup confirmation.
 [`src/providers/codex-acp.ts`](../src/providers/codex-acp.ts) selects the configured Codex executable, checks native login and starts the pinned adapter.
 A failed load preserves history and requires explicit authorization for a new session.
 
 [`src/policy.ts`](../src/policy.ts) validates the retained configuration and checks runtime activation and billing environments.
-[`src/providers/direct-input.ts`](../src/providers/direct-input.ts) supplies the shared direct-input check.
+[`src/providers/direct-input.ts`](../src/providers/direct-input.ts) requires direct interactive input for the Claude bridge and tracks fresh input for ACP runtimes.
 ACP adapters receive the fresh user prompt with optional bounded catch-up context from the current Pi branch.
 The bridge uses Pi's transcript and tools for the current human-initiated turn.
-Claude ACP sends no tools, system prompt or metadata override.
+Claude ACP sends no tool or system-prompt override.
+Its only session metadata disables bypass availability.
 Native runtime modes remain user-selectable.
 
 ## Profile and resources

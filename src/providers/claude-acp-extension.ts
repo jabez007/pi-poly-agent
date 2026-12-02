@@ -10,7 +10,6 @@ import {
 	CODEX_ACP_PROVIDER,
 	assertInvocationEnvironment,
 	assertRequest,
-	directOnlyProvider,
 } from "../policy.ts";
 import {
 	loadPolicy,
@@ -189,16 +188,6 @@ function registerAcp(
 		context = ctx;
 		if (!allowed(ctx)) return;
 		try {
-			if (
-				directOnlyProvider(provider) &&
-				!(await ctx.ui.confirm(
-					`Start ${name}?`,
-					"This starts the native authenticated runtime. Continue?",
-				))
-			) {
-				ctx.ui.notify("Runtime startup declined. Prompt not sent.", "info");
-				return;
-			}
 			if (!allowed(ctx)) return;
 			session?.close();
 			session = createSession(ctx);
