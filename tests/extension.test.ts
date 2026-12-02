@@ -185,6 +185,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		requests,
 		notices,
 		confirmations,
+		handlers,
 		fire,
 		assistant,
 		codex,
@@ -213,6 +214,23 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		},
 	};
 }
+
+for (const provider of ["claude-acp", "codex-acp", "antigravity-acp"])
+	test(`${provider} compaction reports the ACP refusal without opening a checkpoint dialog`, async (t) => {
+		const f = await switchingFixture(t, provider);
+		const result = await f.handlers.get("session_before_compact")![0](
+			{ reason: "manual", willRetry: false },
+			f.context,
+		);
+		assert.deepEqual(result, { cancel: true });
+		assert.ok(
+			f.notices.includes(
+				"Compaction canceled. ACP models cannot be compacted. Switch to a native Pi model.",
+			),
+		);
+		assert.deepEqual(f.confirmations, []);
+		assert.equal(f.starts(), 0);
+	});
 
 for (const [name, providerId] of [
 	["Claude", "claude-acp"],

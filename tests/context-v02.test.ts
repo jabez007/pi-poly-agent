@@ -207,7 +207,26 @@ test("memory transport failure is reported to its caller", async () => {
 	await assert.rejects(memory.recall("architecture"));
 });
 
-test("manual compaction allows ACP runtimes only with a reviewed checkpoint and never authorizes the bridge or replay", async () => {
+for (const provider of ["codex-acp", "claude-acp", "antigravity-acp"])
+	test(`${provider} compaction refuses before checkpoint confirmation or storage`, async () => {
+		let confirmations = 0;
+		let saves = 0;
+		const allowed = await checkpointBeforeCompaction(
+			{ manual: true, willRetry: false, interactive: true, provider, memoryEnabled: true, handoff },
+			async () => {
+				confirmations++;
+				return true;
+			},
+			async () => {
+				saves++;
+			},
+		);
+		assert.equal(allowed, false);
+		assert.equal(confirmations, 0);
+		assert.equal(saves, 0);
+	});
+
+test("manual compaction requires a reviewed checkpoint for Pi models and never authorizes the bridge or replay", async () => {
 	const input = {
 		manual: true,
 		willRetry: false,
@@ -217,7 +236,7 @@ test("manual compaction allows ACP runtimes only with a reviewed checkpoint and 
 		handoff,
 	};
 	let saves = 0;
-	for (const provider of ["openai-codex", "codex-acp", "antigravity-acp", "claude-acp"])
+	for (const provider of ["openai-codex", "kimi-coding", "zai", "custom-compatible"])
 		assert.equal(
 			await checkpointBeforeCompaction(
 				{ ...input, provider },

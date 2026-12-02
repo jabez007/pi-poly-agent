@@ -93,6 +93,9 @@ A new ACP session receives selected context from the whole branch.
 A restored or already-used session receives only turns after that provider's last non-error assistant message.
 `/handoff`, `/handoff-use` and `/memory-save` remain available for curated context.
 
+Manual `/compact` is refused for ACP models before checkpoint confirmation or storage.
+Switch to a native Pi model to compact.
+
 The Pi thinking selector is not mapped to ACP reasoning effort; the native runtime keeps its own reasoning configuration.
 
 ## Claude modes

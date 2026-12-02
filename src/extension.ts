@@ -16,6 +16,7 @@ import {
 	ACP_PROVIDER,
 	BRIDGE_PROVIDER,
 	assertRequest,
+	isAcpProvider,
 	guardedProvider,
 	providerStatus,
 } from "./policy.ts";
@@ -271,7 +272,9 @@ export default async function polyExtension(
 		);
 		if (!allowed) {
 			context.ui.notify(
-				"Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
+				isAcpProvider(context.model?.provider || "")
+					? "Compaction canceled. ACP models cannot be compacted. Switch to a native Pi model."
+					: "Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
 				"warning",
 			);
 			return { cancel: true };

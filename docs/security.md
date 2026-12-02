@@ -54,7 +54,9 @@ The bridge may continue Pi tool results within that human-initiated turn.
 Turn completion, model changes and session changes clear the authorization.
 Generated handoffs only populate the editor.
 Automatic compaction, retries and cache warming remain disabled in the managed profile.
-Manual compaction requires a confirmed MemPalace checkpoint and is unavailable for the Claude bridge.
+Manual compaction for native Pi models requires a confirmed MemPalace checkpoint.
+ACP models and the Claude bridge cannot be compacted.
+ACP compaction is refused before checkpoint confirmation or storage.
 
 Trusted native Pi extensions execute with the host process's privileges.
 Poly does not sandbox that code.

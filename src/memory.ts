@@ -9,7 +9,7 @@ import {
 } from "./memory-context.ts";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { directOnlyProvider } from "./policy.ts";
+import { directOnlyProvider, isAcpProvider } from "./policy.ts";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -269,6 +269,7 @@ export async function checkpointBeforeCompaction(
 		input.willRetry ||
 		!input.interactive ||
 		directOnlyProvider(input.provider) ||
+		isAcpProvider(input.provider) ||
 		!input.memoryEnabled ||
 		!input.handoff
 	)

@@ -43,13 +43,13 @@ export function isClaudeProvider(provider: string): boolean {
 export function directOnlyProvider(provider: string): boolean {
 	return provider === BRIDGE_PROVIDER;
 }
-export function delegationProvider(provider: string): boolean {
+export function isAcpProvider(provider: string): boolean {
 	return (
-		provider === CLAUDE_ACP_PROVIDER ||
-		provider === CODEX_ACP_PROVIDER ||
-		provider === ACP_PROVIDER ||
-		NATIVE_PROVIDERS.some((id) => id === provider)
+		provider === CLAUDE_ACP_PROVIDER || provider === CODEX_ACP_PROVIDER || provider === ACP_PROVIDER
 	);
+}
+export function delegationProvider(provider: string): boolean {
+	return isAcpProvider(provider) || NATIVE_PROVIDERS.some((id) => id === provider);
 }
 export function providerStatus(provider: string, policy: Policy): string {
 	if (isClaudeProvider(provider)) {
