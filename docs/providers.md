@@ -42,6 +42,13 @@ On Linux x64, the bundled Codex platform package occupies about 429 MiB, and `np
 Run `codex login` yourself before Codex discovery.
 Run `claude auth login` yourself before Claude discovery.
 Run `agy` yourself and sign in before Gemini discovery.
+Poly's live Gemini checks used official `agy` 1.5.21.
+Its ACP session offered `default`, `accept-edits`, `auto` and `plan`.
+A runtime whose ACP session does not offer `auto` cannot start Gemini delegates.
+When that mode is missing, Poly reports:
+
+> ACP session initialization failed. Check the executable, native login and requested mode "auto".
+
 The [Antigravity ACP documentation](https://antigravity.google/docs/ide/extensions/acp/) describes reuse of cached native credentials.
 Poly does not start client-side login, Console login or provider-routing methods for these adapters.
 Missing native login produces guidance naming the native login command.
@@ -67,7 +74,6 @@ Poly uses the configured `codex` executable through `CODEX_PATH`, rather than th
 Interactive Gemini uses `default`.
 Launcher-owned Gemini delegates use `auto`.
 The ACP runtime must offer the selected mode or startup is refused.
-The generic session-initialization error names the requested mode.
 Antigravity's [auto mode documentation](https://antigravity.google/docs/cli/headless#permissions-in-headless-mode) describes workspace edits and safe commands as automatic, with approval for outside-workspace writes and risky or irreversible actions.
 Gemini's `auto` can run network commands without Codex's `workspace-write` approval, as shown by the [live delegate checks](herdr.md#hand-a-task-to-another-model).
 Native permission settings determine which actions ask.
