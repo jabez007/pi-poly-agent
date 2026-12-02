@@ -216,16 +216,16 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 }
 
 for (const provider of ["claude-acp", "codex-acp", "antigravity-acp"])
-	test(`${provider} compaction reports the ACP refusal without opening a checkpoint dialog`, async (t) => {
+	test(`${provider} compaction without memory or handoff cancels before opening a checkpoint dialog`, async (t) => {
 		const f = await switchingFixture(t, provider);
 		const result = await f.handlers.get("session_before_compact")![0](
-			{ reason: "manual", willRetry: false },
+			{ reason: "manual", willRetry: false, preparation: { isSplitTurn: false } },
 			f.context,
 		);
 		assert.deepEqual(result, { cancel: true });
 		assert.ok(
 			f.notices.includes(
-				"Compaction canceled. ACP models cannot be compacted. Switch to a native Pi model.",
+				"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
 			),
 		);
 		assert.deepEqual(f.confirmations, []);

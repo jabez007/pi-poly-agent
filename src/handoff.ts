@@ -1,5 +1,10 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { validateHandoff, type Handoff } from "./memory.ts";
+import { isAcpProvider } from "./policy.ts";
+import type {
+	SessionEntry,
+	SessionBeforeCompactEvent,
+	SessionBeforeCompactResult,
+} from "@earendil-works/pi-coding-agent";
+import { validateHandoff, checkpointBeforeCompaction, type Handoff } from "./memory.ts";
 
 function entryForm(value: string): string {
 	return value.replace(/\r\n?|\n/g, " ").trim();
@@ -125,4 +130,28 @@ export function parseHandoffMarkdown(text: string, provenance: Handoff["provenan
 		hypotheses: get("Hypotheses"),
 		provenance,
 	});
+}
+
+/** A reviewed handoff replaces complete older turns, not an unfinished turn prefix. */
+export async function compactReviewedHandoff(
+	input: Parameters<typeof checkpointBeforeCompaction>[0] & {
+		preparation: Pick<
+			SessionBeforeCompactEvent["preparation"],
+			"firstKeptEntryId" | "tokensBefore" | "isSplitTurn"
+		>;
+	},
+	confirm: () => Promise<boolean>,
+	save: (handoff: Handoff) => Promise<void>,
+): Promise<SessionBeforeCompactResult> {
+	const acp = isAcpProvider(input.provider);
+	if (acp && input.preparation.isSplitTurn) return { cancel: true };
+	if (!(await checkpointBeforeCompaction(input, confirm, save))) return { cancel: true };
+	if (!acp) return {};
+	return {
+		compaction: {
+			summary: handoffMarkdown(input.handoff!),
+			firstKeptEntryId: input.preparation.firstKeptEntryId,
+			tokensBefore: input.preparation.tokensBefore,
+		},
+	};
 }

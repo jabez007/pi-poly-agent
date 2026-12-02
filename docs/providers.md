@@ -93,8 +93,11 @@ A new ACP session receives selected context from the whole branch.
 A restored or already-used session receives only turns after that provider's last non-error assistant message.
 `/handoff`, `/handoff-use` and `/memory-save` remain available for curated context.
 
-Manual `/compact` is refused for ACP models before checkpoint confirmation or storage.
-Switch to a native Pi model to compact.
+Manual ACP `/compact` requires MemPalace, a reviewed `/handoff` and your checkpoint confirmation.
+After saving the checkpoint, Poly uses that handoff as Pi's compaction summary without prompting the runtime.
+Split-turn ACP compaction is refused before saving because the handoff does not summarize an unfinished turn prefix.
+Compaction shortens Pi's local history and its catch-up context; the native ACP session keeps its own context.
+Native Pi models keep Pi's summarizer, and the Claude bridge remains refused.
 
 The Pi thinking selector is not mapped to ACP reasoning effort; the native runtime keeps its own reasoning configuration.
 

@@ -1,7 +1,12 @@
 import { registerDelegateResult, registerDelegatePermissions } from "./herdr-resume.ts";
 import { registerHerdr } from "./herdr.ts";
 import { doctor, formatDoctor } from "./doctor.ts";
-import { draftHandoff, handoffMarkdown, parseHandoffMarkdown } from "./handoff.ts";
+import {
+	draftHandoff,
+	handoffMarkdown,
+	parseHandoffMarkdown,
+	compactReviewedHandoff,
+} from "./handoff.ts";
 import { registerClaudeBridge } from "./providers/claude.ts";
 import {
 	registerClaudeAcp,
@@ -28,7 +33,6 @@ import {
 	ProjectMemory,
 	projectIdentity,
 	checkpointDigest,
-	checkpointBeforeCompaction,
 	validateHandoff,
 	type Handoff,
 	type MemoryTransport,
@@ -253,9 +257,10 @@ export default async function polyExtension(
 		},
 	});
 	pi.on("session_before_compact", async (event, context) => {
-		const allowed = await checkpointBeforeCompaction(
+		const result = await compactReviewedHandoff(
 			{
 				manual: event.reason === "manual",
+				preparation: event.preparation,
 				willRetry: event.willRetry,
 				interactive: context.hasUI && context.mode === "tui",
 				provider: context.model?.provider || "",
@@ -265,22 +270,24 @@ export default async function polyExtension(
 			() =>
 				context.ui.confirm(
 					"Checkpoint before compaction?",
-					"Persist the reviewed /handoff to MemPalace, then allow this manual compaction? Automatic replay stays disabled.",
+					isAcpProvider(context.model?.provider || "")
+						? "Save the reviewed /handoff to MemPalace, then use it to replace older turns in Pi history? The native runtime keeps its context."
+						: "Persist the reviewed /handoff to MemPalace, then allow this manual compaction? Automatic replay stays disabled.",
 				),
 			async (h) => {
 				memoryTransport ??= await connectMemPalace();
 				await new ProjectMemory(memoryTransport, projectIdentity(context.cwd).wing).save(h);
 			},
 		);
-		if (!allowed) {
+		if (result.cancel) {
 			context.ui.notify(
 				isAcpProvider(context.model?.provider || "")
-					? "Compaction canceled. ACP models cannot be compacted. Switch to a native Pi model."
+					? "Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace."
 					: "Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
 				"warning",
 			);
-			return { cancel: true };
 		}
+		return result;
 	});
 	pi.on("session_shutdown", async () => {
 		await memoryTransport?.close();

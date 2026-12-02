@@ -9,7 +9,12 @@ import {
 	renderMemory,
 	type MemoryRecord,
 } from "../src/memory-context.ts";
-import { draftHandoff, handoffMarkdown, parseHandoffMarkdown } from "../src/handoff.ts";
+import {
+	draftHandoff,
+	handoffMarkdown,
+	parseHandoffMarkdown,
+	compactReviewedHandoff,
+} from "../src/handoff.ts";
 import { type Handoff, ProjectMemory, checkpointBeforeCompaction } from "../src/memory.ts";
 
 const handoff: Handoff = {
@@ -208,7 +213,7 @@ test("memory transport failure is reported to its caller", async () => {
 });
 
 for (const provider of ["codex-acp", "claude-acp", "antigravity-acp"])
-	test(`${provider} compaction refuses before checkpoint confirmation or storage`, async () => {
+	test(`${provider} compaction confirms and saves a reviewed checkpoint`, async () => {
 		let confirmations = 0;
 		let saves = 0;
 		const allowed = await checkpointBeforeCompaction(
@@ -221,9 +226,9 @@ for (const provider of ["codex-acp", "claude-acp", "antigravity-acp"])
 				saves++;
 			},
 		);
-		assert.equal(allowed, false);
-		assert.equal(confirmations, 0);
-		assert.equal(saves, 0);
+		assert.equal(allowed, true);
+		assert.equal(confirmations, 1);
+		assert.equal(saves, 1);
 	});
 
 test("manual compaction requires a reviewed checkpoint for Pi models and never authorizes the bridge or replay", async () => {
@@ -277,3 +282,85 @@ test("manual compaction requires a reviewed checkpoint for Pi models and never a
 		false,
 	);
 });
+
+for (const provider of ["claude-acp", "codex-acp", "antigravity-acp", "openai-codex"]) {
+	test(`${provider} compaction supplies a reviewed summary only for ACP after confirmation and saving`, async () => {
+		const calls: string[] = [];
+		const result = await compactReviewedHandoff(
+			{
+				manual: true,
+				willRetry: false,
+				interactive: true,
+				provider,
+				memoryEnabled: true,
+				handoff,
+				preparation: {
+					firstKeptEntryId: "keep-this-entry",
+					tokensBefore: 54321,
+					isSplitTurn: false,
+				},
+			},
+			async () => {
+				calls.push("confirm");
+				return true;
+			},
+			async (h) => {
+				assert.deepEqual(h, handoff);
+				calls.push("save");
+			},
+		);
+		assert.deepEqual(calls, ["confirm", "save"]);
+		assert.deepEqual(
+			result,
+			provider === "openai-codex"
+				? {}
+				: {
+						compaction: {
+							summary: handoffMarkdown(handoff),
+							firstKeptEntryId: "keep-this-entry",
+							tokensBefore: 54321,
+						},
+					},
+		);
+	});
+}
+for (const scenario of [
+	"decline",
+	"failed-save",
+	"no-handoff",
+	"memory-off",
+	"split-turn",
+	"automatic",
+	"bridge",
+]) {
+	test(`reviewed compaction ${scenario} cancels without a compaction result`, async () => {
+		let confirmations = 0,
+			saves = 0;
+		const result = await compactReviewedHandoff(
+			{
+				manual: scenario !== "automatic",
+				willRetry: false,
+				interactive: true,
+				provider: scenario === "bridge" ? "claude-bridge" : "claude-acp",
+				memoryEnabled: scenario !== "memory-off",
+				handoff: scenario === "no-handoff" ? undefined : handoff,
+				preparation: {
+					firstKeptEntryId: "keep",
+					tokensBefore: 40000,
+					isSplitTurn: scenario === "split-turn",
+				},
+			},
+			async () => {
+				confirmations++;
+				return scenario !== "decline";
+			},
+			async () => {
+				saves++;
+				if (scenario === "failed-save") throw new Error("Fixture save failure");
+			},
+		);
+		assert.deepEqual(result, { cancel: true });
+		assert.equal(confirmations, ["decline", "failed-save"].includes(scenario) ? 1 : 0);
+		assert.equal(saves, scenario === "failed-save" ? 1 : 0);
+	});
+}
