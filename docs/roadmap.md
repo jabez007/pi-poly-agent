@@ -1,27 +1,43 @@
 # Roadmap
 
-## v0.10.0
+## v0.16.0
 
-The supported scope is several models and runtimes in one Pi session.
-Native Codex, Kimi and Z.AI remain available.
-Pi is pinned to 1.7.0.
-Opt-in Codex ACP runs the Codex agent through its native login alongside Pi's `openai-codex` provider.
-Claude ACP is the default Claude mode; the bridge remains opt-in.
-Gemini uses official Antigravity ACP.
-Context handoffs remain user-reviewed, with optional MemPalace storage.
-Native Pi owns resource loading and configuration.
-Poly reports its own Herdr state and launcher resume command.
-Workers, worktrees, review gates, agent recipes and workflow execution have been removed.
+Poly runs several models and runtimes in one Pi 1.7.0 session.
+Native `openai-codex`, `kimi-coding` and `zai` use Pi's agent loop.
+Opt-in `codex-acp`, `claude-acp` and `antigravity-acp` use the native agents' loops and login.
+Claude ACP is the default Claude mode; `claude-bridge` remains an opt-in direct-only alternative.
+Profile-configured `acpAgents` run other local agents as `acp-<id>`, including the tested OpenCode example.
+Pi's native `opencode` and `opencode-go` providers remain available for Pi's tools and loop.
+See [provider configuration](providers.md) for the differences and activation settings.
+
+ACP `/compact` and summarized `/tree` navigation open the reviewed-handoff editor when a covering handoff is missing.
+Compaction requires a confirmed MemPalace checkpoint; tree navigation retains the old branch without one.
+Herdr manages panes and workspaces.
+Poly reports state and its launcher resume command, delegates tasks and attempts to cancel a parent's recent unfinished children on Pi quit.
+Forced termination can interrupt cleanup.
+Poly has no worker sandbox, review gate or workflow engine.
+
+## Recorded live checks
+
+These are individual qualification results, not a claim of complete coverage.
+
+| Runtime or integration | Version used                                                           | Observed check                                                                                                                                                                                                                                                                              |
+| ---------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude ACP             | Claude Code 2.1.333                                                    | `auto` wrote outside the workspace and used the network without asking; an `acceptEdits` outside-directory write asked. See [delegate checks](herdr.md#hand-a-task-to-another-model).                                                                                                       |
+| Gemini ACP             | `agy` 1.5.21                                                           | The session offered `default`, `accept-edits`, `auto` and `plan`; delegate network and temporary-directory writes ran without asking, while caller-checkout and home-directory writes asked. See [Gemini setup](providers.md) and [delegate checks](herdr.md#hand-a-task-to-another-model). |
+| Generic OpenCode ACP   | OpenCode 1.18.29, Pi 1.7.0                                             | `opencode/big-pickle` created a workspace file and ran `cat` without asking; the session reported no modes. See [OpenCode](providers.md#opencode).                                                                                                                                          |
+| Reviewed ACP summaries | Pi 1.7.0, Claude Code 2.1.335, Codex CLI 0.171.0, Codex adapter 2.12.1 | The v0.16.0 manual session-API run reviewed and saved a one-step compaction, then sent its summary to Codex in catch-up; a Claude tree navigation reviewed a summary without another checkpoint.                                                                                            |
+| Parent quit cleanup    | Herdr 0.9.5, Pi 1.7.0, native Kimi `k3`                                | `/quit` closed a child waiting for Pi tool approval and retained its record; closing the parent pane left the second child running.                                                                                                                                                         |
+| Git review extension   | `pi-git-diff` 0.1.1, Pi 1.7.0                                          | The extension loaded without a Poly command clash. See [review changes](herdr.md#review-changes).                                                                                                                                                                                           |
 
 ## Qualification still pending
 
-The automated suite uses mocked providers, local protocol fixtures and native Pi resource fixtures.
-It does not establish live subscription compatibility or Anthropic endorsement.
-Live Claude, Gemini, Codex, Kimi and Z.AI usage needs separate owner testing.
-Codex ACP 2.12.1 can initially report `unknown` while reading a native login.
-Poly waits up to five seconds for that status to resolve and proceeds only when authenticated.
-A supervised restart with Herdr 0.9.5 and Poly commit `212c0e9` restored the same Pi session through `poly launch` using a temporary profile and no provider authentication.
-Daily use with authenticated models still needs owner testing.
+The automated suite uses fake agents, fake Herdr and local protocol fixtures.
+The v0.16.0 summary checks used Pi's session API with real models, not keyboard-driven TUI navigation.
+They used owned synthetic history in addition to two real prompts to reach the compaction threshold.
+This release has no new live Z.AI or Claude bridge check.
+Generic agents other than the OpenCode example need their own live qualification.
+Daily authenticated use across reloads, model switches and Herdr restoration still needs owner testing.
 
-The next useful work is supervised provider qualification and reporting concrete model-switching or handoff failures.
-No additional orchestration engine is planned here.
+Continue supervised qualification of those paths and report concrete model-switching, delegation or reviewed-context failures.
+Keep pane and workspace management in Herdr rather than adding another orchestration engine.
