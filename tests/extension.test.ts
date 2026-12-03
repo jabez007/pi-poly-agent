@@ -887,13 +887,13 @@ async function compactionFixture(t: TestContext, provider: string, layout = "fre
 	f.policy.memory.enabled = true;
 	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
 	await f.reload();
-	const compact = () =>
+	const compact = (boundary = layout === "missing-boundary" ? "absent" : firstKeptEntryId) =>
 		f.handlers.get("session_before_compact")![0](
 			{
 				reason: "manual",
 				willRetry: false,
 				preparation: {
-					firstKeptEntryId: layout === "missing-boundary" ? "absent" : firstKeptEntryId,
+					firstKeptEntryId: boundary,
 					tokensBefore: 60000,
 					isSplitTurn: false,
 				},
@@ -959,3 +959,29 @@ test("ACP compaction uses the latest branch handoff rather than its older cached
 	assert.equal(result.compaction.summary, handoffMarkdown(reviewed));
 	assert.equal(f.saves.length, 1);
 });
+
+for (const kind of ["custom_message", "branch_summary", "custom"]) {
+	test(`ACP compaction checks projected ${kind} entries after the handoff`, async (t) => {
+		const f = await compactionFixture(t, "claude-acp");
+		const reviewedId = f.branch
+			.getBranch()
+			.findLast((entry) => entry.type === "custom" && entry.customType === "poly-handoff")!.id;
+		f.branch.branch(reviewedId);
+		if (kind === "custom_message")
+			f.branch.appendCustomMessageEntry("other-extension", "Unreviewed extension text", true);
+		else if (kind === "branch_summary")
+			f.branch.branchWithSummary(reviewedId, "Unreviewed branch summary");
+		else f.branch.appendCustomEntry("other-extension-state", { counter: 1 });
+		const boundary = f.branch.appendMessage({ role: "user", content: "Kept task", timestamp: 1 });
+		const result = await f.compact(boundary);
+		if (kind === "custom") {
+			assert.equal(result.compaction.summary, handoffMarkdown(f.reviewed));
+			assert.equal(f.saves.length, 1);
+			return;
+		}
+		assert.deepEqual(f.confirmations, [], `${kind} must refuse before confirmation`);
+		assert.deepEqual(f.saves, []);
+		assert.deepEqual(result, { cancel: true });
+		assert.match(f.notices.at(-1)!, /Run \/handoff again/);
+	});
+}

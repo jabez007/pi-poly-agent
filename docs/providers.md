@@ -95,7 +95,7 @@ A restored or already-used session receives only turns after that provider's las
 `/handoff`, `/handoff-use` and `/memory-save` remain available for curated context.
 
 Manual ACP `/compact` requires MemPalace, a reviewed `/handoff` and your checkpoint confirmation.
-The handoff must be newer than every message the compaction replaces.
+The handoff must be newer than everything the compaction replaces that Pi sends to the model, including extension messages and branch summaries.
 If it is out of date or its branch boundary is missing, Poly refuses before confirmation or saving and tells you to run `/handoff` again.
 After saving the checkpoint, Poly uses that handoff as Pi's compaction summary without prompting the runtime.
 Split-turn ACP compaction is refused before saving because the handoff does not summarize an unfinished turn prefix.

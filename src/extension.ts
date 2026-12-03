@@ -18,7 +18,12 @@ import {
 import { CLAUDE_ACP_PROVIDER, CODEX_ACP_PROVIDER, claudeMode, NATIVE_PROVIDERS } from "./policy.ts";
 import { directPrompts } from "./providers/direct-input.ts";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
-import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import {
+	sessionEntryToContextMessages,
+	type ExtensionAPI,
+	type ExtensionContext,
+	type SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 import {
 	ACP_PROVIDER,
 	BRIDGE_PROVIDER,
@@ -322,7 +327,12 @@ function reviewedCompactionHandoff(
 	const keptIndex = branch.findIndex((entry) => entry.id === firstKeptEntryId);
 	if (handoffIndex < 0 || keptIndex < 0) return;
 	// Only messages being replaced must be covered; newer kept turns remain in Pi's history.
-	if (branch.slice(handoffIndex + 1, keptIndex).some((entry) => entry.type === "message")) return;
+	if (
+		branch
+			.slice(handoffIndex + 1, keptIndex)
+			.some((entry) => sessionEntryToContextMessages(entry).length > 0)
+	)
+		return;
 	const entry = branch[handoffIndex];
 	try {
 		return entry.type === "custom" ? validateHandoff(entry.data) : undefined;
