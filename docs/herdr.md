@@ -159,8 +159,8 @@ Non-launch Pi package commands clear any delegate-result marker inherited from t
 
 ## Hand a task to another model
 
-Ask Claude, for example: "Have Codex inspect the failing test in another pane, then read its answer."
-Give it the desired Codex model ID; the commands are:
+Ask Claude, for example: "Have Codex ACP inspect the failing test in another pane, then read its answer."
+Give it the desired Codex ACP model ID; the commands are:
 
 ```bash
 poly delegate --model codex-acp/<model-id> "Inspect the failing test and report the cause without changing files."
@@ -191,17 +191,17 @@ The socket hash separates identical pane IDs on different Herdr servers.
 Choosing a different destination with `--profile` does not raise the caller's ceiling.
 A missing pane file means an outside caller with `full`; an unsafe or malformed file refuses delegation.
 
-| Parent level | Parent modes                                                                                | Claude child                          | Gemini child   | Codex ACP child   |
-| ------------ | ------------------------------------------------------------------------------------------- | ------------------------------------- | -------------- | ----------------- |
-| `ask`        | Claude and Gemini `default` or `plan`, Codex `read-only`, native Poly models, unknown modes | `default`                             | `default`      | `read-only`       |
-| `edits`      | Claude `acceptEdits`, Gemini `accept-edits`                                                 | `acceptEdits`                         | `accept-edits` | `read-only`       |
-| `auto`       | Claude or Gemini `auto`, Codex `workspace-write`                                            | `auto`, falling back to `acceptEdits` | `auto`         | `workspace-write` |
-| `full`       | Caller outside a Poly pane                                                                  | Same as `auto`                        | Same as `auto` | Same as `auto`    |
+| Parent level | Parent modes                                                                                | Claude child                          | Gemini child   | Codex ACP child   | Native child |
+| ------------ | ------------------------------------------------------------------------------------------- | ------------------------------------- | -------------- | ----------------- | ------------ |
+| `ask`        | Claude and Gemini `default` or `plan`, Codex `read-only`, native Poly models, unknown modes | `default`                             | `default`      | `read-only`       | `ask`        |
+| `edits`      | Claude `acceptEdits`, Gemini `accept-edits`                                                 | `acceptEdits`                         | `accept-edits` | `read-only`       | `ask`        |
+| `auto`       | Claude or Gemini `auto`, Codex `workspace-write`                                            | `auto`, falling back to `acceptEdits` | `auto`         | `workspace-write` | `ask`        |
+| `full`       | Caller outside a Poly pane                                                                  | Same as `auto`                        | Same as `auto` | Same as `auto`    | `ask`        |
 
 Native Poly models use `ask` because Poly requires approval for each Pi tool call.
 An unset model also counts as `ask`.
-Native targets are refused below `full`, before creating a pane or delegate record.
-Choose an ACP target from a Poly pane.
+Native targets start at `ask` at every parent level because Poly asks before each Pi tool call.
+They cannot finish a task that uses tools unattended; someone must approve each tool call in the child pane.
 A Claude ACP parent in `default` starts asking children; select `auto` with `/poly-claude-mode auto` before starting a delegate to permit unattended actions allowed by that mode.
 Changing the parent mode later does not change a running child.
 A person in the child pane may still choose any offered mode with `/poly-claude-mode`.

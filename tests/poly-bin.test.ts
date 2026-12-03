@@ -13,7 +13,7 @@ import {
 	statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname, resolve, basename } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -38,9 +38,14 @@ test("delegate ceilings distinguish equal pane IDs in different Herdr servers", 
 		parentStateFile(f.profile, f.env.HERDR_SOCKET_PATH!),
 		JSON.stringify({ pid: process.pid, provider: "claude-acp", level: "ask" }),
 	);
-	const refused = await f.run(["--model", "openai-codex/fixture", "hello"]);
-	assert.equal(refused.code, 1);
-	assert.deepEqual(f.calls(), []);
+	const inside = await f.run(["--model", "openai-codex/fixture", "hello"]);
+	assert.equal(inside.code, 0, inside.stderr);
+	assert.equal(
+		JSON.parse(
+			readFileSync(join(f.profile, "delegates", inside.stdout.trim(), "record.json"), "utf8"),
+		).ceiling,
+		"ask",
+	);
 	f.env.HERDR_SOCKET_PATH = join(f.root, "other-server.sock");
 	const outside = await f.run(["--model", "openai-codex/fixture", "hello"]);
 	assert.equal(outside.code, 0, outside.stderr);
@@ -66,10 +71,12 @@ test("delegate keeps the caller ceiling when an explicit destination profile is 
 		"openai-codex/fixture",
 		"hello",
 	]);
-	assert.equal(result.code, 1, result.stdout);
-	assert.match(result.stderr, /Parent permission level ask/);
-	assert.deepEqual(f.calls(), []);
-	assert.equal(existsSync(join(destination, "delegates")), false);
+	assert.equal(result.code, 0, result.stderr);
+	const record = JSON.parse(
+		readFileSync(join(destination, "delegates", result.stdout.trim(), "record.json"), "utf8"),
+	);
+	assert.equal(record.ceiling, "ask");
+	assert.deepEqual(f.calls().at(-1), ["agent", "prompt", record.pane, "hello"]);
 });
 
 test("poly bin reaches the existing CLI from outside the checkout", (t) => {
@@ -620,7 +627,7 @@ for (const timing of ["before waiting", "during polling"]) {
 	});
 }
 
-test("delegate refuses native targets under an ask ceiling before creating anything", async (t) => {
+test("delegate starts a native target under an ask ceiling and records the parent level", async (t) => {
 	const f = await delegateFixture(t);
 	const dir = join(f.profile, "delegates");
 	mkdirSync(dir);
@@ -629,12 +636,11 @@ test("delegate refuses native targets under an ask ceiling before creating anyth
 		JSON.stringify({ pid: process.pid, provider: "claude-acp", level: "ask" }),
 	);
 	const result = await f.run(["--model", "openai-codex/fixture", "say hello"]);
-	assert.equal(result.code, 1, result.stdout);
-	assert.match(result.stderr, /Parent permission level ask.*ACP target.*parent.*mode/);
-	assert.deepEqual(f.calls(), []);
-	assert.deepEqual(fs.readdirSync(dir), [
-		basename(parentStateFile(f.profile, f.env.HERDR_SOCKET_PATH!)),
-	]);
+	assert.equal(result.code, 0, result.stderr);
+	const record = JSON.parse(readFileSync(join(dir, result.stdout.trim(), "record.json"), "utf8"));
+	assert.equal(record.model, "openai-codex/fixture");
+	assert.equal(record.ceiling, "ask");
+	assert.deepEqual(f.calls().at(-1), ["agent", "prompt", record.pane, "say hello"]);
 });
 
 for (const kind of ["missing", "malformed", "symlink", "outside"]) {

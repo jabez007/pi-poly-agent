@@ -108,7 +108,8 @@ Only `poly delegate` sends terminal input, and only to the new pane it created.
 The state reporter sends no terminal input.
 Delegation targets are `openai-codex`, `codex-acp`, `claude-acp`, `antigravity-acp`, `kimi-coding` and `zai`, with activation and coding-plan policy checks.
 The Claude bridge is refused as a target.
-Native targets require `full`; native Poly parents use `ask` because managed tool calls need approval.
+Native targets are accepted at every parent level and start at `ask` because Poly requires approval for each Pi tool call.
+Someone must approve those calls in the child pane before a native delegate can finish.
 ACP targets use the [parent ceiling mappings](herdr.md#hand-a-task-to-another-model).
 The ceiling is fixed at creation and does not constrain later mode choices by a person in the child pane.
 A missing pane state file gives an outside caller `full`; unsafe or malformed state is refused.

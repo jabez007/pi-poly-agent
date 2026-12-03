@@ -11,7 +11,6 @@ import {
 } from "../src/herdr-resume.ts";
 import {
 	CODEX_ACP_PROVIDER,
-	NATIVE_PROVIDERS,
 	isGenericAcpProvider,
 	AcpConfigurationError,
 	delegationProvider,
@@ -247,7 +246,7 @@ class DelegateError extends Error {}
 const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] "<task>"
 Creates a new Herdr pane, launches Poly and sends the task after native Pi is idle.
 Targets: openai-codex, kimi-coding, zai, codex-acp, antigravity-acp, claude-acp; their existing policy checks apply.
-Parent permission ceilings cap ACP startup modes. Native targets require full; Poly native panes use ask.
+Parent permission ceilings cap ACP startup modes. Native targets always ask before each Pi tool call.
 Only panes created by this command receive input. A blocked startup needs your answer in that pane.
 Prints a delegate ID immediately after submitting the task; it does not wait for the answer.
 poly delegate wait <id> [--timeout <seconds>]
@@ -457,13 +456,6 @@ async function startDelegate(args: string[], profile: string, project: string): 
 	} catch (error) {
 		throw new DelegateError((error as Error).message);
 	}
-	if (
-		ceiling !== "full" &&
-		NATIVE_PROVIDERS.includes(input.model.split("/")[0] as (typeof NATIVE_PROVIDERS)[number])
-	)
-		throw new DelegateError(
-			`Parent permission level ${ceiling} cannot start a native target. Native targets need a full caller outside Poly. Choose an ACP target or switch the parent permission mode to adjust its ACP ceiling.`,
-		);
 	const child = await createDelegatePane(project, input.branch);
 	const record = newDelegateRecord(profile, child.pane, input.model, ceiling);
 	const launch = [

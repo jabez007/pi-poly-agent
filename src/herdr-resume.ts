@@ -140,7 +140,8 @@ const MODE_LEVELS = new Map<string, Map<string, PermissionLevel>>([
 ]);
 
 export function permissionLevel(provider: string, mode?: string): PermissionLevel {
-	// Poly asks for every native Pi tool call. Unknown modes also fail closed to ask.
+	// Native targets start at ask regardless of the parent ceiling: Poly approves each Pi tool call.
+	// Unknown modes also fail closed to ask.
 	return MODE_LEVELS.get(provider)?.get(mode || "") ?? "ask";
 }
 
