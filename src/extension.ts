@@ -41,7 +41,7 @@ import {
 	ProjectMemory,
 	projectIdentity,
 	checkpointDigest,
-	checkpointRequirementsMet,
+	checkpointConditionsMet,
 	validateHandoff,
 	type Handoff,
 	type MemoryTransport,
@@ -171,50 +171,58 @@ export default async function polyExtension(
 			);
 		},
 	});
+	async function reviewHandoff(context: ExtensionContext, previous?: Handoff) {
+		if (!context.hasUI) return;
+		try {
+			const project = projectIdentity(context.cwd);
+			const provenance = {
+				session: context.sessionManager.getSessionId(),
+				project: project.wing,
+				revision: project.revision,
+				provider: context.model?.provider || "unknown",
+				createdAt: new Date().toISOString(),
+			};
+			const draft = draftHandoff(
+				context.sessionManager.getBranch(),
+				provenance,
+				recalled,
+				previous,
+			);
+			const edited = await context.ui.editor(
+				"Review handoff: facts use text | source. Agent summaries remain unverified.",
+				handoffMarkdown(draft),
+			);
+			if (!edited) return;
+			const next = parseHandoffMarkdown(edited, provenance);
+			if (
+				!(await context.ui.confirm(
+					"Keep this checkpoint?",
+					"Confirm the preview has no credentials, confidential content, or private provider state.",
+				))
+			)
+				return;
+			return next;
+		} catch {
+			context.ui.notify(
+				"Checkpoint refused. Keep it within 24 KB, use valid sections, and remove sensitive content.",
+				"error",
+			);
+		}
+	}
+	function keepHandoff(next: Handoff) {
+		handoff = next;
+		pi.appendEntry("poly-handoff", next);
+	}
 	pi.registerCommand("handoff", {
 		description: "Prepare a structured checkpoint in Pi's native session",
 		handler: async (_args, context) => {
-			if (!context.hasUI) return;
-			try {
-				const project = projectIdentity(context.cwd);
-				const provenance = {
-					session: context.sessionManager.getSessionId(),
-					project: project.wing,
-					revision: project.revision,
-					provider: context.model?.provider || "unknown",
-					createdAt: new Date().toISOString(),
-				};
-				const draft = draftHandoff(
-					context.sessionManager.getBranch(),
-					provenance,
-					recalled,
-					handoff,
-				);
-				const edited = await context.ui.editor(
-					"Review handoff: facts use text | source. Agent summaries remain unverified.",
-					handoffMarkdown(draft),
-				);
-				if (!edited) return;
-				const next = parseHandoffMarkdown(edited, provenance);
-				if (
-					!(await context.ui.confirm(
-						"Keep this checkpoint?",
-						"Confirm the preview has no credentials, confidential content, or private provider state.",
-					))
-				)
-					return;
-				handoff = next;
-				pi.appendEntry("poly-handoff", next);
-				context.ui.notify(
-					"Handoff saved in Pi history. /memory-save persists it; /handoff-use prepares it for a provider.",
-					"info",
-				);
-			} catch {
-				context.ui.notify(
-					"Checkpoint refused. Keep it within 24 KB, use valid sections, and remove sensitive content.",
-					"error",
-				);
-			}
+			const next = await reviewHandoff(context, handoff);
+			if (!next) return;
+			keepHandoff(next);
+			context.ui.notify(
+				"Handoff saved in Pi history. /memory-save persists it; /handoff-use prepares it for a provider.",
+				"info",
+			);
 		},
 	});
 	pi.registerCommand("memory-save", {
@@ -269,7 +277,7 @@ export default async function polyExtension(
 	});
 	pi.on("session_before_compact", async (event, context) => {
 		const acp = isAcpProvider(context.model?.provider || "");
-		const { result, stale } = await compactWithCurrentHandoff(
+		const { result, reviewed } = await compactWithCurrentHandoff(
 			{
 				manual: event.reason === "manual",
 				preparation: event.preparation,
@@ -280,6 +288,7 @@ export default async function polyExtension(
 				handoff,
 			},
 			context.sessionManager.getBranch(),
+			(previous) => reviewHandoff(context, previous),
 			() =>
 				context.ui.confirm(
 					"Checkpoint before compaction?",
@@ -292,19 +301,18 @@ export default async function polyExtension(
 				await new ProjectMemory(memoryTransport, projectIdentity(context.cwd).wing).save(h);
 			},
 		);
+		if (reviewed) keepHandoff(reviewed);
 		if (result.cancel) {
 			context.ui.notify(
-				stale
-					? "Compaction canceled. Run /handoff again so it covers the latest turns."
-					: acp
-						? "Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace."
-						: "Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
+				acp
+					? "Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace."
+					: "Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
 				"warning",
 			);
 		}
 		return result;
 	});
-	pi.on("session_before_tree", (event, context) => {
+	pi.on("session_before_tree", async (event, context) => {
 		const { userWantsSummary, entriesToSummarize } = event.preparation;
 		if (!userWantsSummary || !entriesToSummarize.length) return;
 		const provider = context.model?.provider || "";
@@ -316,14 +324,14 @@ export default async function polyExtension(
 			return { cancel: true };
 		}
 		if (!isAcpProvider(provider)) return;
-		const reviewed = latestHandoffCoveringEntries(entriesToSummarize);
-		if (!reviewed) {
-			context.ui.notify(
-				"Tree navigation canceled. Run /handoff on the branch you are leaving, or navigate without a summary.",
-				"warning",
-			);
-			return { cancel: true };
-		}
+		if (!entriesToSummarize.some((entry) => sessionEntryToContextMessages(entry).length)) return;
+		const reviewed =
+			latestHandoffCoveringEntries(entriesToSummarize) ??
+			(await reviewHandoff(
+				context,
+				latestReviewedHandoff(context.sessionManager.getBranch())?.handoff,
+			));
+		if (!reviewed) return { cancel: true };
 		// Pi keeps the abandoned branch, so this summary needs no memory checkpoint.
 		return { summary: { summary: handoffMarkdown(reviewed) } };
 	});
@@ -352,19 +360,19 @@ function reviewedCompactionHandoff(
 async function compactWithCurrentHandoff(
 	input: Parameters<typeof compactReviewedHandoff>[0],
 	branch: SessionEntry[],
+	review: (previous?: Handoff) => Promise<Handoff | undefined>,
 	confirm: () => Promise<boolean>,
 	save: (handoff: Handoff) => Promise<void>,
 ) {
 	if (!isAcpProvider(input.provider))
-		return { result: await compactReviewedHandoff(input, confirm, save), stale: false };
-	const requirements = {
-		...input,
-		handoff: input.handoff ?? latestReviewedHandoff(branch)?.handoff,
-	};
-	if (input.preparation.isSplitTurn || !checkpointRequirementsMet(requirements))
-		return { result: { cancel: true }, stale: false };
-	const reviewed = reviewedCompactionHandoff(branch, input.preparation.firstKeptEntryId);
-	const checkpoint = { ...input, handoff: reviewed ?? input.handoff };
-	if (!reviewed) return { result: { cancel: true }, stale: checkpointRequirementsMet(checkpoint) };
-	return { result: await compactReviewedHandoff(checkpoint, confirm, save), stale: false };
+		return { result: await compactReviewedHandoff(input, confirm, save) };
+	if (input.preparation.isSplitTurn || !checkpointConditionsMet(input))
+		return { result: { cancel: true } };
+	if (!branch.some((entry) => entry.id === input.preparation.firstKeptEntryId))
+		return { result: { cancel: true } };
+	const current = reviewedCompactionHandoff(branch, input.preparation.firstKeptEntryId);
+	const reviewed = current ?? (await review(latestReviewedHandoff(branch)?.handoff));
+	if (!reviewed) return { result: { cancel: true } };
+	const result = await compactReviewedHandoff({ ...input, handoff: reviewed }, confirm, save);
+	return { result, reviewed: result.compaction && !current ? reviewed : undefined };
 }

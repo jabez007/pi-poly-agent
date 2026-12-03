@@ -42,6 +42,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	const requests: { method: string; params: any }[] = [];
 	const notices: string[] = [];
 	const confirmations: string[] = [];
+	const editors: string[] = [];
 	const modelId = provider === "claude-acp" ? "claude-fixture" : "gemini-fixture";
 	if (remembered)
 		writeFileSync(
@@ -110,6 +111,10 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		ui: {
 			notify: (text: string) => notices.push(text),
 			setStatus: () => {},
+			editor: async (_title: string, text: string) => {
+				editors.push(text);
+				return undefined;
+			},
 			confirm: async (title: string) => {
 				confirmations.push(title);
 				return approval;
@@ -187,6 +192,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		requests,
 		notices,
 		confirmations,
+		editors,
 		handlers,
 		fire,
 		assistant,
@@ -921,16 +927,16 @@ test("ACP compaction uses a reviewed handoff after the last replaced message", a
 	});
 });
 
-test("ACP compaction refuses messages newer than its reviewed handoff before confirming or saving", async (t) => {
+test("ACP stale compaction cancels when the new handoff editor is dismissed", async (t) => {
 	const f = await compactionFixture(t, "claude-acp", "stale");
 	const result = await f.compact();
 	assert.deepEqual(f.confirmations, [], "Stale handoff must be refused before confirmation");
 	assert.deepEqual(f.saves, []);
 	assert.deepEqual(result, { cancel: true });
-	assert.match(f.notices.at(-1)!, /Run \/handoff again.*latest turns/);
+	assert.equal(f.editors.length, 1);
 });
 
-test("ACP compaction refuses a handoff preceding an earlier compaction's retained messages", async (t) => {
+test("ACP compaction reviews a handoff preceding an earlier compaction and cancels a dismissed editor", async (t) => {
 	const f = await compactionFixture(t, "claude-acp", "earlier-compaction");
 	assert.deepEqual(await f.compact(), { cancel: true });
 	assert.deepEqual(f.confirmations, []);
@@ -948,7 +954,7 @@ for (const layout of ["missing-handoff", "missing-boundary"])
 				f.notices.at(-1),
 				"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
 			);
-		else assert.match(f.notices.at(-1)!, /Run \/handoff again/);
+		else assert.equal(f.editors.length, 0);
 	});
 
 test("native compaction with an old handoff saves its checkpoint and leaves summarization to Pi", async (t) => {
@@ -968,7 +974,7 @@ test("ACP compaction uses the latest branch handoff rather than its older cached
 });
 
 for (const kind of ["custom_message", "branch_summary", "custom"]) {
-	test(`ACP compaction checks projected ${kind} entries after the handoff`, async (t) => {
+	test(`ACP compaction reviews projected ${kind} entries after the handoff`, async (t) => {
 		const f = await compactionFixture(t, "claude-acp");
 		const reviewedId = f.branch
 			.getBranch()
@@ -989,7 +995,7 @@ for (const kind of ["custom_message", "branch_summary", "custom"]) {
 		assert.deepEqual(f.confirmations, [], `${kind} must refuse before confirmation`);
 		assert.deepEqual(f.saves, []);
 		assert.deepEqual(result, { cancel: true });
-		assert.match(f.notices.at(-1)!, /Run \/handoff again/);
+		assert.equal(f.editors.length, 1);
 	});
 }
 
@@ -1075,27 +1081,24 @@ for (const provider of ["claude-acp", "codex-acp", "antigravity-acp", "acp-local
 }
 
 for (const kind of ["message", "custom_message"]) {
-	test(`ACP tree summary refuses ${kind} after the branch handoff`, async (t) => {
+	test(`ACP tree summary cancels dismissed review after newer ${kind}`, async (t) => {
 		const f = await treeFixture(t);
 		if (kind === "message") f.codex("Unreviewed task", "Unreviewed answer");
 		else f.branch.appendCustomMessageEntry("other-extension", "Unreviewed text", true);
 		assert.deepEqual(await f.tree(), { cancel: true });
-		assert.match(
-			f.notices.at(-1)!,
-			/Run \/handoff on the branch you are leaving.*without a summary/,
-		);
+		assert.equal(f.editors.length, 1);
 		assert.deepEqual(f.confirmations, []);
 		assert.deepEqual(f.saves, []);
 	});
 }
 
-test("ACP tree summary refuses a handoff confined to the shared branch", async (t) => {
+test("ACP tree summary reviews a handoff confined to the shared branch and cancels a dismissed editor", async (t) => {
 	const f = await treeFixture(t);
 	f.codex("Task on the branch being left", "Answer on that branch");
 	const all = f.branch.getBranch(),
 		index = all.findIndex((entry) => entry.id === f.reviewedId);
 	assert.deepEqual(await f.tree(all.slice(index + 1)), { cancel: true });
-	assert.match(f.notices.at(-1)!, /Run \/handoff on the branch you are leaving/);
+	assert.equal(f.editors.length, 1);
 	assert.deepEqual(f.saves, []);
 });
 
@@ -1147,4 +1150,153 @@ test("handoff branch summaries retain Pi's preamble and enter ACP text catch-up"
 		.text;
 	assert.ok(prompt.includes(prefix + handoffMarkdown(f.reviewed) + "</summary>"));
 	assert.ok(prompt.endsWith("Continue after tree"));
+});
+
+test("ACP one-step compaction reviews edited text before checkpointing and recording it", async (t) => {
+	const f = await compactionFixture(t, "claude-acp", "missing-handoff");
+	let draft = "";
+	f.context.ui.editor = async (_title: string, text: string) => {
+		draft = text;
+		return text.replace("Keep this turn", "Edited objective");
+	};
+	const result = await f.compact();
+	assert.match(draft, /Keep this turn/);
+	assert.match(draft, /Agent summary, unverified: Unreviewed answer/);
+	assert.match(result.compaction.summary, /Edited objective/);
+	assert.deepEqual(f.confirmations, ["Keep this checkpoint?", "Checkpoint before compaction?"]);
+	assert.equal(f.saves.length, 1);
+	assert.equal(f.branch.getBranch().at(-1)?.type, "custom");
+	assert.equal((f.branch.getBranch().at(-1) as any).data.objective, "Edited objective");
+});
+
+test("ACP one-step tree summary reviews the leaving branch without recording a handoff", async (t) => {
+	const f = await treeFixture(t);
+	f.codex("New tree objective", "New tree answer");
+	let draft = "";
+	f.context.ui.editor = async (_title: string, text: string) => {
+		draft = text;
+		return text
+			.replace("New tree objective", "Edited tree objective")
+			.replace("# Completed\n", "# Completed\n- Tree-only completion\n");
+	};
+	const before = f.branch.getEntries();
+	const result = await f.tree();
+	assert.match(draft, /New tree objective/);
+	assert.match(result.summary.summary, /Edited tree objective/);
+	assert.deepEqual(f.confirmations, ["Keep this checkpoint?"]);
+	assert.deepEqual(f.branch.getEntries(), before);
+	assert.deepEqual(f.saves, []);
+	f.context.ui.editor = async (_title: string, text: string) => {
+		assert.doesNotMatch(text, /Tree-only completion/);
+		return undefined;
+	};
+	await f.commands.get("handoff").handler("", f.context);
+});
+
+test("ACP stale compaction draft carries the previous handoff sections", async (t) => {
+	const f = await compactionFixture(t, "claude-acp", "stale");
+	const previous = {
+		...f.reviewed,
+		completed: ["Previously completed"],
+		decisions: ["Keep the decision"],
+		files: ["previous.txt"],
+	};
+	f.branch.branch(f.branch.getBranch().findLast((e) => e.type === "custom")!.id);
+	f.branch.appendCustomEntry("poly-handoff", previous);
+	f.codex("Newest task", "Newest reply");
+	const boundary = f.branch.appendMessage({
+		role: "user",
+		content: "Keep newer turn",
+		timestamp: 1,
+	});
+	let draft = "";
+	f.context.ui.editor = async (_title: string, text: string) => {
+		draft = text;
+		return text;
+	};
+	assert.ok((await f.compact(boundary)).compaction);
+	for (const text of ["Previously completed", "Keep the decision", "previous.txt", "Newest reply"])
+		assert.ok(draft.includes(text));
+});
+
+for (const stage of ["editor", "keep", "checkpoint", "save"]) {
+	test(`ACP one-step compaction cancellation at ${stage} records and saves no handoff`, async (t) => {
+		const f = await compactionFixture(t, "claude-acp", "stale");
+		const before = f.branch.getEntries();
+		f.context.ui.editor = async (_title: string, text: string) =>
+			stage === "editor" ? undefined : text;
+		f.context.ui.confirm = async (title: string) => {
+			f.confirmations.push(title);
+			return (
+				!(stage === "keep" && title === "Keep this checkpoint?") &&
+				!(stage === "checkpoint" && title === "Checkpoint before compaction?")
+			);
+		};
+		if (stage === "save")
+			t.mock.method(McpClient.prototype, "callTool", async () => {
+				throw new Error("Fixture save failure");
+			});
+		assert.deepEqual(await f.compact(), { cancel: true });
+		assert.deepEqual(f.branch.getEntries(), before);
+		assert.deepEqual(f.saves, []);
+	});
+}
+
+test("ACP current compaction and disabled-memory compaction never open the editor", async (t) => {
+	const f = await compactionFixture(t, "claude-acp");
+	assert.ok((await f.compact()).compaction);
+	assert.deepEqual(f.editors, []);
+	f.policy.memory.enabled = false;
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
+	f.branch.resetLeaf();
+	f.codex("Stale task", "Stale reply");
+	const boundary = f.branch.appendMessage({ role: "user", content: "Retain this", timestamp: 1 });
+	assert.deepEqual(await f.compact(boundary), { cancel: true });
+	assert.deepEqual(f.editors, []);
+	assert.equal(
+		f.notices.at(-1),
+		"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
+	);
+});
+
+test("ACP tree metadata-only navigation returns to Pi without an editor", async (t) => {
+	const f = await treeFixture(t);
+	assert.equal(await f.tree(f.leaving().filter((e) => e.type === "custom")), undefined);
+	assert.deepEqual(f.editors, []);
+});
+
+test("ACP tree canceled keep confirmation leaves entries and cached handoff unchanged", async (t) => {
+	const f = await treeFixture(t);
+	f.codex("Tree task", "Tree reply");
+	f.context.ui.editor = async (_title: string, text: string) => text;
+	f.setApproval(false);
+	const before = f.branch.getEntries();
+	assert.deepEqual(await f.tree(), { cancel: true });
+	assert.deepEqual(f.branch.getEntries(), before);
+	assert.deepEqual(f.saves, []);
+});
+
+test("handoff command keeps its editor, confirmation and cached reviewed result", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	f.codex("Manual objective", "Manual reply");
+	f.context.ui.editor = async (_title: string, text: string) =>
+		text.replace("Manual objective", "Manually edited");
+	await f.commands.get("handoff").handler("", f.context);
+	assert.deepEqual(f.confirmations, ["Keep this checkpoint?"]);
+	assert.equal((f.branch.getBranch().at(-1) as any).data.objective, "Manually edited");
+});
+
+test("Claude bridge summary refusals never open the handoff editor", async (t) => {
+	const f = await compactionFixture(t, "claude-bridge", "missing-handoff");
+	assert.deepEqual(await f.compact(), { cancel: true });
+	assert.deepEqual(
+		await f.handlers.get("session_before_tree")![0](
+			{ preparation: { userWantsSummary: true, entriesToSummarize: f.branch.getBranch() } },
+			f.context,
+		),
+		{ cancel: true },
+	);
+	assert.deepEqual(f.editors, []);
+	assert.deepEqual(f.confirmations, []);
+	assert.deepEqual(f.saves, []);
 });

@@ -94,24 +94,29 @@ A new ACP session receives selected context from the whole branch.
 A restored or already-used session receives only turns after that provider's last non-error assistant message.
 `/handoff`, `/handoff-use` and `/memory-save` remain available for curated context.
 
-Manual ACP `/compact` requires MemPalace, a reviewed `/handoff` and your checkpoint confirmation.
-The handoff must be newer than everything the compaction replaces that Pi sends to the model, including extension messages and branch summaries.
-Other unmet compaction requirements produce the ACP requirements message first.
-When those requirements pass, a stale handoff or missing branch entry refuses before confirmation or saving and tells you to run `/handoff` again.
-After saving the checkpoint, Poly uses that handoff as Pi's compaction summary without prompting the runtime.
-Split-turn ACP compaction is refused before saving because the handoff does not summarize an unfinished turn prefix.
-Compaction shortens Pi's local history and its catch-up context; the native ACP session keeps its own context.
+Manual ACP `/compact` requires MemPalace and a complete turn.
+If no reviewed handoff covers everything being replaced that Pi sends to the model, Poly opens the handoff editor during the command.
+The draft contains your last request, the last two assistant replies marked unverified and the previous handoff's completed work, decisions, questions, files and facts.
+Edit the draft before keeping it.
+The editor uses the same sensitive-content confirmation as `/handoff`.
+A current handoff skips the editor.
+After the checkpoint confirmation and successful MemPalace save, Poly records a newly reviewed handoff immediately before Pi's compaction entry.
+Canceling the editor or either confirmation appends nothing and saves nothing.
+Poly uses the reviewed Markdown as the compaction summary without prompting the runtime.
+Other unmet requirements retain the ACP requirements message without opening the editor.
+Split-turn ACP compaction remains refused.
+Compaction shortens Pi's local history and catch-up context; the native ACP session keeps its own context.
 Native Pi models keep Pi's summarizer, and the Claude bridge remains refused.
 
-For ACP `/tree` navigation with a summary, run `/handoff` on the branch you are leaving before navigating.
-The latest handoff must be in the portion being left, after the common ancestor, with no later entry there that Pi sends to the model.
-A handoff only on the shared branch does not count.
-Poly uses its reviewed Markdown as the branch summary without confirmation, a MemPalace checkpoint or a runtime summary request.
+ACP `/tree` navigation with a summary uses a covering handoff from the portion being left, after the common ancestor.
+Otherwise it opens the same handoff editor on the branch you are leaving.
+Canceling the editor or its confirmation cancels navigation.
+The reviewed Markdown becomes the branch summary without recording or caching a new handoff or saving a MemPalace checkpoint.
 The handoff covers the whole session up to its review, so it repeats context already present in the shared branch.
 Pi keeps the abandoned branch in the session file.
 Pi wraps the summary in its usual branch-summary preamble when preparing model context.
 That text can enter the next ACP model's bounded catch-up when catch-up is enabled.
-If Poly refuses, run `/handoff` on the branch you are leaving or navigate without a summary.
+Metadata-only navigation needs no review.
 Native Pi models keep Pi's branch summarizer.
 The Claude bridge refuses summarized navigation; it can navigate without a summary.
 

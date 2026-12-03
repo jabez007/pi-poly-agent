@@ -277,12 +277,17 @@ export async function checkpointBeforeCompaction(
 export function checkpointRequirementsMet(
 	input: Parameters<typeof checkpointBeforeCompaction>[0],
 ): boolean {
-	return !!(
+	return checkpointConditionsMet(input) && !!input.handoff;
+}
+
+export function checkpointConditionsMet(
+	input: Parameters<typeof checkpointBeforeCompaction>[0],
+): boolean {
+	return (
 		input.manual &&
 		!input.willRetry &&
 		input.interactive &&
 		!directOnlyProvider(input.provider) &&
-		input.memoryEnabled &&
-		input.handoff
+		input.memoryEnabled
 	);
 }

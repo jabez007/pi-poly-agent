@@ -85,8 +85,9 @@ The editor allows correction before a confirmed checkpoint is saved to Pi histor
 The default retrieval budget is 12,000 characters; configuration permits 256–24,000.
 A handoff is limited to 24,000 serialized characters.
 Memory failure leaves Pi history and handoffs available.
-ACP compaction checks checkpoint requirements, then handoff freshness, then asks for confirmation.
-The freshness rule accepts the latest reviewed handoff only when no later entry in the replaced context reaches the model.
+ACP compaction checks checkpoint requirements, reuses a current handoff or opens the shared handoff editor, then confirms and saves the checkpoint.
+ACP tree summaries use the same review editor when the branch being left has no covering handoff, without saving a checkpoint.
+The draft holds the last request, two recent assistant replies marked unverified and the previous handoff's sections; edit it before keeping it.
 
 See [provider configuration](providers.md), [native resources](pi-ecosystem.md), [security limits](security.md) and [migration](migration-v060.md).
 

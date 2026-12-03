@@ -72,19 +72,23 @@ Turn completion, model changes and session changes clear the authorization.
 Generated handoffs only populate the editor.
 Automatic compaction, retries and cache warming remain disabled in the managed profile.
 Manual compaction for native Pi models requires a confirmed MemPalace checkpoint.
-Manual ACP compaction requires the same interactive confirmation, reviewed handoff and saved MemPalace checkpoint.
-The handoff must be newer than everything the compaction replaces that Pi sends to the model, including extension messages and branch summaries.
-Other unmet compaction requirements produce the ACP requirements message first.
-Once those requirements pass, a stale handoff or missing branch entry cancels before confirmation or checkpoint saving and asks you to run `/handoff` again.
-Its summary is the reviewed handoff; Poly sends no summary request to the ACP runtime.
-ACP compaction refuses split turns before saving a checkpoint.
+Manual ACP compaction requires an interactive request, a complete turn and enabled MemPalace.
+A covering handoff skips review; otherwise Poly opens the handoff editor within `/compact`.
+The draft contains the last request, two assistant replies marked unverified and the previous handoff's sections.
+Edit it before keeping it and confirming its sensitive content.
+Only after checkpoint confirmation and a successful save does Poly append a new handoff and supply the compaction summary.
+Canceling either confirmation or the editor appends nothing and saves nothing.
+Other unmet requirements retain the ACP requirements message without opening the editor.
+Poly sends no summary request to the ACP runtime.
+ACP compaction still refuses split turns.
 It changes Pi's local history and catch-up context, not the native runtime's context.
 The Claude bridge cannot be compacted.
 
-ACP `/tree` summaries use a reviewed handoff from the branch being left and send no summary request to the runtime.
-Entries after that handoff must not reach the model.
-Navigation asks for no confirmation and saves no MemPalace checkpoint because Pi keeps the abandoned branch in its session file.
+ACP `/tree` summaries reuse a covering reviewed handoff or open the same editor on the branch being left.
+Canceling that review cancels navigation.
+Tree summaries send no runtime summary request and save no checkpoint or new handoff entry because Pi retains the abandoned branch.
 The summary may repeat shared history because the handoff covers the whole session.
+A branch containing only metadata needs no review.
 The Claude bridge refuses summarized navigation and still requires direct input for prompts.
 Navigation without a summary and native Pi branch summaries keep Pi's behavior.
 
