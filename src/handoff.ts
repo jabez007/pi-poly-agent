@@ -1,4 +1,5 @@
 import { isAcpProvider } from "./policy.ts";
+import { sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
 import type {
 	SessionEntry,
 	SessionBeforeCompactEvent,
@@ -154,4 +155,32 @@ export async function compactReviewedHandoff(
 			tokensBefore: input.preparation.tokensBefore,
 		},
 	};
+}
+
+export function latestReviewedHandoff(
+	entries: SessionEntry[],
+): { index: number; handoff: Handoff } | undefined {
+	const index = entries.findLastIndex(
+		(entry) => entry.type === "custom" && entry.customType === "poly-handoff",
+	);
+	if (index < 0) return;
+	const entry = entries[index];
+	try {
+		return entry.type === "custom" ? { index, handoff: validateHandoff(entry.data) } : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Latest reviewed handoff, with no later entry that Pi sends to the model. */
+export function latestHandoffCoveringEntries(entries: SessionEntry[]): Handoff | undefined {
+	const reviewed = latestReviewedHandoff(entries);
+	if (!reviewed) return;
+	if (
+		entries
+			.slice(reviewed.index + 1)
+			.some((entry) => sessionEntryToContextMessages(entry).length > 0)
+	)
+		return;
+	return reviewed.handoff;
 }

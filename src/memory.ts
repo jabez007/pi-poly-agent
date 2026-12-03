@@ -264,15 +264,7 @@ export async function checkpointBeforeCompaction(
 	confirm: () => Promise<boolean>,
 	save: (handoff: Handoff) => Promise<void>,
 ): Promise<boolean> {
-	if (
-		!input.manual ||
-		input.willRetry ||
-		!input.interactive ||
-		directOnlyProvider(input.provider) ||
-		!input.memoryEnabled ||
-		!input.handoff
-	)
-		return false;
+	if (!checkpointRequirementsMet(input)) return false;
 	try {
 		if (!(await confirm())) return false;
 		await save(validateHandoff(input.handoff));
@@ -280,4 +272,17 @@ export async function checkpointBeforeCompaction(
 	} catch {
 		return false;
 	}
+}
+
+export function checkpointRequirementsMet(
+	input: Parameters<typeof checkpointBeforeCompaction>[0],
+): boolean {
+	return !!(
+		input.manual &&
+		!input.willRetry &&
+		input.interactive &&
+		!directOnlyProvider(input.provider) &&
+		input.memoryEnabled &&
+		input.handoff
+	);
 }

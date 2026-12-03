@@ -6,6 +6,8 @@ import {
 	handoffMarkdown,
 	parseHandoffMarkdown,
 	compactReviewedHandoff,
+	latestHandoffCoveringEntries,
+	latestReviewedHandoff,
 } from "./handoff.ts";
 import { registerClaudeBridge } from "./providers/claude.ts";
 import {
@@ -39,6 +41,7 @@ import {
 	ProjectMemory,
 	projectIdentity,
 	checkpointDigest,
+	checkpointRequirementsMet,
 	validateHandoff,
 	type Handoff,
 	type MemoryTransport,
@@ -311,24 +314,15 @@ function reviewedCompactionHandoff(
 	branch: SessionEntry[],
 	firstKeptEntryId: string,
 ): Handoff | undefined {
-	const handoffIndex = branch.findLastIndex(
-		(entry) => entry.type === "custom" && entry.customType === "poly-handoff",
-	);
 	const keptIndex = branch.findIndex((entry) => entry.id === firstKeptEntryId);
-	if (handoffIndex < 0 || keptIndex < 0) return;
-	// Only messages being replaced must be covered; newer kept turns remain in Pi's history.
-	if (
-		branch
-			.slice(handoffIndex + 1, keptIndex)
-			.some((entry) => sessionEntryToContextMessages(entry).length > 0)
-	)
-		return;
-	const entry = branch[handoffIndex];
-	try {
-		return entry.type === "custom" ? validateHandoff(entry.data) : undefined;
-	} catch {
-		return undefined;
-	}
+	if (keptIndex < 0) return;
+	// Review every entry Pi sends to the model before the kept boundary.
+	// Keep later metadata so a handoff reviewed after the boundary remains usable.
+	return latestHandoffCoveringEntries(
+		branch.filter(
+			(entry, index) => index < keptIndex || sessionEntryToContextMessages(entry).length === 0,
+		),
+	);
 }
 
 async function compactWithCurrentHandoff(
@@ -337,22 +331,16 @@ async function compactWithCurrentHandoff(
 	confirm: () => Promise<boolean>,
 	save: (handoff: Handoff) => Promise<void>,
 ) {
-	const acp = isAcpProvider(input.provider);
-	const reviewed = acp
-		? reviewedCompactionHandoff(branch, input.preparation.firstKeptEntryId)
-		: input.handoff;
-	let stale = false;
-	const result = await compactReviewedHandoff(
-		{ ...input, handoff: reviewed ?? input.handoff },
-		async () => {
-			// The checkpoint's prerequisite checks run before this callback.
-			if (acp && !reviewed) {
-				stale = true;
-				return false;
-			}
-			return confirm();
-		},
-		save,
-	);
-	return { result, stale };
+	if (!isAcpProvider(input.provider))
+		return { result: await compactReviewedHandoff(input, confirm, save), stale: false };
+	const requirements = {
+		...input,
+		handoff: input.handoff ?? latestReviewedHandoff(branch)?.handoff,
+	};
+	if (input.preparation.isSplitTurn || !checkpointRequirementsMet(requirements))
+		return { result: { cancel: true }, stale: false };
+	const reviewed = reviewedCompactionHandoff(branch, input.preparation.firstKeptEntryId);
+	const checkpoint = { ...input, handoff: reviewed ?? input.handoff };
+	if (!reviewed) return { result: { cancel: true }, stale: checkpointRequirementsMet(checkpoint) };
+	return { result: await compactReviewedHandoff(checkpoint, confirm, save), stale: false };
 }
