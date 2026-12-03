@@ -1,14 +1,11 @@
 import { createConnection } from "node:net";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { polyResumeCommand } from "./herdr-resume.ts";
+export { herdrEnvironment } from "./herdr-resume.ts";
+import { polyResumeCommand, herdrEnvironment } from "./herdr-resume.ts";
 
 type State = "idle" | "working" | "blocked";
 type Report = { method: string; params: Record<string, unknown> };
 let sequence = Date.now() * 1000;
-
-export function herdrEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
-	return env.HERDR_ENV === "1" && !!env.HERDR_PANE_ID && !!env.HERDR_SOCKET_PATH;
-}
 
 /** A single pending slot bounds background work and discards superseded state. */
 class Reports {

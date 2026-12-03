@@ -136,7 +136,12 @@ No task is submitted while startup reports blocked.
 `poly delegate list` reads validated records and queries Herdr state without sending input.
 `poly delegate cancel` checks the recorded pane still runs `pi` or `poly`, then sends `pane close` to Herdr.
 It preserves records, results and worktrees, and does nothing when an answer file already exists.
-Parent abort, quit and reload do not automatically cancel children.
+On Pi quit, Poly attempts to cancel unfinished delegates belonging to this pane and started after this process began.
+It applies the same validated-record and current `pi`/`poly` identity checks as explicit cancellation.
+Records, results and worktrees remain.
+Reloads, session switches and turn aborts leave children running.
+Herdr failures print a warning to stderr without throwing; quit-time requests each time out after 500 ms.
+Forced termination may prevent cleanup, so use `/quit` for this behavior.
 Delegate records and answer files stay under the profile's `delegates` directory.
 Result capture requires launcher parent-PID provenance and rejects symlink paths.
 It writes text blocks only, with an atomic rename and mode `0600`.

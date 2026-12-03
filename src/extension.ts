@@ -1,4 +1,8 @@
-import { registerDelegateResult, registerDelegatePermissions } from "./herdr-resume.ts";
+import {
+	registerDelegateResult,
+	registerDelegatePermissions,
+	registerDelegateCleanup,
+} from "./herdr-resume.ts";
 import { registerHerdr } from "./herdr.ts";
 import { doctor, formatDoctor } from "./doctor.ts";
 import {
@@ -61,6 +65,7 @@ export default async function polyExtension(
 	const policy = validateProfile(profile);
 	registerHerdr(pi);
 	registerDelegateResult(pi, profile);
+	registerDelegateCleanup(pi, profile);
 	registerDelegatePermissions(pi, profile, initialAcpMode);
 	const memoryEnabled = policy.memory.enabled;
 	const input = directPrompts(pi);

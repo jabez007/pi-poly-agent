@@ -103,6 +103,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		};
 	};
 	const context: any = {
+		isIdle: () => true,
 		cwd: root,
 		mode: "tui",
 		hasUI: true,
@@ -123,6 +124,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		},
 	};
 	const pi: any = {
+		events: { on: () => () => {}, emit: () => {} },
 		on: (name: string, handler: any) =>
 			handlers.set(name, [...(handlers.get(name) || []), handler]),
 		registerCommand: (name: string, value: any) => commands.set(name, value),
@@ -1299,4 +1301,127 @@ test("Claude bridge summary refusals never open the handoff editor", async (t) =
 	assert.deepEqual(f.editors, []);
 	assert.deepEqual(f.confirmations, []);
 	assert.deepEqual(f.saves, []);
+});
+
+async function quitFixture(t: TestContext) {
+	const f = await switchingFixture(t, "openai-codex");
+	const warnings: string[] = [];
+	t.mock.method(console, "warn", (message: string) => {
+		warnings.push(message);
+	});
+	const log = join(f.root, "herdr-calls.jsonl");
+	const fake = join(f.root, "herdr");
+	writeFileSync(
+		fake,
+		`#!/usr/bin/env node
+import {appendFileSync} from 'node:fs';
+const args=process.argv.slice(2);appendFileSync(${JSON.stringify(log)},JSON.stringify(args)+'\\n');
+if(process.env.POLY_FAKE_HERDR_FAIL==='hang') await new Promise(resolve=>setTimeout(resolve,10000));
+if(process.env.POLY_FAKE_HERDR_FAIL){console.error('fixture failure');process.exit(1);}
+console.log(JSON.stringify({result:{agent:{agent:args[2]==='w9:p4'?'other':'pi',agent_status:'working'}}}));
+`,
+		{ mode: 0o700 },
+	);
+	const previous = Object.fromEntries(
+		["PATH", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH", "POLY_FAKE_HERDR_FAIL"].map((k) => [
+			k,
+			process.env[k],
+		]),
+	);
+	Object.assign(process.env, {
+		PATH: `${f.root}:${process.env.PATH}`,
+		HERDR_ENV: "1",
+		HERDR_PANE_ID: "w1:p1",
+		HERDR_SOCKET_PATH: join(f.root, "herdr.sock"),
+	});
+	t.after(() => {
+		for (const [k, v] of Object.entries(previous)) {
+			if (v === undefined) delete process.env[k];
+			else process.env[k] = v;
+		}
+	});
+	await f.reload();
+	let number = 0;
+	const record = (extra: any = {}, finished = false) => {
+		const id = `11111111-1111-4111-8111-${String(++number).padStart(12, "0")}`;
+		const directory = join(f.profile, "delegates", id);
+		mkdirSync(directory, { recursive: true });
+		const resultPath = join(directory, "result.txt");
+		const data = {
+			id,
+			pane: `w9:p${number}`,
+			model: "openai-codex/fixture",
+			resultPath,
+			parent: "w1:p1",
+			startedAt: new Date().toISOString(),
+			...extra,
+		};
+		writeFileSync(join(directory, "record.json"), JSON.stringify(data));
+		if (finished) writeFileSync(resultPath, "Finished answer");
+		return { directory, ...data };
+	};
+	const calls = () =>
+		existsSync(log)
+			? readFileSync(log, "utf8")
+					.trim()
+					.split("\n")
+					.filter(Boolean)
+					.map((line) => JSON.parse(line))
+			: [];
+	return { ...f, record, calls, warnings };
+}
+
+test("parent quit closes its recent unfinished Poly delegate and keeps its record", async (t) => {
+	const f = await quitFixture(t),
+		child = f.record();
+	await f.fire("session_shutdown", { reason: "quit" });
+	assert.deepEqual(f.calls(), [
+		["agent", "get", child.pane],
+		["pane", "close", child.pane],
+	]);
+	assert.ok(existsSync(join(child.directory, "record.json")));
+});
+
+test("parent quit skips finished, old, other-parent and non-Poly delegates", async (t) => {
+	const f = await quitFixture(t);
+	f.record({}, true);
+	f.record({ parent: "w2:p1" });
+	f.record({ startedAt: "2000-01-01T00:00:00Z" });
+	f.record();
+	f.record({ startedAt: undefined });
+	await f.fire("session_shutdown", { reason: "quit" });
+	assert.deepEqual(f.calls(), [["agent", "get", "w9:p4"]]);
+	assert.equal(
+		f.warnings.at(-1),
+		"Some delegate panes could not be canceled; inspect them in Herdr.",
+	);
+});
+
+for (const reason of ["reload", "new", "resume", "fork"]) {
+	test(`parent ${reason} leaves all delegates running`, async (t) => {
+		const f = await quitFixture(t);
+		f.record();
+		await f.fire("session_shutdown", { reason });
+		assert.deepEqual(f.calls(), []);
+	});
+}
+
+test("parent quit ignores Herdr failures and warns without deleting delegate records", async (t) => {
+	const f = await quitFixture(t),
+		child = f.record();
+	process.env.POLY_FAKE_HERDR_FAIL = "1";
+	await assert.doesNotReject(f.fire("session_shutdown", { reason: "quit" }));
+	assert.deepEqual(f.calls(), [["agent", "get", child.pane]]);
+	assert.match(f.warnings.at(-1)!, /could not be canceled/);
+	assert.ok(existsSync(join(child.directory, "record.json")));
+});
+
+test("parent quit bounds an unresponsive Herdr request and still returns", async (t) => {
+	const f = await quitFixture(t);
+	f.record();
+	process.env.POLY_FAKE_HERDR_FAIL = "hang";
+	const started = Date.now();
+	await f.fire("session_shutdown", { reason: "quit" });
+	assert.ok(Date.now() - started < 2000, "Quit cleanup must not wait for the stuck Herdr process");
+	assert.match(f.warnings.at(-1)!, /could not be canceled/);
 });

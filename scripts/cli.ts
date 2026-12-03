@@ -1,6 +1,14 @@
+import {
+	DelegateError,
+	herdr,
+	checkedWaitPath,
+	readDelegate,
+	delegateRecords,
+	cancelDelegate,
+	type DelegateRecord,
+} from "../src/herdr-resume.ts";
 import { randomUUID } from "node:crypto";
 import { DEPENDENCY_PINS as VERSIONS } from "../src/client-info.ts";
-import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { herdrEnvironment } from "../src/herdr.ts";
 import {
@@ -25,8 +33,8 @@ import {
 } from "../src/profile.ts";
 import { doctor } from "../src/doctor.ts";
 import { launchResumeEnvironment, NO_POLY_LAUNCH } from "../src/herdr-resume.ts";
-import { execFile, spawn } from "node:child_process";
-import { readFileSync, mkdirSync, writeFileSync, existsSync, readdirSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bootstrap, PROFILE, validateProfile, assertSafeProfile } from "../src/profile.ts";
@@ -241,8 +249,6 @@ async function spawnPi(
 	});
 }
 
-class DelegateError extends Error {}
-
 const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] "<task>"
 Creates a new Herdr pane, launches Poly and sends the task after native Pi is idle.
 Targets: openai-codex, kimi-coding, zai, codex-acp, antigravity-acp, claude-acp; their existing policy checks apply.
@@ -259,16 +265,6 @@ poly delegate cancel <id>
 Closes an unfinished recorded pi/poly pane. Keeps records, results and worktrees; finished children are left alone.
 Children cannot delegate. Run inside Herdr with the calling Poly profile in PI_POLY_PROFILE.
 `;
-
-type DelegateRecord = {
-	parent?: string;
-	startedAt?: string;
-	id: string;
-	pane: string;
-	model: string;
-	resultPath: string;
-	ceiling?: PermissionLevel;
-};
 
 async function delegateCommand(args: string[], profile: string, project: string): Promise<void> {
 	if (args.length === 1 && args[0] === "--help") {
@@ -289,7 +285,7 @@ async function delegateCommand(args: string[], profile: string, project: string)
 	}
 	if (args[0] === "cancel") {
 		if (args.length !== 2) throw new DelegateError("Usage: poly delegate cancel <id>");
-		await cancelDelegate(profile, args[1]);
+		console.log(await cancelDelegate(profile, args[1]));
 		return;
 	}
 	if (args[0] === "wait") {
@@ -347,34 +343,6 @@ function validateDelegate(
 		throw new DelegateError("Kimi API key use requires kimiApiKey in poly.json.");
 	assertSafeProfile(project);
 	assertProjectConfiguration(project);
-}
-
-async function herdr(args: string[], startup = false, timeout = 5000): Promise<any> {
-	try {
-		const result = await promisify(execFile)("herdr", args, {
-			encoding: "utf8",
-			timeout,
-			killSignal: "SIGKILL",
-			maxBuffer: 1024 * 1024,
-		});
-		// Herdr's pane run acknowledges success through its exit code alone.
-		if (args.slice(0, 2).join(" ") === "pane run") return;
-		const response = JSON.parse(result.stdout);
-		if (response.error) {
-			if (startup && response.error.code === "agent_not_found") return;
-			throw new Error("Herdr error");
-		}
-		return response.result;
-	} catch (error) {
-		if (startup) {
-			try {
-				if (JSON.parse((error as any).stderr).error?.code === "agent_not_found") return;
-			} catch {
-				/* Await agent detection, not malformed responses. */
-			}
-		}
-		throw new DelegateError("Herdr command failed; inspect the pane or server before retrying.");
-	}
 }
 
 function paneIdentity(value: unknown): string {
@@ -505,73 +473,6 @@ async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 	);
 }
 
-function checkedWaitPath(profile: string, file: string, id: string): string {
-	try {
-		return checkedDelegatePath(profile, file);
-	} catch {
-		throw new DelegateError(`Delegate ${id} result path is unsafe.`);
-	}
-}
-
-function readDelegate(profile: string, id: string): DelegateRecord {
-	if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id))
-		throw new DelegateError("Supply a valid delegate ID.");
-	try {
-		const file = checkedWaitPath(profile, join(profile, "delegates", id, "record.json"), id);
-		const record = JSON.parse(readFileSync(file, "utf8"));
-		if (
-			record.id !== id ||
-			typeof record.model !== "string" ||
-			!delegationProvider(record.model.split("/")[0]) ||
-			record.resultPath !== join(profile, "delegates", id, "result.txt")
-		)
-			throw new Error("Invalid record");
-		validateDelegateMetadata(record);
-		// Records from earlier parents remain available for inspection and explicit cancellation.
-		if (typeof record.pane !== "string" || !/^w[0-9]+:p[0-9]+$/.test(record.pane))
-			throw new Error("Invalid pane");
-		checkedWaitPath(profile, record.resultPath, id);
-		return record;
-	} catch (error) {
-		if (error instanceof DelegateError) throw error;
-		throw new DelegateError("Delegate record is missing, unsafe or invalid.");
-	}
-}
-
-function validateDelegateMetadata(record: DelegateRecord): void {
-	if (record.ceiling !== undefined && !["ask", "edits", "auto", "full"].includes(record.ceiling))
-		throw new Error("Invalid ceiling");
-	if (
-		record.parent !== undefined &&
-		(typeof record.parent !== "string" || !/^w[0-9]+:p[0-9]+$/.test(record.parent))
-	)
-		throw new Error("Invalid parent");
-	if (
-		record.startedAt !== undefined &&
-		(typeof record.startedAt !== "string" || !Number.isFinite(Date.parse(record.startedAt)))
-	)
-		throw new Error("Invalid start time");
-}
-
-function delegateRecords(profile: string): DelegateRecord[] {
-	try {
-		const root = join(profile, "delegates");
-		checkedDelegatePath(profile, join(root, ".records"));
-		if (!existsSync(root)) return [];
-		return readdirSync(root)
-			.sort()
-			.flatMap((id) => {
-				try {
-					return [readDelegate(profile, id)];
-				} catch {
-					return [];
-				}
-			});
-	} catch {
-		throw new DelegateError("Delegate records directory is unsafe or unreadable.");
-	}
-}
-
 async function delegateState(record: DelegateRecord): Promise<string> {
 	try {
 		return String(
@@ -592,31 +493,6 @@ async function listDelegates(profile: string): Promise<void> {
 			`Delegate ${record.id} | ${record.model} | ${record.pane} | parent ${record.parent || "unknown"} | started ${record.startedAt || "unknown"} | result ${result} | ${state}`,
 		);
 	}
-}
-
-async function cancelDelegate(profile: string, id: string): Promise<void> {
-	const record = readDelegate(profile, id);
-	const finished = () => existsSync(checkedWaitPath(profile, record.resultPath, id));
-	const reportFinished = () =>
-		console.log(`Delegate ${id} already finished; pane ${record.pane} was left open.`);
-	if (finished()) {
-		reportFinished();
-		return;
-	}
-	const agent = (await herdr(["agent", "get", record.pane]))?.agent;
-	if (!["pi", "poly"].includes(agent?.agent))
-		throw new DelegateError(
-			`Delegate ${id} pane ${record.pane} no longer runs Poly; nothing was canceled.`,
-		);
-	if (finished()) {
-		reportFinished();
-		return;
-	}
-	// Closing stops a task even while a permission dialog owns Escape; it deletes no checkout.
-	await herdr(["pane", "close", record.pane]);
-	console.log(
-		`Delegate ${id} canceled; closed pane ${record.pane}. Records, results and worktrees were kept.`,
-	);
 }
 
 function delegateTimeout(args: string[]): number {

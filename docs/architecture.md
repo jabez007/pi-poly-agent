@@ -106,4 +106,7 @@ The resume command drops the result flag, so restored panes do not write delegat
 `list` reads safe records, including older records without parent or start-time fields, and reports unavailable Herdr states per record.
 `cancel` verifies the recorded pane runs `pi` or `poly`, then closes it unless a result already exists.
 It does not remove the worktree, delegate record or answer file.
-There is no automatic integration, cancellation propagation or sandbox for child sessions.
+Parent quit attempts cancellation through the shared validated-record logic in `src/herdr-resume.ts`.
+It selects unfinished children of this pane started after the Pi process began.
+Other teardown reasons and turn aborts leave children running; forced termination may skip cleanup.
+Child sessions have no automatic integration or sandbox.

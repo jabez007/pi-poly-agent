@@ -175,7 +175,13 @@ Older records without parent or time show `unknown`; an unavailable Herdr state 
 `cancel` checks that the recorded pane runs `pi` or `poly`, then closes that unfinished pane with [`herdr pane close`](https://herdr.dev/tui/docs/cli-reference/#panes).
 It keeps the record, any result file and the worktree.
 A delegate with an answer file is already finished and its pane stays open.
-Quitting, reloading or aborting the parent does not automatically cancel children.
+Quitting Pi with `/quit`, Ctrl+D or its quit action attempts to close this process's unfinished children of the current pane.
+Only delegate records started after this Pi process began qualify; records, results and worktrees remain.
+Reloading, switching sessions and aborting a turn leave children running.
+A failed Herdr request prints a warning to stderr and does not prevent quitting.
+Herdr 0.9.5 [pane closure](https://github.com/herdrdev/herdr/blob/v0.9.5/src/pane.rs#L1667-L1705) escalates to a forced kill and can interrupt cleanup; use `/quit` when you want child cancellation.
+A forced kill cannot run cleanup.
+Pi's graceful SIGTERM and SIGHUP handlers attempt quit cleanup, but cleanup must finish before another process forces termination.
 `wait` prints the ID, model and pane, followed by the last settled assistant answer.
 Its default timeout is 540 seconds; a timeout reports the Herdr state, exits with code 2 and permits another `wait` with the same ID.
 An unsafe result path stops `wait` with the delegate ID and a refusal that does not reveal the target path.
