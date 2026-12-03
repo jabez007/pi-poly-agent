@@ -226,7 +226,9 @@ for (const provider of ["claude-acp", "codex-acp", "antigravity-acp"])
 		);
 		assert.deepEqual(result, { cancel: true });
 		assert.ok(
-			f.notices.includes("Compaction canceled. Run /handoff again so it covers the latest turns."),
+			f.notices.includes(
+				"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
+			),
 		);
 		assert.deepEqual(f.confirmations, []);
 		assert.equal(f.starts(), 0);
@@ -941,7 +943,12 @@ for (const layout of ["missing-handoff", "missing-boundary"])
 		assert.deepEqual(await f.compact(), { cancel: true });
 		assert.deepEqual(f.confirmations, []);
 		assert.deepEqual(f.saves, []);
-		assert.match(f.notices.at(-1)!, /Run \/handoff again/);
+		if (layout === "missing-handoff")
+			assert.equal(
+				f.notices.at(-1),
+				"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
+			);
+		else assert.match(f.notices.at(-1)!, /Run \/handoff again/);
 	});
 
 test("native compaction with an old handoff saves its checkpoint and leaves summarization to Pi", async (t) => {
@@ -1007,3 +1014,31 @@ test("ACP compaction refuses a missing handoff on a branch with only state befor
 	assert.deepEqual(f.confirmations, []);
 	assert.deepEqual(f.saves, []);
 });
+
+for (const failure of ["memory-off", "non-manual", "retry", "non-interactive", "split-turn"]) {
+	test(`ACP stale compaction reports its existing requirements for ${failure}`, async (t) => {
+		const f = await compactionFixture(t, "claude-acp", "stale");
+		if (failure === "memory-off") {
+			f.policy.memory.enabled = false;
+			writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
+		}
+		if (failure === "non-interactive") f.context.mode = "rpc";
+		const event = {
+			reason: failure === "non-manual" ? "threshold" : "manual",
+			willRetry: failure === "retry",
+			preparation: {
+				firstKeptEntryId: f.firstKeptEntryId,
+				tokensBefore: 60000,
+				isSplitTurn: failure === "split-turn",
+			},
+		};
+		const result = await f.handlers.get("session_before_compact")![0](event, f.context);
+		assert.deepEqual(result, { cancel: true });
+		assert.deepEqual(f.confirmations, []);
+		assert.deepEqual(f.saves, []);
+		assert.equal(
+			f.notices.at(-1),
+			"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
+		);
+	});
+}

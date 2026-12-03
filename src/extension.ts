@@ -266,20 +266,7 @@ export default async function polyExtension(
 	});
 	pi.on("session_before_compact", async (event, context) => {
 		const acp = isAcpProvider(context.model?.provider || "");
-		const reviewed = acp
-			? reviewedCompactionHandoff(
-					context.sessionManager.getBranch(),
-					event.preparation.firstKeptEntryId,
-				)
-			: handoff;
-		if (acp && !reviewed) {
-			context.ui.notify(
-				"Compaction canceled. Run /handoff again so it covers the latest turns.",
-				"warning",
-			);
-			return { cancel: true };
-		}
-		const result = await compactReviewedHandoff(
+		const { result, stale } = await compactWithCurrentHandoff(
 			{
 				manual: event.reason === "manual",
 				preparation: event.preparation,
@@ -287,8 +274,9 @@ export default async function polyExtension(
 				interactive: context.hasUI && context.mode === "tui",
 				provider: context.model?.provider || "",
 				memoryEnabled: memoryEnabled && loadPolicy(profile).memory.enabled,
-				handoff: reviewed,
+				handoff,
 			},
+			context.sessionManager.getBranch(),
 			() =>
 				context.ui.confirm(
 					"Checkpoint before compaction?",
@@ -303,9 +291,11 @@ export default async function polyExtension(
 		);
 		if (result.cancel) {
 			context.ui.notify(
-				acp
-					? "Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace."
-					: "Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
+				stale
+					? "Compaction canceled. Run /handoff again so it covers the latest turns."
+					: acp
+						? "Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace."
+						: "Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
 				"warning",
 			);
 		}
@@ -339,4 +329,30 @@ function reviewedCompactionHandoff(
 	} catch {
 		return undefined;
 	}
+}
+
+async function compactWithCurrentHandoff(
+	input: Parameters<typeof compactReviewedHandoff>[0],
+	branch: SessionEntry[],
+	confirm: () => Promise<boolean>,
+	save: (handoff: Handoff) => Promise<void>,
+) {
+	const acp = isAcpProvider(input.provider);
+	const reviewed = acp
+		? reviewedCompactionHandoff(branch, input.preparation.firstKeptEntryId)
+		: input.handoff;
+	let stale = false;
+	const result = await compactReviewedHandoff(
+		{ ...input, handoff: reviewed ?? input.handoff },
+		async () => {
+			// The checkpoint's prerequisite checks run before this callback.
+			if (acp && !reviewed) {
+				stale = true;
+				return false;
+			}
+			return confirm();
+		},
+		save,
+	);
+	return { result, stale };
 }

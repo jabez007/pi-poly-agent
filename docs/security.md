@@ -74,7 +74,8 @@ Automatic compaction, retries and cache warming remain disabled in the managed p
 Manual compaction for native Pi models requires a confirmed MemPalace checkpoint.
 Manual ACP compaction requires the same interactive confirmation, reviewed handoff and saved MemPalace checkpoint.
 The handoff must be newer than everything the compaction replaces that Pi sends to the model, including extension messages and branch summaries.
-A stale handoff or missing branch entry cancels before confirmation or checkpoint saving; run `/handoff` again to cover the latest turns.
+Other unmet compaction requirements produce the ACP requirements message first.
+Once those requirements pass, a stale handoff or missing branch entry cancels before confirmation or checkpoint saving and asks you to run `/handoff` again.
 Its summary is the reviewed handoff; Poly sends no summary request to the ACP runtime.
 ACP compaction refuses split turns before saving a checkpoint.
 It changes Pi's local history and catch-up context, not the native runtime's context.
