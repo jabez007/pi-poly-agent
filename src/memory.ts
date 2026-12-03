@@ -264,13 +264,25 @@ export async function checkpointBeforeCompaction(
 	confirm: () => Promise<boolean>,
 	save: (handoff: Handoff) => Promise<void>,
 ): Promise<boolean> {
-	if (!checkpointRequirementsMet(input)) return false;
+	return (await compactionCheckpointOutcome(input, confirm, save)) === "saved";
+}
+
+export async function compactionCheckpointOutcome(
+	input: Parameters<typeof checkpointBeforeCompaction>[0],
+	confirm: () => Promise<boolean>,
+	save: (handoff: Handoff) => Promise<void>,
+): Promise<"requirements" | "canceled" | "failed" | "saved"> {
+	if (!checkpointRequirementsMet(input)) return "requirements";
 	try {
-		if (!(await confirm())) return false;
-		await save(validateHandoff(input.handoff));
-		return true;
+		if (!(await confirm())) return "canceled";
 	} catch {
-		return false;
+		return "canceled";
+	}
+	try {
+		await save(validateHandoff(input.handoff));
+		return "saved";
+	} catch {
+		return "failed";
 	}
 }
 

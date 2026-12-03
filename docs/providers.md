@@ -104,6 +104,11 @@ After the checkpoint confirmation and successful MemPalace save, Poly records a 
 Canceling the editor or either confirmation appends nothing and saves nothing.
 Poly uses the reviewed Markdown as the compaction summary without prompting the runtime.
 Other unmet requirements retain the ACP requirements message without opening the editor.
+It names an interactive manual `/compact`, a complete turn and enabled MemPalace.
+Canceling the editor or either confirmation adds no Poly notice.
+An invalid edit shows only Poly's "Checkpoint refused" notice.
+A failed save reports that the MemPalace checkpoint could not be saved and nothing was compacted.
+Pi also shows "Compaction cancelled" whenever the hook cancels manual compaction.
 Split-turn ACP compaction remains refused.
 Compaction shortens Pi's local history and catch-up context; the native ACP session keeps its own context.
 Native Pi models keep Pi's summarizer, and the Claude bridge remains refused.

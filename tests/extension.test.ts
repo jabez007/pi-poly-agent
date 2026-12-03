@@ -235,7 +235,7 @@ for (const provider of ["claude-acp", "codex-acp", "antigravity-acp"])
 		assert.deepEqual(result, { cancel: true });
 		assert.ok(
 			f.notices.includes(
-				"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
+				"Compaction canceled. ACP handoff compaction requires an interactive manual /compact, a complete turn and enabled MemPalace.",
 			),
 		);
 		assert.deepEqual(f.confirmations, []);
@@ -948,15 +948,17 @@ test("ACP compaction reviews a handoff preceding an earlier compaction and cance
 for (const layout of ["missing-handoff", "missing-boundary"])
 	test(`ACP compaction refuses ${layout} on the current branch before confirming or saving`, async (t) => {
 		const f = await compactionFixture(t, "claude-acp", layout);
+		f.notices.length = 0;
 		assert.deepEqual(await f.compact(), { cancel: true });
 		assert.deepEqual(f.confirmations, []);
 		assert.deepEqual(f.saves, []);
-		if (layout === "missing-handoff")
-			assert.equal(
-				f.notices.at(-1),
-				"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
-			);
-		else assert.equal(f.editors.length, 0);
+		if (layout === "missing-handoff") {
+			assert.deepEqual(f.notices, []);
+			assert.equal(f.editors.length, 1);
+		} else {
+			assert.equal(f.editors.length, 0);
+			assert.match(f.notices.at(-1)!, /interactive manual \/compact/);
+		}
 	});
 
 test("native compaction with an old handoff saves its checkpoint and leaves summarization to Pi", async (t) => {
@@ -1046,7 +1048,7 @@ for (const failure of ["memory-off", "non-manual", "retry", "non-interactive", "
 		assert.deepEqual(f.saves, []);
 		assert.equal(
 			f.notices.at(-1),
-			"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
+			"Compaction canceled. ACP handoff compaction requires an interactive manual /compact, a complete turn and enabled MemPalace.",
 		);
 	});
 }
@@ -1225,6 +1227,7 @@ for (const stage of ["editor", "keep", "checkpoint", "save"]) {
 	test(`ACP one-step compaction cancellation at ${stage} records and saves no handoff`, async (t) => {
 		const f = await compactionFixture(t, "claude-acp", "stale");
 		const before = f.branch.getEntries();
+		f.notices.length = 0;
 		f.context.ui.editor = async (_title: string, text: string) =>
 			stage === "editor" ? undefined : text;
 		f.context.ui.confirm = async (title: string) => {
@@ -1241,6 +1244,14 @@ for (const stage of ["editor", "keep", "checkpoint", "save"]) {
 		assert.deepEqual(await f.compact(), { cancel: true });
 		assert.deepEqual(f.branch.getEntries(), before);
 		assert.deepEqual(f.saves, []);
+		assert.deepEqual(
+			f.notices,
+			stage === "save"
+				? [
+						"Compaction canceled. The MemPalace checkpoint could not be saved; nothing was compacted.",
+					]
+				: [],
+		);
 	});
 }
 
@@ -1257,7 +1268,7 @@ test("ACP current compaction and disabled-memory compaction never open the edito
 	assert.deepEqual(f.editors, []);
 	assert.equal(
 		f.notices.at(-1),
-		"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
+		"Compaction canceled. ACP handoff compaction requires an interactive manual /compact, a complete turn and enabled MemPalace.",
 	);
 });
 
@@ -1424,4 +1435,18 @@ test("parent quit bounds an unresponsive Herdr request and still returns", async
 	await f.fire("session_shutdown", { reason: "quit" });
 	assert.ok(Date.now() - started < 2000, "Quit cleanup must not wait for the stuck Herdr process");
 	assert.match(f.warnings.at(-1)!, /could not be canceled/);
+});
+
+test("ACP compaction parse refusal shows only its checkpoint warning", async (t) => {
+	const f = await compactionFixture(t, "claude-acp", "stale");
+	f.context.ui.editor = async () => "# Unexpected section\nInvalid handoff";
+	f.notices.length = 0;
+	const before = f.branch.getEntries();
+	assert.deepEqual(await f.compact(), { cancel: true });
+	assert.deepEqual(f.notices, [
+		"Checkpoint refused. Keep it within 24 KB, use valid sections, and remove sensitive content.",
+	]);
+	assert.deepEqual(f.confirmations, []);
+	assert.deepEqual(f.saves, []);
+	assert.deepEqual(f.branch.getEntries(), before);
 });

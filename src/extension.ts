@@ -10,6 +10,7 @@ import {
 	handoffMarkdown,
 	parseHandoffMarkdown,
 	compactReviewedHandoff,
+	handoffCompaction,
 	latestHandoffCoveringEntries,
 	latestReviewedHandoff,
 } from "./handoff.ts";
@@ -46,6 +47,7 @@ import {
 	projectIdentity,
 	checkpointDigest,
 	checkpointConditionsMet,
+	compactionCheckpointOutcome,
 	validateHandoff,
 	type Handoff,
 	type MemoryTransport,
@@ -176,8 +178,11 @@ export default async function polyExtension(
 			);
 		},
 	});
-	async function reviewHandoff(context: ExtensionContext, previous?: Handoff) {
-		if (!context.hasUI) return;
+	async function reviewHandoff(
+		context: ExtensionContext,
+		previous?: Handoff,
+	): Promise<HandoffReview> {
+		if (!context.hasUI) return { stopped: "canceled" };
 		try {
 			const project = projectIdentity(context.cwd);
 			const provenance = {
@@ -197,7 +202,7 @@ export default async function polyExtension(
 				"Review handoff: facts use text | source. Agent summaries remain unverified.",
 				handoffMarkdown(draft),
 			);
-			if (!edited) return;
+			if (!edited) return { stopped: "canceled" };
 			const next = parseHandoffMarkdown(edited, provenance);
 			if (
 				!(await context.ui.confirm(
@@ -205,13 +210,14 @@ export default async function polyExtension(
 					"Confirm the preview has no credentials, confidential content, or private provider state.",
 				))
 			)
-				return;
-			return next;
+				return { stopped: "canceled" };
+			return { handoff: next };
 		} catch {
 			context.ui.notify(
 				"Checkpoint refused. Keep it within 24 KB, use valid sections, and remove sensitive content.",
 				"error",
 			);
+			return { stopped: "refused" };
 		}
 	}
 	function keepHandoff(next: Handoff) {
@@ -221,7 +227,7 @@ export default async function polyExtension(
 	pi.registerCommand("handoff", {
 		description: "Prepare a structured checkpoint in Pi's native session",
 		handler: async (_args, context) => {
-			const next = await reviewHandoff(context, handoff);
+			const { handoff: next } = await reviewHandoff(context, handoff);
 			if (!next) return;
 			keepHandoff(next);
 			context.ui.notify(
@@ -282,7 +288,7 @@ export default async function polyExtension(
 	});
 	pi.on("session_before_compact", async (event, context) => {
 		const acp = isAcpProvider(context.model?.provider || "");
-		const { result, reviewed } = await compactWithCurrentHandoff(
+		const { result, reviewed, notice } = await compactWithCurrentHandoff(
 			{
 				manual: event.reason === "manual",
 				preparation: event.preparation,
@@ -307,14 +313,7 @@ export default async function polyExtension(
 			},
 		);
 		if (reviewed) keepHandoff(reviewed);
-		if (result.cancel) {
-			context.ui.notify(
-				acp
-					? "Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace."
-					: "Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
-				"warning",
-			);
-		}
+		if (notice) context.ui.notify(notice, "warning");
 		return result;
 	});
 	pi.on("session_before_tree", async (event, context) => {
@@ -332,10 +331,12 @@ export default async function polyExtension(
 		if (!entriesToSummarize.some((entry) => sessionEntryToContextMessages(entry).length)) return;
 		const reviewed =
 			latestHandoffCoveringEntries(entriesToSummarize) ??
-			(await reviewHandoff(
-				context,
-				latestReviewedHandoff(context.sessionManager.getBranch())?.handoff,
-			));
+			(
+				await reviewHandoff(
+					context,
+					latestReviewedHandoff(context.sessionManager.getBranch())?.handoff,
+				)
+			).handoff;
 		if (!reviewed) return { cancel: true };
 		// Pi keeps the abandoned branch, so this summary needs no memory checkpoint.
 		return { summary: { summary: handoffMarkdown(reviewed) } };
@@ -362,22 +363,60 @@ function reviewedCompactionHandoff(
 	);
 }
 
+type HandoffReview =
+	| { handoff: Handoff; stopped?: never }
+	| { stopped: "canceled" | "refused"; handoff?: never };
+
+type CompactionOutcome = {
+	reason?: keyof typeof COMPACTION_NOTICES;
+	result: Awaited<ReturnType<typeof compactReviewedHandoff>>;
+	reviewed?: Handoff;
+	notice?: string;
+};
+
+const COMPACTION_NOTICES = {
+	requirements:
+		"Compaction canceled. ACP handoff compaction requires an interactive manual /compact, a complete turn and enabled MemPalace.",
+	canceled: undefined,
+	refused: undefined,
+	failed:
+		"Compaction canceled. The MemPalace checkpoint could not be saved; nothing was compacted.",
+	native:
+		"Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
+};
+
+function canceledCompaction(reason: keyof typeof COMPACTION_NOTICES): CompactionOutcome {
+	return { result: { cancel: true }, reason, notice: COMPACTION_NOTICES[reason] };
+}
+
 async function compactWithCurrentHandoff(
 	input: Parameters<typeof compactReviewedHandoff>[0],
 	branch: SessionEntry[],
-	review: (previous?: Handoff) => Promise<Handoff | undefined>,
+	review: (previous?: Handoff) => Promise<HandoffReview>,
 	confirm: () => Promise<boolean>,
 	save: (handoff: Handoff) => Promise<void>,
-) {
-	if (!isAcpProvider(input.provider))
-		return { result: await compactReviewedHandoff(input, confirm, save) };
+): Promise<CompactionOutcome> {
+	if (!isAcpProvider(input.provider)) {
+		const result = await compactReviewedHandoff(input, confirm, save);
+		return result.cancel ? canceledCompaction("native") : { result };
+	}
 	if (input.preparation.isSplitTurn || !checkpointConditionsMet(input))
-		return { result: { cancel: true } };
+		return canceledCompaction("requirements");
 	if (!branch.some((entry) => entry.id === input.preparation.firstKeptEntryId))
-		return { result: { cancel: true } };
+		return canceledCompaction("requirements");
 	const current = reviewedCompactionHandoff(branch, input.preparation.firstKeptEntryId);
-	const reviewed = current ?? (await review(latestReviewedHandoff(branch)?.handoff));
-	if (!reviewed) return { result: { cancel: true } };
-	const result = await compactReviewedHandoff({ ...input, handoff: reviewed }, confirm, save);
-	return { result, reviewed: result.compaction && !current ? reviewed : undefined };
+	const reviewed = current
+		? { handoff: current }
+		: await review(latestReviewedHandoff(branch)?.handoff);
+	if (reviewed.stopped) return canceledCompaction(reviewed.stopped);
+	const checkpoint = await compactionCheckpointOutcome(
+		{ ...input, handoff: reviewed.handoff },
+		confirm,
+		save,
+	);
+	if (checkpoint !== "saved") return canceledCompaction(checkpoint);
+	return {
+		result: handoffCompaction(reviewed.handoff, input.preparation),
+		reviewed: current ? undefined : reviewed.handoff,
+	};
 }

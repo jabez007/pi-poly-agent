@@ -148,13 +148,7 @@ export async function compactReviewedHandoff(
 	if (acp && input.preparation.isSplitTurn) return { cancel: true };
 	if (!(await checkpointBeforeCompaction(input, confirm, save))) return { cancel: true };
 	if (!acp) return {};
-	return {
-		compaction: {
-			summary: handoffMarkdown(input.handoff!),
-			firstKeptEntryId: input.preparation.firstKeptEntryId,
-			tokensBefore: input.preparation.tokensBefore,
-		},
-	};
+	return handoffCompaction(input.handoff!, input.preparation);
 }
 
 export function latestReviewedHandoff(
@@ -183,4 +177,17 @@ export function latestHandoffCoveringEntries(entries: SessionEntry[]): Handoff |
 	)
 		return;
 	return reviewed.handoff;
+}
+
+export function handoffCompaction(
+	handoff: Handoff,
+	preparation: Pick<SessionBeforeCompactEvent["preparation"], "firstKeptEntryId" | "tokensBefore">,
+): SessionBeforeCompactResult {
+	return {
+		compaction: {
+			summary: handoffMarkdown(handoff),
+			firstKeptEntryId: preparation.firstKeptEntryId,
+			tokensBefore: preparation.tokensBefore,
+		},
+	};
 }

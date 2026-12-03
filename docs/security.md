@@ -79,6 +79,11 @@ Edit it before keeping it and confirming its sensitive content.
 Only after checkpoint confirmation and a successful save does Poly append a new handoff and supply the compaction summary.
 Canceling either confirmation or the editor appends nothing and saves nothing.
 Other unmet requirements retain the ACP requirements message without opening the editor.
+It names an interactive manual `/compact`, a complete turn and enabled MemPalace.
+Canceling the editor or either confirmation adds no Poly notice.
+An invalid edit shows only Poly's "Checkpoint refused" notice.
+A failed save reports that the MemPalace checkpoint could not be saved and nothing was compacted.
+Pi also shows "Compaction cancelled" whenever the hook cancels manual compaction.
 Poly sends no summary request to the ACP runtime.
 ACP compaction still refuses split turns.
 It changes Pi's local history and catch-up context, not the native runtime's context.
