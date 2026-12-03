@@ -103,6 +103,18 @@ Split-turn ACP compaction is refused before saving because the handoff does not 
 Compaction shortens Pi's local history and its catch-up context; the native ACP session keeps its own context.
 Native Pi models keep Pi's summarizer, and the Claude bridge remains refused.
 
+For ACP `/tree` navigation with a summary, run `/handoff` on the branch you are leaving before navigating.
+The latest handoff must be in the portion being left, after the common ancestor, with no later entry there that Pi sends to the model.
+A handoff only on the shared branch does not count.
+Poly uses its reviewed Markdown as the branch summary without confirmation, a MemPalace checkpoint or a runtime summary request.
+The handoff covers the whole session up to its review, so it repeats context already present in the shared branch.
+Pi keeps the abandoned branch in the session file.
+Pi wraps the summary in its usual branch-summary preamble when preparing model context.
+That text can enter the next ACP model's bounded catch-up when catch-up is enabled.
+If Poly refuses, run `/handoff` on the branch you are leaving or navigate without a summary.
+Native Pi models keep Pi's branch summarizer.
+The Claude bridge refuses summarized navigation; it can navigate without a summary.
+
 The Pi thinking selector is not mapped to ACP reasoning effort; the native runtime keeps its own reasoning configuration.
 
 ## Profile-configured ACP agents

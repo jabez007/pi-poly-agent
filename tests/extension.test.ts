@@ -1042,3 +1042,109 @@ for (const failure of ["memory-off", "non-manual", "retry", "non-interactive", "
 		);
 	});
 }
+
+async function treeFixture(t: TestContext, provider = "claude-acp") {
+	const f = await compactionFixture(t, provider);
+	const reviewedId = f.branch
+		.getBranch()
+		.findLast((entry) => entry.type === "custom" && entry.customType === "poly-handoff")!.id;
+	f.branch.branch(reviewedId);
+	// Tree summaries are local history operations and do not require MemPalace.
+	f.policy.memory.enabled = false;
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
+	const leaving = () => f.branch.getBranch().slice(1);
+	const tree = async (entries = leaving(), requested = true) =>
+		f.handlers.get("session_before_tree")?.[0](
+			{
+				preparation: { entriesToSummarize: entries, userWantsSummary: requested },
+			},
+			f.context,
+		);
+	return { ...f, leaving, tree, reviewedId };
+}
+
+for (const provider of ["claude-acp", "codex-acp", "antigravity-acp", "acp-local"]) {
+	test(`${provider} tree summary uses the reviewed handoff without confirmation or checkpointing`, async (t) => {
+		const f = await treeFixture(t, provider);
+		f.branch.appendCustomEntry("other-extension-state", { counter: 1 });
+		assert.deepEqual(await f.tree(), { summary: { summary: handoffMarkdown(f.reviewed) } });
+		assert.deepEqual(f.confirmations, []);
+		assert.deepEqual(f.saves, []);
+		assert.deepEqual(f.requests, []);
+	});
+}
+
+for (const kind of ["message", "custom_message"]) {
+	test(`ACP tree summary refuses ${kind} after the branch handoff`, async (t) => {
+		const f = await treeFixture(t);
+		if (kind === "message") f.codex("Unreviewed task", "Unreviewed answer");
+		else f.branch.appendCustomMessageEntry("other-extension", "Unreviewed text", true);
+		assert.deepEqual(await f.tree(), { cancel: true });
+		assert.match(
+			f.notices.at(-1)!,
+			/Run \/handoff on the branch you are leaving.*without a summary/,
+		);
+		assert.deepEqual(f.confirmations, []);
+		assert.deepEqual(f.saves, []);
+	});
+}
+
+test("ACP tree summary refuses a handoff confined to the shared branch", async (t) => {
+	const f = await treeFixture(t);
+	f.codex("Task on the branch being left", "Answer on that branch");
+	const all = f.branch.getBranch(),
+		index = all.findIndex((entry) => entry.id === f.reviewedId);
+	assert.deepEqual(await f.tree(all.slice(index + 1)), { cancel: true });
+	assert.match(f.notices.at(-1)!, /Run \/handoff on the branch you are leaving/);
+	assert.deepEqual(f.saves, []);
+});
+
+for (const kind of ["no-summary", "empty-branch", "native"]) {
+	test(`tree summary leaves Pi's ${kind} navigation unchanged`, async (t) => {
+		const f = await treeFixture(t, kind === "native" ? "openai-codex" : "claude-acp");
+		const result = await f.tree(kind === "empty-branch" ? [] : f.leaving(), kind !== "no-summary");
+		assert.equal(result, undefined);
+		assert.deepEqual(f.confirmations, []);
+		assert.deepEqual(f.saves, []);
+	});
+}
+
+test("Claude bridge refuses summarized tree navigation without prompting the runtime", async (t) => {
+	const f = await treeFixture(t, "claude-bridge");
+	assert.deepEqual(await f.tree(), { cancel: true });
+	assert.match(f.notices.at(-1)!, /bridge cannot write branch summaries.*without a summary/);
+	assert.equal(await f.tree(f.leaving(), false), undefined);
+	assert.deepEqual(f.requests, []);
+	assert.deepEqual(f.confirmations, []);
+	assert.deepEqual(f.saves, []);
+});
+
+test("handoff branch summaries retain Pi's preamble and enter ACP text catch-up", async (t) => {
+	const f = await treeFixture(t, "antigravity-acp");
+	const result = await f.tree();
+	assert.deepEqual(result, { summary: { summary: handoffMarkdown(f.reviewed) } });
+	const target = f.branch.getBranch()[1].id;
+	const id = f.branch.branchWithSummary(target, result.summary.summary, undefined, true);
+	assert.equal((f.branch.getEntry(id) as any).fromHook, true);
+	assert.equal((f.branch.getEntry(id) as any).summary, handoffMarkdown(f.reviewed));
+	const prefix =
+		"The following is a summary of a branch that this conversation came back from:\n\n<summary>\n";
+	const before = convertToLlm(f.branch.buildSessionContext().messages);
+	assert.deepEqual(before.at(-1)?.content, [
+		{ type: "text", text: prefix + handoffMarkdown(f.reviewed) + "</summary>" },
+	]);
+	await f.fire("input", { source: "interactive", text: "Continue after tree" });
+	f.branch.appendMessage({ role: "user", content: "Continue after tree", timestamp: 1 });
+	const provider = f.providers.get("antigravity-acp");
+	const model = { ...provider.models[0], provider: "antigravity-acp", api: "antigravity-acp" };
+	await provider
+		.streamSimple(
+			model,
+			normalizeContext({ messages: convertToLlm(f.branch.buildSessionContext().messages) }),
+		)
+		.result();
+	const prompt = f.requests.find((request) => request.method === "session/prompt")!.params.prompt[0]
+		.text;
+	assert.ok(prompt.includes(prefix + handoffMarkdown(f.reviewed) + "</summary>"));
+	assert.ok(prompt.endsWith("Continue after tree"));
+});

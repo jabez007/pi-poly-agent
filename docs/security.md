@@ -81,6 +81,13 @@ ACP compaction refuses split turns before saving a checkpoint.
 It changes Pi's local history and catch-up context, not the native runtime's context.
 The Claude bridge cannot be compacted.
 
+ACP `/tree` summaries use a reviewed handoff from the branch being left and send no summary request to the runtime.
+Entries after that handoff must not reach the model.
+Navigation asks for no confirmation and saves no MemPalace checkpoint because Pi keeps the abandoned branch in its session file.
+The summary may repeat shared history because the handoff covers the whole session.
+The Claude bridge refuses summarized navigation and still requires direct input for prompts.
+Navigation without a summary and native Pi branch summaries keep Pi's behavior.
+
 Trusted native Pi extensions execute with the host process's privileges.
 Poly does not sandbox that code.
 Native Pi owns project trust and resource loading.

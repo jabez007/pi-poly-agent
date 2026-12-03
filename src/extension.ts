@@ -304,6 +304,30 @@ export default async function polyExtension(
 		}
 		return result;
 	});
+	pi.on("session_before_tree", (event, context) => {
+		const { userWantsSummary, entriesToSummarize } = event.preparation;
+		if (!userWantsSummary || !entriesToSummarize.length) return;
+		const provider = context.model?.provider || "";
+		if (provider === BRIDGE_PROVIDER) {
+			context.ui.notify(
+				"The Claude bridge cannot write branch summaries. Navigate without a summary.",
+				"warning",
+			);
+			return { cancel: true };
+		}
+		if (!isAcpProvider(provider)) return;
+		const reviewed = latestHandoffCoveringEntries(entriesToSummarize);
+		if (!reviewed) {
+			context.ui.notify(
+				"Tree navigation canceled. Run /handoff on the branch you are leaving, or navigate without a summary.",
+				"warning",
+			);
+			return { cancel: true };
+		}
+		// Pi keeps the abandoned branch, so this summary needs no memory checkpoint.
+		return { summary: { summary: handoffMarkdown(reviewed) } };
+	});
+
 	pi.on("session_shutdown", async () => {
 		await memoryTransport?.close();
 	});
