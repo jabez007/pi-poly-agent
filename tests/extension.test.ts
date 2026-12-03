@@ -1257,7 +1257,13 @@ for (const stage of ["editor", "keep", "checkpoint", "save"]) {
 
 test("ACP current compaction and disabled-memory compaction never open the editor", async (t) => {
 	const f = await compactionFixture(t, "claude-acp");
+	const handoffs = () =>
+		f.branch
+			.getEntries()
+			.filter((entry) => entry.type === "custom" && entry.customType === "poly-handoff");
+	const before = handoffs();
 	assert.ok((await f.compact()).compaction);
+	assert.deepEqual(handoffs(), before, "A reused handoff must not be appended again");
 	assert.deepEqual(f.editors, []);
 	f.policy.memory.enabled = false;
 	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
@@ -1449,4 +1455,36 @@ test("ACP compaction parse refusal shows only its checkpoint warning", async (t)
 	assert.deepEqual(f.confirmations, []);
 	assert.deepEqual(f.saves, []);
 	assert.deepEqual(f.branch.getEntries(), before);
+});
+
+test("ACP tree review draft carries the shared branch handoff sections", async (t) => {
+	const f = await treeFixture(t);
+	const previous = {
+		...f.reviewed,
+		completed: ["Shared completed work"],
+		decisions: ["Shared decision"],
+		questions: ["Shared question"],
+		files: ["shared-file.txt"],
+		facts: [{ text: "Shared verified fact", source: "scratch fixture", verified: true }],
+	};
+	const shared = f.branch.appendCustomEntry("poly-handoff", previous);
+	f.codex("Task on the branch being left", "Reply on the branch being left");
+	const branch = f.branch.getBranch(),
+		index = branch.findIndex((entry) => entry.id === shared);
+	let draft = "";
+	f.context.ui.editor = async (_title: string, text: string) => {
+		draft = text;
+		return undefined;
+	};
+	assert.deepEqual(await f.tree(branch.slice(index + 1)), { cancel: true });
+	for (const text of [
+		"Shared completed work",
+		"Shared decision",
+		"Shared question",
+		"shared-file.txt",
+		"Shared verified fact | scratch fixture",
+		"Task on the branch being left",
+	])
+		assert.ok(draft.includes(text), `The tree draft must retain ${text}`);
+	assert.deepEqual(f.saves, []);
 });
