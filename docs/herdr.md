@@ -179,7 +179,7 @@ Quitting Pi with `/quit`, Ctrl+D or its quit action attempts to close this proce
 Only delegate records started after this Pi process began qualify; records, results and worktrees remain.
 Reloading, switching sessions and aborting a turn leave children running.
 A failed Herdr request prints a warning to stderr and does not prevent quitting.
-Herdr 0.9.5 [pane closure](https://github.com/herdrdev/herdr/blob/v0.9.5/src/pane.rs#L1667-L1705) escalates to a forced kill and can interrupt cleanup; use `/quit` when you want child cancellation.
+Herdr 0.9.5 [pane closure](https://github.com/herdrdev/herdr/blob/v0.9.5/src/pane.rs#L1702-L1808) escalates to a forced kill and can interrupt cleanup; use `/quit` when you want child cancellation.
 A forced kill cannot run cleanup.
 Pi's graceful SIGTERM and SIGHUP handlers attempt quit cleanup, but cleanup must finish before another process forces termination.
 `wait` prints the ID, model and pane, followed by the last settled assistant answer.
