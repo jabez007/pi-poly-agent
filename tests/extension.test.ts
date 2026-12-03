@@ -1,3 +1,5 @@
+import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
+import { draftHandoff, handoffMarkdown } from "../src/handoff.ts";
 import assert from "node:assert/strict";
 import {
 	mkdtempSync,
@@ -216,7 +218,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 }
 
 for (const provider of ["claude-acp", "codex-acp", "antigravity-acp"])
-	test(`${provider} compaction without memory or handoff cancels before opening a checkpoint dialog`, async (t) => {
+	test(`${provider} compaction without a branch handoff cancels before opening a checkpoint dialog`, async (t) => {
 		const f = await switchingFixture(t, provider);
 		const result = await f.handlers.get("session_before_compact")![0](
 			{ reason: "manual", willRetry: false, preparation: { isSplitTurn: false } },
@@ -224,9 +226,7 @@ for (const provider of ["claude-acp", "codex-acp", "antigravity-acp"])
 		);
 		assert.deepEqual(result, { cancel: true });
 		assert.ok(
-			f.notices.includes(
-				"Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace.",
-			),
+			f.notices.includes("Compaction canceled. Run /handoff again so it covers the latest turns."),
 		);
 		assert.deepEqual(f.confirmations, []);
 		assert.equal(f.starts(), 0);
@@ -830,3 +830,132 @@ for (const variant of [
 		}
 	});
 }
+
+async function compactionFixture(t: TestContext, provider: string, layout = "fresh") {
+	const f = await switchingFixture(t, provider);
+	const config = join(f.root, "memory"),
+		command = join(f.root, "mempalace-mcp");
+	mkdirSync(join(config, "palace"), { recursive: true });
+	writeFileSync(join(config, "palace/chroma.sqlite3"), "fixture, never opened");
+	writeFileSync(command, "fixture, never executed");
+	const previous = {
+		PATH: process.env.PATH,
+		MEMPALACE_CONFIG_DIR: process.env.MEMPALACE_CONFIG_DIR,
+	};
+	t.after(() => {
+		for (const [key, value] of Object.entries(previous)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
+	process.env.PATH = `${f.root}:${process.env.PATH}`;
+	process.env.MEMPALACE_CONFIG_DIR = config;
+	const saves: any[] = [];
+	t.mock.method(McpClient.prototype, "connect", async () => {});
+	t.mock.method(McpClient.prototype, "close", async () => {});
+	t.mock.method(McpClient.prototype, "callTool", async (params: any) => {
+		if (params.name === "mempalace_checkpoint") saves.push(params.arguments);
+		return { content: [{ type: "text", text: "[]" }] };
+	});
+	f.codex("Earlier task", "Earlier answer");
+	const reviewed = draftHandoff(
+		f.branch.getBranch(),
+		{
+			session: f.branch.getSessionId(),
+			project: "pi_fixture",
+			revision: "a".repeat(40),
+			provider,
+			createdAt: "2026-12-02T00:00:00Z",
+		},
+		"",
+	);
+	if (layout !== "missing-handoff") f.branch.appendCustomEntry("poly-handoff", reviewed);
+	if (layout === "earlier-compaction") {
+		const kept = f.branch.appendMessage({
+			role: "user",
+			content: "Retained earlier turn",
+			timestamp: 1,
+		});
+		f.branch.appendCompaction("Earlier summary", kept, 40000);
+	}
+	if (layout !== "fresh") f.codex("Unreviewed task", "Unreviewed answer");
+	const firstKeptEntryId = f.branch.appendMessage({
+		role: "user",
+		content: "Keep this turn",
+		timestamp: 1,
+	});
+	f.policy.memory.enabled = true;
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
+	await f.reload();
+	const compact = () =>
+		f.handlers.get("session_before_compact")![0](
+			{
+				reason: "manual",
+				willRetry: false,
+				preparation: {
+					firstKeptEntryId: layout === "missing-boundary" ? "absent" : firstKeptEntryId,
+					tokensBefore: 60000,
+					isSplitTurn: false,
+				},
+			},
+			f.context,
+		);
+	t.after(() => f.fire("session_shutdown"));
+	return { ...f, saves, reviewed, firstKeptEntryId, compact };
+}
+
+test("ACP compaction uses a reviewed handoff after the last replaced message", async (t) => {
+	const f = await compactionFixture(t, "claude-acp");
+	f.codex("Newer retained task", "Newer retained answer");
+	const result = await f.compact();
+	assert.deepEqual(f.confirmations, ["Checkpoint before compaction?"]);
+	assert.equal(f.saves.length, 1);
+	assert.deepEqual(result, {
+		compaction: {
+			summary: handoffMarkdown(f.reviewed),
+			firstKeptEntryId: f.firstKeptEntryId,
+			tokensBefore: 60000,
+		},
+	});
+});
+
+test("ACP compaction refuses messages newer than its reviewed handoff before confirming or saving", async (t) => {
+	const f = await compactionFixture(t, "claude-acp", "stale");
+	const result = await f.compact();
+	assert.deepEqual(f.confirmations, [], "Stale handoff must be refused before confirmation");
+	assert.deepEqual(f.saves, []);
+	assert.deepEqual(result, { cancel: true });
+	assert.match(f.notices.at(-1)!, /Run \/handoff again.*latest turns/);
+});
+
+test("ACP compaction refuses a handoff preceding an earlier compaction's retained messages", async (t) => {
+	const f = await compactionFixture(t, "claude-acp", "earlier-compaction");
+	assert.deepEqual(await f.compact(), { cancel: true });
+	assert.deepEqual(f.confirmations, []);
+	assert.deepEqual(f.saves, []);
+});
+
+for (const layout of ["missing-handoff", "missing-boundary"])
+	test(`ACP compaction refuses ${layout} on the current branch before confirming or saving`, async (t) => {
+		const f = await compactionFixture(t, "claude-acp", layout);
+		assert.deepEqual(await f.compact(), { cancel: true });
+		assert.deepEqual(f.confirmations, []);
+		assert.deepEqual(f.saves, []);
+		assert.match(f.notices.at(-1)!, /Run \/handoff again/);
+	});
+
+test("native compaction with an old handoff saves its checkpoint and leaves summarization to Pi", async (t) => {
+	const f = await compactionFixture(t, "openai-codex", "stale");
+	assert.deepEqual(await f.compact(), {});
+	assert.deepEqual(f.confirmations, ["Checkpoint before compaction?"]);
+	assert.equal(f.saves.length, 1);
+});
+
+test("ACP compaction uses the latest branch handoff rather than its older cached copy", async (t) => {
+	const f = await compactionFixture(t, "claude-acp", "stale");
+	const reviewed = { ...f.reviewed, objective: "Latest reviewed objective" };
+	f.branch.appendCustomEntry("poly-handoff", reviewed);
+	const result = await f.compact();
+	assert.equal(result.compaction.summary, handoffMarkdown(reviewed));
+	assert.equal(f.saves.length, 1);
+});

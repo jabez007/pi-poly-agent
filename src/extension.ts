@@ -18,7 +18,7 @@ import {
 import { CLAUDE_ACP_PROVIDER, CODEX_ACP_PROVIDER, claudeMode, NATIVE_PROVIDERS } from "./policy.ts";
 import { directPrompts } from "./providers/direct-input.ts";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
 	ACP_PROVIDER,
 	BRIDGE_PROVIDER,
@@ -260,6 +260,20 @@ export default async function polyExtension(
 		},
 	});
 	pi.on("session_before_compact", async (event, context) => {
+		const acp = isAcpProvider(context.model?.provider || "");
+		const reviewed = acp
+			? reviewedCompactionHandoff(
+					context.sessionManager.getBranch(),
+					event.preparation.firstKeptEntryId,
+				)
+			: handoff;
+		if (acp && !reviewed) {
+			context.ui.notify(
+				"Compaction canceled. Run /handoff again so it covers the latest turns.",
+				"warning",
+			);
+			return { cancel: true };
+		}
 		const result = await compactReviewedHandoff(
 			{
 				manual: event.reason === "manual",
@@ -268,12 +282,12 @@ export default async function polyExtension(
 				interactive: context.hasUI && context.mode === "tui",
 				provider: context.model?.provider || "",
 				memoryEnabled: memoryEnabled && loadPolicy(profile).memory.enabled,
-				handoff,
+				handoff: reviewed,
 			},
 			() =>
 				context.ui.confirm(
 					"Checkpoint before compaction?",
-					isAcpProvider(context.model?.provider || "")
+					acp
 						? "Save the reviewed /handoff to MemPalace, then use it to replace older turns in Pi history? The native runtime keeps its context."
 						: "Persist the reviewed /handoff to MemPalace, then allow this manual compaction? Automatic replay stays disabled.",
 				),
@@ -284,7 +298,7 @@ export default async function polyExtension(
 		);
 		if (result.cancel) {
 			context.ui.notify(
-				isAcpProvider(context.model?.provider || "")
+				acp
 					? "Compaction canceled. ACP handoff compaction requires a complete turn, reviewed /handoff and enabled MemPalace."
 					: "Compaction canceled. Prepare /handoff and enable MemPalace for an explicit checkpoint. The Claude bridge and automatic recovery compaction remain disabled.",
 				"warning",
@@ -296,4 +310,23 @@ export default async function polyExtension(
 		await memoryTransport?.close();
 	});
 	registerClaudeAcp(pi, profile, claudeFactory, input);
+}
+
+function reviewedCompactionHandoff(
+	branch: SessionEntry[],
+	firstKeptEntryId: string,
+): Handoff | undefined {
+	const handoffIndex = branch.findLastIndex(
+		(entry) => entry.type === "custom" && entry.customType === "poly-handoff",
+	);
+	const keptIndex = branch.findIndex((entry) => entry.id === firstKeptEntryId);
+	if (handoffIndex < 0 || keptIndex < 0) return;
+	// Only messages being replaced must be covered; newer kept turns remain in Pi's history.
+	if (branch.slice(handoffIndex + 1, keptIndex).some((entry) => entry.type === "message")) return;
+	const entry = branch[handoffIndex];
+	try {
+		return entry.type === "custom" ? validateHandoff(entry.data) : undefined;
+	} catch {
+		return undefined;
+	}
 }
