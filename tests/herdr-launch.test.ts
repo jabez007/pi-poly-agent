@@ -69,7 +69,17 @@ test("managed launch passes delegate result only to the child environment and ne
 			...env,
 			PI_POLY_LAUNCH: String(process.ppid),
 		}),
-		["poly", "launch", "--project", root, "--session", join(root, "session.jsonl")],
+		// The profile came from PI_POLY_PROFILE, so restoration names it.
+		[
+			"poly",
+			"launch",
+			"--project",
+			root,
+			"--session",
+			join(root, "session.jsonl"),
+			"--profile",
+			profile,
+		],
 	);
 });
 

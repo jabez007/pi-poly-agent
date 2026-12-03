@@ -1,5 +1,5 @@
 import { resumeProblem } from "./herdr-resume.ts";
-import { DEPENDENCY_PINS as PINNED_DEPENDENCIES } from "./client-info.ts";
+import { DEPENDENCY_PINS as PINNED_DEPENDENCIES, installedVersion } from "./client-info.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { discoverMemPalace, assertNoSecrets } from "./memory.ts";
@@ -44,19 +44,11 @@ export async function doctor(profile: string, project: string): Promise<DoctorRe
 		() => {
 			const [major, minor] = process.versions.node.split(".").map(Number);
 			if (major < 22 || (major === 22 && minor < 19)) throw new Error();
-			for (const name of ["pi-coding-agent", "pi-ai"])
-				if (
-					JSON.parse(
-						readFileSync(
-							join(import.meta.dirname, "../node_modules/@earendil-works", name, "package.json"),
-							"utf8",
-						),
-					).version !== PINNED_DEPENDENCIES[`@earendil-works/${name}`]
-				)
-					throw new Error();
+			for (const name of ["@earendil-works/pi-coding-agent", "@earendil-works/pi-ai"])
+				if (installedVersion(name) !== PINNED_DEPENDENCIES[name]) throw new Error();
 		},
 		`Node and pinned Pi ${PINNED_DEPENDENCIES["@earendil-works/pi-coding-agent"]} are compatible.`,
-		"Use Node >=22.19 and npm ci --ignore-scripts.",
+		"Use Node >=22.19, then reinstall pi-poly-agent or run npm ci --ignore-scripts in a checkout.",
 	);
 	let policy: Policy | undefined;
 	check(

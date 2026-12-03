@@ -1,9 +1,12 @@
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { CLIENT_INFO, DEPENDENCY_PINS } from "../client-info.ts";
+import { join } from "node:path";
+import {
+	CLIENT_INFO,
+	DEPENDENCY_PINS,
+	dependencyDirectory,
+	installedVersion,
+} from "../client-info.ts";
 import { Readable, Writable } from "node:stream";
 import {
 	client,
@@ -57,12 +60,12 @@ export interface AcpRuntime {
 export class AcpRuntimeError extends Error {}
 export function adapterCommand(name: string, executable: string, key: string) {
 	const version = DEPENDENCY_PINS[name];
-	const manifest = createRequire(import.meta.url).resolve(`${name}/package.json`);
-	if (!version || JSON.parse(readFileSync(manifest, "utf8")).version !== version)
+	const directory = dependencyDirectory(name);
+	if (!version || !directory || installedVersion(name) !== version)
 		throw new AcpRuntimeError("ACP adapter dependency differs from its installed pin");
 	return {
 		executable: process.execPath,
-		args: [join(dirname(manifest), "dist/index.js")],
+		args: [join(directory, "dist/index.js")],
 		env: { ...process.env, [key]: executable },
 	};
 }

@@ -10,7 +10,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { normalizeContext } from "@earendil-works/pi-ai";
 import { registerHerdr } from "../src/herdr.ts";
 import { launchResumeEnvironment, polyResumeCommand, resumeProblem } from "../src/herdr-resume.ts";
-import { bootstrap } from "../src/profile.ts";
+import { bootstrap, PROFILE } from "../src/profile.ts";
 import { doctor } from "../src/doctor.ts";
 import extension from "../src/extension.ts";
 
@@ -172,7 +172,8 @@ for (const explicit of [false, true])
 		const args = explicit
 			? ["launch", "--profile", join(f.root, "profile"), "--trust-native-resources"]
 			: ["launch"];
-		Object.assign(process.env, launchResumeEnvironment(args, join(f.root, "profile")));
+		const profile = explicit ? join(f.root, "profile") : PROFILE;
+		Object.assign(process.env, launchResumeEnvironment(args, profile));
 		process.env.PI_POLY_LAUNCH = String(process.ppid);
 		registerHerdr(f.pi);
 		await f.fire("session_start");

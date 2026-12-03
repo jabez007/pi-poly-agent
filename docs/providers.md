@@ -17,7 +17,7 @@ Poly does not substitute another provider after a failure.
 
 ## Configure the native runtimes
 
-Edit the existing `.poly/agent/poly.json`:
+Edit `poly.json` in your profile, `~/.poly/agent/poly.json` by default:
 
 ```json
 {
@@ -38,7 +38,7 @@ Use Pi's `/reload` after editing configuration.
 Executables come from `PATH` unless you set an absolute `claude.path`, `codex.path` or `google.path`.
 Poly does not check executable checksums or review revisions.
 
-On Linux x64, the bundled Codex platform package occupies about 429 MiB, and `npm ci` installs it even when Codex ACP is disabled.
+On Linux x64, the bundled Codex platform package occupies about 429 MiB, and npm installs it even when Codex ACP is disabled.
 
 Run `codex login` yourself before Codex discovery.
 Run `claude auth login` yourself before Claude discovery.
@@ -137,7 +137,7 @@ Each entry accepts `enabled`, `command` and optional `args`.
 The command is a plain name on `PATH` or an absolute path.
 Arguments are literal strings passed without a shell.
 Project configuration cannot add these commands.
-`npm run doctor` checks whether each configured command resolves without running it.
+`poly doctor` checks whether each configured command resolves without running it.
 
 Use `/poly-acp-discover <id>` to start an enabled agent and remember its models.
 Use `/poly-acp-discover <id> new` to explicitly open a fresh session instead of restoring its saved binding.
@@ -201,7 +201,7 @@ Auto availability remains controlled by the native runtime.
 The bridge loads only when `claude.enabled` is true and `claude.mode` is `bridge`.
 It uses Pi's agent loop and tools through the upstream bridge.
 The pinned bridge appends Pi's system prompt to its Claude Code preset.
-Its `.poly/agent/claude-bridge.json` retains `provider.plan` and `provider.longContextExtraUsage` as billing choices.
+Its `claude-bridge.json` in the profile retains `provider.plan` and `provider.longContextExtraUsage` as billing choices.
 They default to `pro` and `false`.
 Poly writes the resolved executable into `provider.pathToClaudeCodeExecutable` as launcher plumbing.
 Bridge startup replaces the file with those three fields; other historical options no longer apply.

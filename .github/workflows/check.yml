@@ -1,6 +1,8 @@
 name: Check
 on:
+  # Tag pushes run Check through the Publish workflow.
   push:
+    branches: ["**"]
   pull_request:
   workflow_call:
 permissions:

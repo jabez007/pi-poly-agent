@@ -1,6 +1,6 @@
 {
 	"name": "pi-poly-agent",
-	"version": "0.16.1",
+	"version": "0.17.0",
 	"description": "Several models and runtimes in one Pi session, with reviewed context handoffs between them.",
 	"keywords": [
 		"pi",
