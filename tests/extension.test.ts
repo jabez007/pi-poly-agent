@@ -985,3 +985,25 @@ for (const kind of ["custom_message", "branch_summary", "custom"]) {
 		assert.match(f.notices.at(-1)!, /Run \/handoff again/);
 	});
 }
+
+test("ACP compaction refuses an absent boundary with no intervening projected entries", async (t) => {
+	const f = await compactionFixture(t, "claude-acp");
+	const result = await f.compact("absent");
+	assert.deepEqual(f.confirmations, [], "Missing boundary must refuse before confirmation");
+	assert.deepEqual(f.saves, []);
+	assert.deepEqual(result, { cancel: true });
+});
+
+test("ACP compaction refuses a missing handoff on a branch with only state before the boundary", async (t) => {
+	const f = await compactionFixture(t, "claude-acp");
+	f.branch.resetLeaf();
+	f.branch.appendCustomEntry("other-extension-state", { counter: 1 });
+	const boundary = f.branch.appendMessage({ role: "user", content: "Kept task", timestamp: 1 });
+	assert.deepEqual(
+		f.branch.getBranch().map((entry) => entry.type),
+		["custom", "message"],
+	);
+	assert.deepEqual(await f.compact(boundary), { cancel: true });
+	assert.deepEqual(f.confirmations, []);
+	assert.deepEqual(f.saves, []);
+});
