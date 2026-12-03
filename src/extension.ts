@@ -27,6 +27,7 @@ import { directPrompts } from "./providers/direct-input.ts";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import {
 	sessionEntryToContextMessages,
+	prepareBranchEntries,
 	type ExtensionAPI,
 	type ExtensionContext,
 	type SessionEntry,
@@ -328,7 +329,7 @@ export default async function polyExtension(
 			return { cancel: true };
 		}
 		if (!isAcpProvider(provider)) return;
-		if (!entriesToSummarize.some((entry) => sessionEntryToContextMessages(entry).length)) return;
+		if (!prepareBranchEntries(entriesToSummarize, 0).messages.length) return;
 		const reviewed =
 			latestHandoffCoveringEntries(entriesToSummarize) ??
 			(

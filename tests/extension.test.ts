@@ -1488,3 +1488,13 @@ test("ACP tree review draft carries the shared branch handoff sections", async (
 		assert.ok(draft.includes(text), `The tree draft must retain ${text}`);
 	assert.deepEqual(f.saves, []);
 });
+
+test("ACP tree with only an empty branch summary opens the review editor", async (t) => {
+	const f = await treeFixture(t);
+	const id = f.branch.branchWithSummary(f.branch.getLeafId(), "", undefined, true);
+	const entry = f.branch.getEntry(id)!;
+	assert.deepEqual(await f.tree([entry]), { cancel: true });
+	assert.equal(f.editors.length, 1);
+	assert.deepEqual(f.saves, []);
+	assert.deepEqual(f.requests, []);
+});
