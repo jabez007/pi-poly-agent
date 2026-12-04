@@ -63,7 +63,7 @@ export function validateDependencies(): void {
 	for (const [name, expected] of Object.entries(VERSIONS)) {
 		if (installedVersion(name) !== expected)
 			throw new Error(
-				"Installed dependency differs from its pinned version; reinstall pi-poly-agent, or run npm ci --ignore-scripts in a checkout",
+				"Installed dependency differs from its pinned version; reinstall @jabez007/pi-poly-agent, or run npm ci --ignore-scripts in a checkout",
 			);
 	}
 }
@@ -235,7 +235,7 @@ async function spawnPi(
 	launchEnv: NodeJS.ProcessEnv = NO_POLY_LAUNCH,
 ): Promise<void> {
 	const pi = dependencyDirectory("@earendil-works/pi-coding-agent");
-	if (!pi) throw new Error("Pi is not installed; reinstall pi-poly-agent");
+	if (!pi) throw new Error("Pi is not installed; reinstall @jabez007/pi-poly-agent");
 	const cli = join(pi, "dist/bundle/cli.js");
 	const child = spawn(process.execPath, [cli, ...args], {
 		stdio: "inherit",

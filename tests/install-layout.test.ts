@@ -70,14 +70,22 @@ test("Herdr restoration keeps a profile chosen through PI_POLY_PROFILE", () => {
 test("dependencies are found beside the package as well as inside it", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "poly-hoisted-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
-	const source = join(root, "node_modules", "pi-poly-agent", "src");
+	const source = join(root, "node_modules", "@jabez007", "pi-poly-agent", "src");
 	const hoisted = join(root, "node_modules", "@scope", "dep");
 	mkdirSync(source, { recursive: true });
 	mkdirSync(hoisted, { recursive: true });
 	writeFileSync(join(hoisted, "package.json"), JSON.stringify({ version: "1.2.3" }));
 	assert.equal(dependencyDirectory("@scope/dep", source), hoisted);
 	assert.equal(installedVersion("@scope/dep", source), "1.2.3");
-	const nested = join(root, "node_modules", "pi-poly-agent", "node_modules", "@scope", "dep");
+	const nested = join(
+		root,
+		"node_modules",
+		"@jabez007",
+		"pi-poly-agent",
+		"node_modules",
+		"@scope",
+		"dep",
+	);
 	mkdirSync(nested, { recursive: true });
 	writeFileSync(join(nested, "package.json"), JSON.stringify({ version: "2.0.0" }));
 	assert.equal(installedVersion("@scope/dep", source), "2.0.0", "The nearest copy wins");
