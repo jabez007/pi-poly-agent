@@ -30,6 +30,7 @@ import {
 	assertRequest,
 } from "../src/policy.ts";
 import {
+	ProfileMoveRequired,
 	ResourceTrustRequired,
 	assertInteractiveResourceTrust,
 	trustInteractiveResources,
@@ -538,15 +539,19 @@ async function waitDelegate(args: string[], profile: string): Promise<void> {
 	process.exitCode = 2;
 }
 
+/** Errors written for the user print as they are. Any other message may hold paths or secrets, so it is withheld. */
+export function cliErrorMessage(error: unknown): string {
+	return error instanceof AcpConfigurationError ||
+		error instanceof ResourceTrustRequired ||
+		error instanceof ProfileMoveRequired ||
+		error instanceof DelegateError
+		? error.message
+		: "Managed operation failed. Check Node >=22.19, the installed dependencies, profile configuration, and poly validate. Diagnostic values were withheld.";
+}
+
 export async function runCli(input: string[]): Promise<void> {
 	await main(input).catch((error) => {
-		console.error(
-			error instanceof AcpConfigurationError ||
-				error instanceof ResourceTrustRequired ||
-				error instanceof DelegateError
-				? error.message
-				: "Managed operation failed. Check Node >=22.19, the installed dependencies, profile configuration, and poly validate. Diagnostic values were withheld.",
-		);
+		console.error(cliErrorMessage(error));
 		process.exitCode = 1;
 	});
 }

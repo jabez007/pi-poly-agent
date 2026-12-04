@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROFILE, defaultProfile } from "../src/profile.ts";
+import { PROFILE, ProfileMoveRequired, defaultProfile } from "../src/profile.ts";
 import { dependencyDirectory, installedVersion } from "../src/client-info.ts";
-import { commandOptions } from "../scripts/cli.ts";
+import { cliErrorMessage, commandOptions } from "../scripts/cli.ts";
 import { launchResumeEnvironment } from "../src/herdr-resume.ts";
 
 test("the default profile lives in the home directory, outside the installed package", () => {
@@ -33,6 +33,8 @@ test("a checkout profile from before 0.17.0 stops the command with the move inst
 	assert.throws(
 		() => defaultProfile({}, home, checkout),
 		(error: Error) => {
+			assert.ok(error instanceof ProfileMoveRequired);
+			assert.equal(cliErrorMessage(error), error.message, "The CLI prints the move instructions");
 			assert.match(error.message, /Poly 0\.17\.0 keeps its profile in /);
 			assert.ok(error.message.includes(`Move ${checkout} to ${home}`));
 			assert.ok(error.message.includes(`--profile ${checkout}`));
@@ -42,6 +44,10 @@ test("a checkout profile from before 0.17.0 stops the command with the move inst
 	assert.equal(defaultProfile({ PI_POLY_PROFILE: checkout }, home, checkout), checkout);
 	mkdirSync(home, { recursive: true });
 	assert.equal(defaultProfile({}, home, checkout), home, "An existing home profile wins");
+});
+
+test("the CLI withholds the message of an unexpected error", () => {
+	assert.doesNotMatch(cliErrorMessage(new Error("/secret/path")), /secret/);
 });
 
 test("every command uses PI_POLY_PROFILE unless --profile is supplied", (t) => {
