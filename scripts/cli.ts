@@ -51,6 +51,7 @@ import {
 } from "../src/profile.ts";
 import { conflictingEnvironment, providerStatus, claudeMode } from "../src/policy.ts";
 import { discoverMemPalace } from "../src/memory.ts";
+import { describeRuntimes } from "../src/runtime-capabilities.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
@@ -180,12 +181,18 @@ export async function main(input: string[]): Promise<void> {
 	validateDependencies();
 	if (await setupCommand(command, args, profile, project)) return;
 	const policy = validateProfile(profile);
+	if (command === "runtimes") {
+		console.log(JSON.stringify({ version: 1, runtimes: describeRuntimes(policy) }, null, 2));
+		return;
+	}
 	if (command === "validate") {
 		reportValidation(policy);
 		return;
 	}
 	if (command !== "launch")
-		throw new Error("Commands: doctor, bootstrap, validate, launch, pi install/remove/list/config");
+		throw new Error(
+			"Commands: doctor, bootstrap, validate, runtimes, launch, pi install/remove/list/config",
+		);
 	assertProjectConfiguration(project);
 	if (!process.stdin.isTTY || !process.stdout.isTTY)
 		throw new Error("Managed Pi launch requires an interactive terminal");

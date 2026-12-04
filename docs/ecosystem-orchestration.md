@@ -136,6 +136,9 @@ Completed implementation slices are committed and pushed before the next begins.
 
 ### Validation ledger
 
+- Slice 4 passed the full `npm run check` on Node 22.21.1 with 394 tests and no failures or skips. Documentation links, changed-file formatting, and package dry run passed. The initial conditional metadata implementation exceeded complexity 12; shared execution descriptions reduced it below the threshold before delivery.
+- Slice 4 adds metadata-only `poly runtimes` and distinguishes model execution, native sessions, restoration, tools, permissions, cancellation, and unsupported operations. The command smoke returned version 1 and seven built-in descriptions. Runtime capability functions pass the existing complexity limit without increasing a pre-existing function over its threshold. Slice 3 is `005b41cc5ed71f1c47e9b638f882e2eada3feef9`, pushed and remote confirmed.
+- A live startup-only check used Codex CLI 0.171.0, adapter 2.12.1, and native ChatGPT login in an empty temporary directory. ACP initialization, auth status, read-only mode, and eight discovered model IDs succeeded. No model prompt ran. This does not qualify delegated execution.
 - Slice 3 records the accepted integration strategy in ADR 001. Typecheck, lint and complexity, documentation tests and links, formatting, and package dry run passed. No code or dependency changed. Slice 2 is `647af8fe287155cc73a869b9ad807c8b04adf7ad`, pushed and remote confirmed.
 - Slice 2 passed `npm run check` on Node 22.21.1 with 392 tests, no failures or skips. Documentation checks and package dry run passed. The compatibility fixture is test-only and adds no production dependency.
 - Baseline dependency installation used `npm ci --ignore-scripts` and the committed lockfile. The shell's default Node 22.16.0 is below the declared engine. A disposable Node 22.21.1 matches CI for the authoritative checks.

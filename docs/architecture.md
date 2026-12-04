@@ -4,6 +4,7 @@ Pi Poly Agent registers provider adapters and handoff commands in a native Pi se
 It has no in-process worker scheduler or workflow engine.
 
 The [ecosystem integration initiative](ecosystem-orchestration.md) records the source baseline, capability comparison, experiments, and incremental delivery decisions.
+The metadata-only [`poly runtimes` command](runtime-capabilities.md) describes supported execution paths without starting them.
 
 ```mermaid
 flowchart LR
