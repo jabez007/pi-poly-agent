@@ -17,7 +17,8 @@ export interface RuntimeCapabilities {
 	enabled: boolean;
 	authentication: { owner: "pi" | "runtime"; mechanism: string; billingEnvironmentGuard: boolean };
 	interactive: boolean;
-	oneShot: false;
+	oneShot: false | "read-only";
+	oneShotEnabled: boolean;
 	sessionContinuation: "pi-history" | "native-acp" | "direct-turn-only";
 	restoration: "pi-history" | "agent-advertised" | "unsupported";
 	readOnly: "tool-selection" | "native-mode-required" | "unsupported";
@@ -52,6 +53,7 @@ const native: ExecutionCapabilities = {
 	execution: "pi",
 	interactive: true,
 	oneShot: false,
+	oneShotEnabled: false,
 	sessionContinuation: "pi-history",
 	restoration: "pi-history",
 	readOnly: "tool-selection",
@@ -110,6 +112,14 @@ function runtimeAuthentication(provider: string): RuntimeCapabilities["authentic
 	};
 }
 
+function oneShotEnabled(provider: string, policy: Policy): boolean {
+	return (
+		provider === CODEX_ACP_PROVIDER &&
+		policy.codex.enabled &&
+		policy.execution?.codexReadOnly === true
+	);
+}
+
 /** Unknown providers have no Poly execution contract. Inspect them through their owning extension. */
 export function runtimeCapabilities(
 	provider: string,
@@ -123,6 +133,8 @@ export function runtimeCapabilities(
 	return {
 		...(external ? acp : direct ? bridge : native),
 		provider,
+		oneShot: provider === CODEX_ACP_PROVIDER ? "read-only" : false,
+		oneShotEnabled: oneShotEnabled(provider, policy),
 		enabled: enabled(provider, policy),
 		authentication: runtimeAuthentication(provider),
 		herdrDelegate: !direct && !generic,

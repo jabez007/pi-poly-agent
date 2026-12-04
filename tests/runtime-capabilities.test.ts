@@ -16,9 +16,13 @@ test("capabilities distinguish a Pi model from the external Codex runtime", () =
 	assert.equal(acp.sessionContinuation, "native-acp");
 	assert.equal(acp.restoration, "agent-advertised");
 	assert.equal(acp.steering, "unsupported");
-	assert.equal(acp.oneShot, false);
+	assert.equal(acp.oneShot, "read-only");
+	assert.equal(acp.oneShotEnabled, false);
 	policy.codex.enabled = true;
 	assert.equal(runtimeCapabilities("codex-acp", policy)!.enabled, true);
+	assert.equal(runtimeCapabilities("codex-acp", policy)!.oneShotEnabled, false);
+	policy.execution = { codexReadOnly: true };
+	assert.equal(runtimeCapabilities("codex-acp", policy)!.oneShotEnabled, true);
 });
 
 test("bridge and configured ACP capabilities never imply unattended parity or unknown provider support", () => {

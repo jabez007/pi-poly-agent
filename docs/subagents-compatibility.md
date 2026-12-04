@@ -56,7 +56,7 @@ The evaluated archive's declarations and bundled implementations, rather than cu
 
 ## Runtime scenario matrix
 
-Every live combination below remains unverified in this slice. The automated column states only what the offline experiment proves.
+This matrix records Slice 2. Slice 5 subsequently qualified a bounded Codex ACP child through the real external CLI runner, as described in the [optional orchestration guide](optional-orchestration.md#qualification). Other live combinations remain unverified. The automated column states only what the offline experiment proves.
 
 | Scenario                         | Automated or source result                                                                               | Integration requirement or limitation                                                                                                     |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |

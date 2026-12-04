@@ -32,6 +32,12 @@ Permission requests that reach Poly show contextual details and offer only singl
 Opaque requests are denied.
 The bridge uses Pi's tools; managed Pi tool calls require interactive approval.
 
+## Read-only tasks
+
+The separate [`poly exec` command](optional-orchestration.md#permission-and-runtime-limits) requires `execution.codexReadOnly: true` and enabled Codex.
+It always selects read-only mode, denies every ACP approval request, and treats a denied request as failed execution.
+It cannot restore a session or select a writer policy. Ordinary interactive tools retain the approval behavior above.
+
 ## Profile-configured ACP agents
 
 Poly reads `acpAgents` only from the selected Poly profile's `poly.json`.

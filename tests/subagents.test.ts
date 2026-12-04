@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import {
 	createAgentSession,
 	DefaultPackageManager,
@@ -38,10 +39,28 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 	mkdirSync(project);
 	bootstrap(profile);
 	const previous = process.env.PI_POLY_PROFILE;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const previousTempRoot = process.env.PI_SUBAGENTS_TEMP_ROOT;
 	process.env.PI_POLY_PROFILE = profile;
+	process.env.PI_CODING_AGENT_DIR = profile;
+	process.env.PI_SUBAGENTS_TEMP_ROOT = join(root, "subagents-runtime");
+	mkdirSync(join(profile, "agents"));
+	const runner = join(root, "external.mjs");
+	writeFileSync(
+		runner,
+		'let text=""; for await (const chunk of process.stdin) text+=chunk; console.log("external stdin received: "+text);',
+	);
+	writeFileSync(
+		join(profile, "agents", "fixture-cli.md"),
+		`---\nname: fixture-cli\ndescription: Local process contract fixture\nrunner:\n  type: external-cli\n  command: ${JSON.stringify(process.execPath)}\n  args: [${JSON.stringify(runner)}]\n  promptDelivery: stdin\nasync: true\nsystemPromptMode: replace\n---\nReturn the input.\n`,
+	);
 	t.after(() => {
 		if (previous === undefined) delete process.env.PI_POLY_PROFILE;
 		else process.env.PI_POLY_PROFILE = previous;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		if (previousTempRoot === undefined) delete process.env.PI_SUBAGENTS_TEMP_ROOT;
+		else process.env.PI_SUBAGENTS_TEMP_ROOT = previousTempRoot;
 	});
 	const settings = SettingsManager.create(project, profile, { projectTrusted: false });
 	await new DefaultPackageManager({
@@ -122,4 +141,19 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 		input: { agent: "scout", task: "Do work." },
 	});
 	assert.equal(gate?.block, true);
+	const launched = await call({ agent: "fixture-cli", task: "bounded external task", async: true });
+	const id = (launched.details as any).asyncId;
+	const asyncDir = (launched.details as any).asyncDir;
+	assert.ok(id, JSON.stringify(launched));
+	const deadline = Date.now() + 20000;
+	let status = "";
+	while (!status.includes("Process terminal: observed")) {
+		assert.ok(Date.now() < deadline, status);
+		await delay(100);
+		status = JSON.stringify(await call({ action: "status", id }));
+	}
+	assert.match(status, /State: complete/);
+	const output = readFileSync(join(asyncDir, "external-0.stdout.log"), "utf8");
+	assert.match(output, /external stdin received:/);
+	assert.match(output, /bounded external task/);
 });
