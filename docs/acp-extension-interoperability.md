@@ -21,7 +21,7 @@ These are local protocol fixtures, not live orchestration tests against every pr
 
 Pi can render an extension notification locally. That does not establish that an active ACP conversation consumes it, starts a turn, or can reply through the extension's tools.
 ACP catch-up can include selected extension message text on a later prompt, but text is not a tool transport or completion acknowledgment.
-No live ACP-parent orchestration combination is qualified by this initiative.
+No live ACP-parent orchestration combination is qualified by the recorded evaluation.
 
 ## Supported upstream mechanisms and the remaining gap
 
@@ -36,7 +36,7 @@ The empty Poly server list is not a claim that native settings disable every MCP
 Pi-subagents 0.90.0 exposes in-process event-bus RPC and TypeScript registration interfaces.
 Its published `delegation` and `external-job-provider` declarations do not provide an MCP server for an external ACP parent to call.
 A bridge would need an explicit parent-session identity, restricted task authority, transport lifetime, cancellation, completion routing, and reload recovery.
-Launching an unrestricted Pi-tool proxy would bypass the policy and ownership distinctions this initiative preserves.
+Launching an unrestricted Pi-tool proxy would bypass Poly's policy and ownership distinctions.
 
 The practical decision is to retain the documented gap rather than add that extra host and authority protocol now.
 No MCP process, listener, credential access, or automatic execution grant is added.

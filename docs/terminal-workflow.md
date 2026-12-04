@@ -61,7 +61,7 @@ ACP-native filesystem operations do not necessarily emit Pi tool results or acqu
 The evaluated [pi-undo-redo snapshot](https://github.com/justram/pi-undo-redo/tree/5eb39354317281a76917b091bc6318cdce92b615) declares version 0.2.0 and Pi peer packages in the older `@mariozechner` namespace at 0.51.2.
 It wraps Pi tools and sandboxed Bash, then snapshots paths those tools touch.
 Its source does not establish coverage for an external ACP agent's independent writes. It has not been loaded or qualified with Poly's Pi 1.7.0.
-No undo package or automatic restore hook is installed by this initiative.
+Poly installs no undo package or automatic restore hook.
 
 Pi session navigation and native runtime continuation remain useful conversation operations.
 Keep those operations independent of selected-file Git recovery. A MemPalace checkpoint preserves reviewed knowledge, not a source-tree snapshot.

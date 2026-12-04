@@ -43,7 +43,7 @@ It starts a fresh native session and cannot resume or steer.
 Native Pi child continuation remains package-owned. Poly's persistent interactive ACP binding is a separate conversation.
 
 Do not register an execution with both engines as though each can stop or clean it up.
-Public `external-runs` registration can make an execution visible without transferring control, but this initiative adds no polling registry for standalone delegates.
+Public `external-runs` registration can make an execution visible without transferring control, but Poly has no polling registry for standalone delegates.
 Herdr project panes retain their own ownership checks. Do not close a Poly delegate through an unrelated project-pane binding.
 
 ## Coordinate writing work

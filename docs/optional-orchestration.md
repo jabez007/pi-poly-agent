@@ -1,9 +1,5 @@
 # Use optional orchestration
 
-These new commands and examples require the `feat/ecosystem-orchestration` checkout until an authorized release includes them.
-For branch review, install the locked checkout dependencies and expose its command with `npm link`, or use `node bin/poly.mjs` in place of `poly`.
-The package version is unchanged by this initiative. No npm release is published.
-
 Poly works without an orchestration package. Install the evaluated optional version through Pi:
 
 ```bash

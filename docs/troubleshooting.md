@@ -3,7 +3,7 @@
 Start with `poly doctor`, `poly runtimes`, and the owning engine's run status.
 Use the same profile and project paths as the original launch.
 Inspect the actual task's result artifact rather than treating an idle pane as proof of completion.
-Use Node >=22.19.0. Qualification used Node 22.21.1 without changing the shell's older default installation.
+Use Node >=22.19.0. Qualification used Node 22.21.1.
 
 | Symptom                                                             | Action                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,7 +26,7 @@ Use Node >=22.19.0. Qualification used Node 22.21.1 without changing the shell's
 ## Upgrade an existing Poly profile
 
 Keep your existing `poly.json`, native Pi settings, login stores, and session files.
-Bootstrap preserves those resources. No schema migration or credential transfer is required for this initiative.
+Bootstrap preserves those resources. Optional orchestration requires no schema migration or credential transfer.
 The new optional execution setting defaults to false when absent.
 Installing pi-subagents and copying reference roles are explicit separate actions, not bootstrap defaults.
 Review same-name role definitions before copying examples over your own configuration.

@@ -1,6 +1,6 @@
 # Ecosystem integration initiative
 
-This document records the baseline, experiments, decisions, and delivery of `feat/ecosystem-orchestration`.
+This document records the source baseline, compatibility evaluation, and decisions for optional ecosystem orchestration.
 The baseline is Poly 0.17.3 at `c0910171349849bd67786886fc34cd8b5da3961f`.
 The evaluation began on 2026-12-04. The existing [architecture](architecture.md) remains the source for module ownership.
 Provider setup belongs in [providers](providers.md), resource installation in [native Pi resources](pi-ecosystem.md), and permissions in [security limits](security.md).
@@ -10,7 +10,7 @@ Provider setup belongs in [providers](providers.md), resource installation in [n
 "Automated" means a deterministic test exercised the implementation, usually with empty authentication stores and local protocol fixtures.
 "Source verified" means the evaluated source implements the behavior, without a live provider claim.
 "Historical live" means the repository records an earlier qualification. It is not a new check or comprehensive acceptance.
-"Unverified" means this initiative has not exercised the combination with its actual provider or terminal host.
+"Unverified" means the recorded evaluation has not exercised the combination with its actual provider or terminal host.
 Installed executables and successful package loading do not establish authenticated execution.
 
 ## Current architecture
@@ -85,7 +85,6 @@ References are immutable source snapshots unless a later experiment records anot
 
 There are no `TODO`, `FIXME`, `XXX`, or `HACK` markers in baseline `src` and `scripts`, as checked with `rg`.
 That is not evidence of no debt. The limitations above come from source, tests, and the [recorded qualification gaps](roadmap.md#qualification-still-pending).
-No cleanup outside this initiative is authorized by this inventory.
 
 ## Responsibility boundaries
 
@@ -120,116 +119,29 @@ Poly must not become the scheduler for native Pi children that the extension alr
 Later slices may be subdivided or select documentation-only outcomes where supported behavior does not justify new execution code.
 An unavailable provider remains an explicit qualification gap, not a reason to fabricate a successful run.
 
-## Progress and decision log
+## Integration decision
 
 The [pi-subagents compatibility report](subagents-compatibility.md) records the pinned artifact, reproduction commands, scenario matrix, and public API limits.
-
-The feature worktree is `/tmp/pi-poly-ecosystem`. The original checkout's untracked `.serena` files remain untouched.
-The branch starts at the fetched upstream default `main`, confirmed by `git ls-remote --symref origin HEAD`.
-The empty feature branch was pushed and its remote SHA confirmed as `c0910171349849bd67786886fc34cd8b5da3961f`.
-Completed implementation slices were committed and pushed before the next began. This review handoff records their final commit hashes.
-
-| Slice | Outcome                                                     | Evidence and limits                                                    | Commit    |
-| ----- | ----------------------------------------------------------- | ---------------------------------------------------------------------- | --------- |
-| 1     | Source baseline and gap analysis                            | 391 baseline tests and repository gates.                               | `a396eed` |
-| 2     | Pinned compatibility fixture and report                     | Actual package, native foreground and workflow contracts.              | `647af8f` |
-| 3     | ADR 001 selects native package and CLI composition          | No custom provider or new scheduler.                                   | `005b41c` |
-| 4     | Runtime capability metadata and CLI                         | 394 tests and metadata-only command smoke.                             | `8ab2e07` |
-| 5a    | Extract CLI configuration reporting                         | Behavior-preserving CLI regression and complexity check.               | `14e821b` |
-| 5b    | Extract authentication metadata                             | Behavior-preserving configured-agent regression.                       | `a906469` |
-| 5     | Guarded read-only Codex execution                           | 402-test run, focused regressions, and live native-login task.         | `10cc7e2` |
-| 6     | ACP interoperability report                                 | Five wire tests. Automatic Pi-tool access remains unsupported.         | `4f7abe7` |
-| 7     | Successful-turn delegate results and ownership guide        | Seven new regressions and ten existing lifecycle cases.                | `f015a70` |
-| 8     | Execution policies and upstream capability ceilings         | Actual role refusal and tool declarations verified.                    | `879000a` |
-| 9     | Optional specialist workflow group                          | Six scripts validated, five executed offline. Writer path static-only. | `7cc8a45` |
-| 10    | Terminal review and recovery guidance                       | External diff, Git recovery, and clean headless Neovim checks.         | `9815d07` |
-| 11a   | Refuse wider reported runtime modes                         | Failing regression reproduced, then eleven affected tests passed.      | `2b48a46` |
-| 11    | Final regression, package qualification, and review handoff | Final results below.                                                   | `50bff08` |
-
-All hashes above were pushed to `origin/feat/ecosystem-orchestration` and confirmed against the remote before continuing.
-
-### Validation ledger
-
-- The corrected actual archive passed the documentation checker with zero missing local links. Its compressed size was 119,813 bytes, with all thirteen example files and no test files. Final open-issue inventory returned no open issues, and the upstream default branch remained `main` at the original baseline SHA. No publishing action ran.
-- The final complete Node 22.21.1 `npm run check` passed all 412 tests, with zero failures or skips. Typecheck, lint including complexity 12, and formatting passed. Production dependency pins and the lockfile are unchanged. Final installation, package, documentation, and live coverage are summarized below.
-- Normal `poly pi install npm:pi-subagents@0.90.0` succeeded in a separate disposable profile, resolved YAML 2.8.3, and loaded through native Pi resource and session APIs beside Poly without command collisions. No provider prompt was sent. The offline fixture separately uses the host's locked YAML 2.9.0.
-- Final package review found 25 links to repository-only test files and the lockfile that were absent from the npm archive. A package-projection documentation regression failed before the fix. Those references now use immutable source links, while shipped source and example links remain local. The archive still excludes test code and the 2.6 MiB upstream test fixture.
-- A corrected SDK-driven live check against the built package completed as run `3d768a00-8685-4d6d-856f-cbec68a94424` after the reported-mode guard. Native ChatGPT-authenticated Codex returned the synthetic file marker, terminal completion was observed, and the source file remained unchanged. This is actual provider execution, not a mocked result or a parent-model/TUI acceptance claim.
-- A fresh profile bootstrapped twice, validated, returned five doctor checks with status `ok`, and emitted disabled runtime metadata. The actual archive also bootstrapped and returned metadata with only locked host dependencies available. Disabled one-shot execution exited 1 with no stdout and no provider request.
-- Slice 11a passed eleven affected execution and package-integration tests, typecheck, lint and complexity, formatting, documentation links, and package dry run. The final complete suite will rerun after this review fix. Slice 10 is `9815d0722c46acea7492660a2967c27996f07c2f`, pushed and remote confirmed.
-- Final qualification first passed all 410 tests. Adversarial review then identified that an ACP mode-update notification can replace a requested startup mode. A new regression failed before the fix. Slice 11a explicitly refuses a reported startup mode other than read-only before sending a task, and refuses successful output if the final reported mode is wider. This is protocol policy, not attestation of native helpers or configuration.
-- Slice 10 passed the existing real diff-extension regression, typecheck, lint and complexity, formatting, documentation links, and package dry run. No editor configuration, undo extension, additional terminal manager, or production dependency was added.
-- Slice 10 documents a composed Herdr, Pi, Neovim, and Git workflow without another terminal manager. A disposable Git 2.55.0 experiment verified external-edit visibility and selected-file recovery while preserving unrelated staging and a conversation marker. Clean headless Neovim 0.12.6 reloaded an external edit. The real `pi-git-diff` 0.1.1 regression passed. AstroNvim, LazyGit interaction, and full Herdr TUI remain unverified. Native checkpoint and older undo-extension source do not establish arbitrary ACP-edit recovery. Slice 9 is `7cc8a45ce8022a6dd6800218ab91d0a14fd13b1e`, pushed and remote confirmed.
-- Slice 9 passed upstream static validation for six scripts and actual deterministic execution for five read-only workflows. Their normalized tool declarations exclude Write, Edit, and Bash. Writing and managed worktree capture remain unverified. Typecheck, lint and complexity, formatting, documentation links, and package dry run passed. Packaging includes seven optional agent definitions and six scripts, with no test archives or test code.
-- Slice 9 adds optional native agent definitions and six workflow scripts, with separate human plan review, one isolated writer, read-only review, council, competing hypotheses, and second opinion. Models inherit or use explicit role overrides. Interactive handoff reuses existing Poly commands. Each script retains its own small argument check because upstream scripts do not import helper modules. Slice 8 is `879000aaf5dd249cefa268d8d4a29d662cb9c99c`, pushed and remote confirmed.
-- Slice 8 passed ten actual-package and one-shot policy tests, typecheck, lint and complexity, formatting, documentation links, and package dry run. The ceiling test uses Pi 1.7's `getCurrentTools` to inspect normalized declarations, rather than assuming tools remain in the old top-level context field. This does not qualify OS sandbox enforcement or authenticated native background children.
-- Slice 8 documents practical role policies and tests the published capability-ceiling API. Built-in scout includes Bash and Write, so its name is not a read-only guarantee. Native children do not automatically inherit the parent's Poly tool hook. The reference policy uses explicit tool restrictions, while the guarded Codex command enforces its fixed native read-only mode and denial. Slice 7 is `f015a70a6478ee218abe5e7114e4229d4d7f3588`, pushed and remote confirmed.
-- Slice 7 passed all seven completion regression cases and ten existing result-capture and parent-quit cases. Typecheck, lint and complexity, changed-file formatting, documentation links, and package dry run passed. No live Herdr TUI qualification is claimed.
-- Slice 7 fixes false delegate completion on errors, aborts, truncation, intermediate tool use, empty output, and stale previous answers. Six of seven new cases failed before the fix. The existing result format and lifecycle ownership stay intact. The lifecycle guide records standalone failure-state, concurrency, and forced-cleanup limits rather than introducing another scheduler. Slice 6 is `4f7abe7bd40f05175c92927b4fd54fbc0a57270e`, pushed and remote confirmed.
-- Slice 6 passed five focused ACP wire tests, typecheck, lint and complexity, formatting, documentation links, and package dry run. It adds documentation only and preserves the existing protocol and permission boundary.
-- Slice 6 documents the ACP tool-access gap, supported upstream MCP facilities, per-operation limits, and manual alternatives. Existing wire tests establish empty client capabilities and MCP lists for new and restored sessions. A general Pi-tool proxy is rejected because it would add a separate authority and lifecycle protocol. No live ACP-parent orchestration is claimed. Slice 5 is `10cc7e25d1b8f7145ed291a7a0fb22923f52c350`, pushed and remote confirmed.
-- After the final Slice 5 startup fix, all 12 execution, capability, and actual-package tests passed. Existing doctor, foundation, and CLI-bin regressions also passed. The 402-test full run predates that final getter fix; final qualification will rerun the entire suite.
-- Final Slice 5 review found that spreading the interactive Codex runtime evaluated its delegate-mode getter during module loading. A regression test failed with `interactive state read`; selecting the shared methods explicitly removed the eager read. The affected execution and orchestration checks were rerun after that fix.
-- Slice 5 passed the full Node 22.21.1 `npm run check` with 402 tests and no failures or skips. Documentation links, formatting, typecheck, lint and complexity, and package dry run passed after the documentation update. Slice 5b is `a906469`, pushed and remote confirmed.
-- Slice 5b extracts authentication metadata without changing its output, keeping the next capability addition below complexity 12. The configured-agent capability regression, lint, and formatting passed.
-
-- Slice 5 adds the explicit read-only `poly exec` entry point and optional native-package configuration. ACP fixtures cover exact task delivery, native-mode selection, unavailable models, activation, billing refusal, denial, abort, and cleanup. The approval-denial test failed before tracking all incoming permission requests and passed after the fix. A real generic external CLI subprocess completed through the published package and its stdout artifact. The package's runtime artifacts now use a disposable test root.
-- Live Slice 5 used a Pi SDK tool call through pi-subagents 0.90.0, `poly exec`, adapter 2.12.1, and Codex CLI 0.171.0 with native ChatGPT login. Run `ea762692-65f1-49ca-8385-45d478a62e80` completed and its stdout contained the synthetic file marker. The initial harness assertion failed because status does not inline stdout; inspection of the completed run and stdout artifact confirmed execution. No parent model or keyboard-driven TUI was tested. Claude remains unverified for subscriptions because its native status reports API-key authentication. Slice 5a is `14e821b4ccac080f75a1de5021e0140a71e196ab`, pushed and remote confirmed.
-- Slice 5a extracts existing CLI configuration reporting without changing behavior. The execution branch would otherwise raise `main` above complexity 12. The CLI-bin regression for bootstrap, validation, and launch guards passes, and CLI lint and formatting pass. This preparatory refactor is delivered separately. Slice 4 is `8ab2e072d6eedc583ecab7a2b3a0068a8ede4834`, pushed and remote confirmed.
-- Slice 4 passed the full `npm run check` on Node 22.21.1 with 394 tests and no failures or skips. Documentation links, changed-file formatting, and package dry run passed. The initial conditional metadata implementation exceeded complexity 12; shared execution descriptions reduced it below the threshold before delivery.
-- Slice 4 adds metadata-only `poly runtimes` and distinguishes model execution, native sessions, restoration, tools, permissions, cancellation, and unsupported operations. The command smoke returned version 1 and seven built-in descriptions. Runtime capability functions pass the existing complexity limit without increasing a pre-existing function over its threshold. Slice 3 is `005b41cc5ed71f1c47e9b638f882e2eada3feef9`, pushed and remote confirmed.
-- A live startup-only check used Codex CLI 0.171.0, adapter 2.12.1, and native ChatGPT login in an empty temporary directory. ACP initialization, auth status, read-only mode, and eight discovered model IDs succeeded. No model prompt ran. This does not qualify delegated execution.
-- Slice 3 records the accepted integration strategy in ADR 001. Typecheck, lint and complexity, documentation tests and links, formatting, and package dry run passed. No code or dependency changed. Slice 2 is `647af8fe287155cc73a869b9ad807c8b04adf7ad`, pushed and remote confirmed.
-- Slice 2 passed `npm run check` on Node 22.21.1 with 392 tests, no failures or skips. Documentation checks and package dry run passed. The compatibility fixture is test-only and adds no production dependency.
-- Baseline dependency installation used `npm ci --ignore-scripts` and the committed lockfile. The shell's default Node 22.16.0 is below the declared engine. A disposable Node 22.21.1 matches CI for the authoritative checks.
-- An initial sandboxed run on Node 24 passed type checking, lint with complexity limit 12, and formatting. Some process and socket tests failed in the restricted environment. The authoritative Node 22.21.1 run executes with local process and socket access.
-- The authoritative baseline `npm run check` passed on Node 22.21.1. All 391 tests passed with no skips. Lint found no functions over complexity 12. `npm run docs:check` passed. Poly has no build script, so package validation uses `npm pack --ignore-scripts --dry-run` with a writable disposable cache.
-- Live authentication, provider calls, Neovim interaction, and Herdr TUI acceptance have not run in this slice.
 
 ### Decisions
 
 - [ADR 001](adr-001-optional-orchestration.md) selects native optional package installation and its existing external CLI runner. A small explicit one-shot Codex ACP command reuses Poly's transport and guards. No custom job provider or shared scheduler is needed.
-- Reuse the existing architecture document. Keep this initiative's comparisons, evidence, and progress here.
+- Keep module ownership in the existing architecture document and compatibility evidence in this evaluation.
 - Keep pi-subagents optional and evaluate its supported runners before adding a Poly adapter.
 - Do not adopt another multiplexer, service, workflow engine, or memory requirement.
 
 ## Final qualification and remaining work
 
-[Pull request #3](https://github.com/jabez007/pi-poly-agent/pull/3) targets `main` from `feat/ecosystem-orchestration`.
-The final qualification slice is `50bff08f248d3c45bbc4fd926e5f48581f7a16dc`, pushed and confirmed on the remote.
-GitHub Actions results are available through the pull request checks. The PR remains unmerged, and no release is published.
-
-The selected strategy is configuration-only optional orchestration through Pi's package manager and pi-subagents' existing CLI runner.
-Poly retains provider registration, authentication guards, persistent interactive ACP sessions, reviewed handoffs, and visible standalone delegation.
-The new command adds fresh read-only Codex ACP execution and explicit runtime capability metadata. It adds no production dependency or workflow scheduler.
-
-| Check                             | Result                                   | Scope                                                                                                                                                                                    |
-| --------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Complete automated gates          | Passed, 412 tests and no skips.          | Node 22.21.1, pinned repository tools, empty test authentication stores, actual SDK and published package with deterministic transports.                                                 |
-| Complexity                        | Passed.                                  | No changed function exceeds the existing limit of 12. Preparatory refactors were committed separately.                                                                                   |
-| Documentation                     | Passed in source and package projection. | Local links, JSON examples, npm scripts, and missing repository-only artifacts.                                                                                                          |
-| Fresh standalone profile          | Passed.                                  | Bootstrap twice, validation, doctor, runtime metadata, and disabled execution refusal. No orchestration package installed.                                                               |
-| Normal optional installation      | Passed.                                  | Native `poly pi install` with published 0.90.0 and its declared dependencies, actual resource load and command registration.                                                             |
-| Actual package archive            | Passed.                                  | Bootstrap and runtime CLI work with locked host dependencies. Seven roles and six workflow scripts included, test archives excluded.                                                     |
-| Workflow examples                 | Passed with stated limits.               | Six scripts statically validated. Five read-only workflows executed with deterministic native transports. Writer and managed worktree path static-only.                                  |
-| Live Codex ACP orchestration      | Passed, SDK-driven.                      | Published package runner through the built Poly archive to native ChatGPT-authenticated Codex. Marker read, terminal completion, stdout artifact, and unchanged synthetic file observed. |
-| External edit review and recovery | Passed.                                  | Actual pinned diff extension, Git selected-file restore preserving unrelated staging, and clean headless Neovim reload.                                                                  |
-
-The live smoke uses a real child model but invokes the parent extension tool through Pi's SDK.
-It does not qualify a coordinating parent model's decisions or keyboard-driven TUI behavior.
-Native login status is not subscription-plan attestation. Claude's local authentication reports an API key, so Claude subscription-backed execution was not attempted.
-
 The following limits remain explicit:
 
 - ACP parents cannot automatically invoke Pi extension orchestration tools. No unrestricted MCP proxy is added.
 - `poly exec` supports only fresh read-only Codex ACP. Interactive continuation and native runtime-specific capabilities remain in existing Poly paths.
-- Live Claude, Antigravity, Kimi, Z.AI, generic ACP, native background provider execution, and authenticated multi-model parallel workflows remain unverified in this initiative.
+- Claude subscription-backed execution was not qualified. Live Claude, Antigravity, Kimi, Z.AI, generic ACP, native background provider execution, and authenticated multi-model parallel workflows remain unverified in the recorded evaluation.
 - Cancellation, failure, approval denial, and recovery have deterministic coverage. Live cancellation, subscription failure recovery, and cold restart of the combined orchestrator need further qualification.
-- Full Herdr workspace and pane interaction, AstroNvim, and LazyGit interaction remain unverified. This agent does not run in a Herdr-managed pane and did not inspect or control an existing user pane.
+- Full Herdr workspace and pane interaction, AstroNvim, and LazyGit interaction remain unverified.
 - Standalone delegates retain text results, retryable waits, and interactive ownership. They have no durable failure-state queue or standalone concurrency limiter.
 - Native child tool restrictions and trusted extensions are not OS sandboxes. Native runtime policy and configuration remain meaningful.
 - Managed writer worktrees, patch capture and integration, and live reviewer quality require supervised qualification before relying on those examples for production work.
 - No new live MemPalace check ran. Memory remains optional and conversation checkpoints are separate from source recovery.
 
-No user intervention is needed to review the delivered branch. Additional live qualification needs the relevant native login, provider availability, and an appropriate interactive environment.
-No tag, merge, force push, or release is part of this initiative.
+Additional live qualification needs the relevant native login, provider availability, and an appropriate interactive environment.

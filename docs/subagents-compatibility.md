@@ -1,7 +1,7 @@
 # pi-subagents compatibility evaluation
 
 This report evaluates the published `pi-subagents@0.90.0` artifact with Poly 0.17.3 and Pi 1.7.0.
-The [initiative](ecosystem-orchestration.md) records delivery and later decisions.
+The [ecosystem integration record](ecosystem-orchestration.md) describes the baseline, responsibility boundaries, and integration decisions.
 The [fixture review](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/fixtures/vendor/pi-subagents-0.90.0.review.json) records the registry URL, MIT license, and SHA-512 integrity.
 The archive is a test fixture, not a runtime dependency or an automatic installation.
 

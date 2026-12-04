@@ -3,7 +3,7 @@
 Pi Poly Agent registers provider adapters and handoff commands in a native Pi session.
 It has no in-process worker scheduler or workflow engine.
 
-The [ecosystem integration initiative](ecosystem-orchestration.md) records the source baseline, capability comparison, experiments, and incremental delivery decisions.
+The [ecosystem integration record](ecosystem-orchestration.md) describes the source baseline, capability comparison, experiments, and integration decisions.
 The metadata-only [`poly runtimes` command](runtime-capabilities.md) describes supported execution paths without starting them.
 Optional orchestration composes the upstream CLI runner with [`poly exec`](optional-orchestration.md). [`src/one-shot.ts`](../src/one-shot.ts) reuses the ACP transport for explicitly enabled, fresh read-only Codex tasks. Pi-subagents owns its workflow and process monitoring, while Poly owns the ACP connection and billing guards.
 
