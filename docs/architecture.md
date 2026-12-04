@@ -3,6 +3,8 @@
 Pi Poly Agent registers provider adapters and handoff commands in a native Pi session.
 It has no in-process worker scheduler or workflow engine.
 
+The [ecosystem integration initiative](ecosystem-orchestration.md) records the source baseline, capability comparison, experiments, and incremental delivery decisions.
+
 ```mermaid
 flowchart LR
     Herdr[Herdr terminal hosting] --> Pi[Pi interactive session]
