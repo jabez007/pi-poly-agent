@@ -2,13 +2,14 @@ import {
 	existsSync,
 	lstatSync,
 	mkdirSync,
+	realpathSync,
 	readFileSync,
 	writeFileSync,
 	renameSync,
 	rmSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve, isAbsolute } from "node:path";
+import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import {
 	defaultPolicy,
 	validatePolicy,
@@ -21,10 +22,33 @@ import {
 import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
 
+/**
+ * The profile under a home directory. The home directory is resolved first, because
+ * assertSafeProfile rejects a symlink anywhere in the path, and some systems link /home elsewhere.
+ * Symlinks at `.poly` and below are still rejected.
+ */
+export function homeProfile(home = homedir()): string {
+	let canonical = home;
+	try {
+		canonical = realpathSync(home);
+	} catch {
+		// A missing home directory has no links to resolve.
+	}
+	return join(canonical, ".poly", "agent");
+}
 /** The default profile. It lives outside the package, so reinstalling Poly keeps logins and settings. */
-export const PROFILE = join(homedir(), ".poly", "agent");
+export const PROFILE = homeProfile();
 /** Where a checkout kept its profile before 0.17.0. */
 export const CHECKOUT_PROFILE = resolve(import.meta.dirname, "../.poly/agent");
+
+/** A checkout profile from before 0.17.0 still holds the user's logins, and the home profile does not exist yet. */
+export class ProfileMoveRequired extends Error {
+	constructor(home: string, checkout: string) {
+		super(
+			`Poly 0.17.0 keeps its profile in ${home}. Move ${checkout} to ${home}, or pass --profile ${checkout}.`,
+		);
+	}
+}
 
 /** The profile a command uses without `--profile`: `PI_POLY_PROFILE`, else the home profile. */
 export function defaultProfile(
@@ -34,10 +58,7 @@ export function defaultProfile(
 ): string {
 	if (env.PI_POLY_PROFILE) return resolve(env.PI_POLY_PROFILE);
 	// Refuse to start an empty home profile while the checkout still holds the user's logins.
-	if (!existsSync(home) && existsSync(checkout))
-		throw new Error(
-			`Poly 0.17.0 keeps its profile in ${home}. Move ${checkout} to ${home}, or pass --profile ${checkout}.`,
-		);
+	if (!existsSync(home) && existsSync(checkout)) throw new ProfileMoveRequired(home, checkout);
 	return home;
 }
 export const SETTINGS = {
@@ -74,14 +95,39 @@ export function bootstrap(profile = PROFILE): void {
 	if (!existsSync(settings)) createOrCheck(settings, SETTINGS);
 	validateSettings(settings);
 	const current = readConfiguration(settings) as Record<string, any>;
-	const extension = SETTINGS.extensions[0];
-	if (!(current.extensions || []).includes(extension)) {
-		current.extensions = [extension, ...(current.extensions || [])];
+	const extensions = registeredExtensions(current.extensions || []);
+	if (JSON.stringify(extensions) !== JSON.stringify(current.extensions)) {
+		current.extensions = extensions;
 		writeFileSync(settings, JSON.stringify(current, null, 2) + "\n", { mode: 0o600 });
 	}
 	const policyFile = join(profile, "poly.json");
 	if (!existsSync(policyFile)) createOrCheck(policyFile, defaultPolicy());
 	loadPolicy(profile);
+}
+
+/**
+ * Register this installation's extension and drop entries for other Poly installations.
+ * A reinstall under another path, such as the move to `@jabez007/pi-poly-agent`, would otherwise
+ * leave the old entry, which loads a second copy of Poly or names a missing file.
+ */
+function registeredExtensions(entries: unknown[]): unknown[] {
+	const extension = SETTINGS.extensions[0];
+	const kept = entries.filter((entry) => entry === extension || !isPolyExtension(entry));
+	return kept.includes(extension) ? kept : [extension, ...kept];
+}
+
+const POLY_PACKAGES = new Set(["pi-poly-agent", "@jabez007/pi-poly-agent"]);
+
+/** An entry is Poly's when it names `src/extension.ts` in a Poly package, or in a removed `pi-poly-agent` directory. */
+export function isPolyExtension(entry: unknown): boolean {
+	if (typeof entry !== "string" || !isAbsolute(entry)) return false;
+	if (basename(entry) !== "extension.ts" || basename(dirname(entry)) !== "src") return false;
+	const root = dirname(dirname(entry));
+	try {
+		return POLY_PACKAGES.has(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).name);
+	} catch {
+		return !existsSync(root) && basename(root) === "pi-poly-agent";
+	}
 }
 
 function validateSettings(file: string): void {

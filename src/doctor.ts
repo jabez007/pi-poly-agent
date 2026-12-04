@@ -48,7 +48,7 @@ export async function doctor(profile: string, project: string): Promise<DoctorRe
 				if (installedVersion(name) !== PINNED_DEPENDENCIES[name]) throw new Error();
 		},
 		`Node and pinned Pi ${PINNED_DEPENDENCIES["@earendil-works/pi-coding-agent"]} are compatible.`,
-		"Use Node >=22.19, then reinstall pi-poly-agent or run npm ci --ignore-scripts in a checkout.",
+		"Use Node >=22.19, then reinstall @jabez007/pi-poly-agent or run npm ci --ignore-scripts in a checkout.",
 	);
 	let policy: Policy | undefined;
 	check(

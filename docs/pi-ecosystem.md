@@ -48,7 +48,8 @@ See [migration](migration-v060.md) for preserved files and removed interfaces.
 
 ## Use the Poly command
 
-`npm install --global pi-poly-agent` puts `poly` on your npm prefix's `PATH`.
+`npm install --global @jabez007/pi-poly-agent` puts `poly` in your npm prefix's bin directory, which must be on `PATH`.
+If you installed 0.17.0 or 0.17.1 as `pi-poly-agent`, run `npm uninstall --global pi-poly-agent` first, because both packages install `poly`.
 From a checkout, run `npm link` once instead, and keep the checkout and its installed dependencies available while the command is linked.
 `poly launch` uses the same CLI as `npm start`.
 The bin loads `tsx` from Poly's own dependencies, so it works from any project directory.

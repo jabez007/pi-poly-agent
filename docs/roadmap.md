@@ -1,6 +1,6 @@
 # Roadmap
 
-## v0.17.1
+## v0.17.3
 
 Poly runs several models and runtimes in one Pi 1.7.0 session.
 Native `openai-codex`, `kimi-coding` and `zai` use Pi's agent loop.
@@ -9,7 +9,7 @@ Claude ACP is the default Claude mode; `claude-bridge` remains an opt-in direct-
 Profile-configured `acpAgents` run other local agents as `acp-<id>`, including the tested OpenCode example.
 Pi's native `opencode` and `opencode-go` providers remain available for Pi's tools and loop.
 See [provider configuration](providers.md) for the differences and activation settings.
-Poly installs from npm as `pi-poly-agent` and keeps its profile in `~/.poly/agent`.
+Poly installs from npm as `@jabez007/pi-poly-agent` and keeps its profile in `~/.poly/agent`.
 
 ACP `/compact` and summarized `/tree` navigation open the reviewed-handoff editor when a covering handoff is missing.
 Compaction requires a confirmed MemPalace checkpoint; tree navigation retains the old branch without one.

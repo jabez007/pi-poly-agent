@@ -70,6 +70,7 @@ The profile stays outside the package, so reinstalling Poly keeps it.
 A checkout profile from before 0.17.0 stops commands with move instructions until `~/.poly/agent` exists.
 [`src/client-info.ts`](../src/client-info.ts) finds dependencies in the nearest `node_modules` above Poly, as Node does, so it works in a global install and in a project install run through `npx poly`.
 Bootstrap registers Poly's own extension in native `settings.json` and preserves other resource selections.
+It removes extension entries for other Poly installations: a `src/extension.ts` inside a `pi-poly-agent` or `@jabez007/pi-poly-agent` package, or inside a `pi-poly-agent` directory that no longer exists.
 The launcher also passes its extension explicitly.
 An ordinary Pi launch can select the profile through `PI_CODING_AGENT_DIR` without `PI_POLY_PROFILE`.
 [`scripts/cli.ts`](../scripts/cli.ts) forwards package management to the pinned Pi CLI.

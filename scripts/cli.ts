@@ -30,6 +30,7 @@ import {
 	assertRequest,
 } from "../src/policy.ts";
 import {
+	ProfileMoveRequired,
 	ResourceTrustRequired,
 	assertInteractiveResourceTrust,
 	trustInteractiveResources,
@@ -63,7 +64,7 @@ export function validateDependencies(): void {
 	for (const [name, expected] of Object.entries(VERSIONS)) {
 		if (installedVersion(name) !== expected)
 			throw new Error(
-				"Installed dependency differs from its pinned version; reinstall pi-poly-agent, or run npm ci --ignore-scripts in a checkout",
+				"Installed dependency differs from its pinned version; reinstall @jabez007/pi-poly-agent, or run npm ci --ignore-scripts in a checkout",
 			);
 	}
 }
@@ -235,7 +236,7 @@ async function spawnPi(
 	launchEnv: NodeJS.ProcessEnv = NO_POLY_LAUNCH,
 ): Promise<void> {
 	const pi = dependencyDirectory("@earendil-works/pi-coding-agent");
-	if (!pi) throw new Error("Pi is not installed; reinstall pi-poly-agent");
+	if (!pi) throw new Error("Pi is not installed; reinstall @jabez007/pi-poly-agent");
 	const cli = join(pi, "dist/bundle/cli.js");
 	const child = spawn(process.execPath, [cli, ...args], {
 		stdio: "inherit",
@@ -538,15 +539,19 @@ async function waitDelegate(args: string[], profile: string): Promise<void> {
 	process.exitCode = 2;
 }
 
+/** Errors written for the user print as they are. Any other message may hold paths or secrets, so it is withheld. */
+export function cliErrorMessage(error: unknown): string {
+	return error instanceof AcpConfigurationError ||
+		error instanceof ResourceTrustRequired ||
+		error instanceof ProfileMoveRequired ||
+		error instanceof DelegateError
+		? error.message
+		: "Managed operation failed. Check Node >=22.19, the installed dependencies, profile configuration, and poly validate. Diagnostic values were withheld.";
+}
+
 export async function runCli(input: string[]): Promise<void> {
 	await main(input).catch((error) => {
-		console.error(
-			error instanceof AcpConfigurationError ||
-				error instanceof ResourceTrustRequired ||
-				error instanceof DelegateError
-				? error.message
-				: "Managed operation failed. Check Node >=22.19, the installed dependencies, profile configuration, and poly validate. Diagnostic values were withheld.",
-		);
+		console.error(cliErrorMessage(error));
 		process.exitCode = 1;
 	});
 }
