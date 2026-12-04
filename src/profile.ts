@@ -2,6 +2,7 @@ import {
 	existsSync,
 	lstatSync,
 	mkdirSync,
+	realpathSync,
 	readFileSync,
 	writeFileSync,
 	renameSync,
@@ -21,8 +22,22 @@ import {
 import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
 
+/**
+ * The profile under a home directory. The home directory is resolved first, because
+ * assertSafeProfile rejects a symlink anywhere in the path, and some systems link /home elsewhere.
+ * Symlinks at `.poly` and below are still rejected.
+ */
+export function homeProfile(home = homedir()): string {
+	let canonical = home;
+	try {
+		canonical = realpathSync(home);
+	} catch {
+		// A missing home directory has no links to resolve.
+	}
+	return join(canonical, ".poly", "agent");
+}
 /** The default profile. It lives outside the package, so reinstalling Poly keeps logins and settings. */
-export const PROFILE = join(homedir(), ".poly", "agent");
+export const PROFILE = homeProfile();
 /** Where a checkout kept its profile before 0.17.0. */
 export const CHECKOUT_PROFILE = resolve(import.meta.dirname, "../.poly/agent");
 

@@ -1,15 +1,32 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROFILE, ProfileMoveRequired, defaultProfile } from "../src/profile.ts";
+import {
+	PROFILE,
+	ProfileMoveRequired,
+	assertSafeProfile,
+	defaultProfile,
+	homeProfile,
+} from "../src/profile.ts";
 import { dependencyDirectory, installedVersion } from "../src/client-info.ts";
 import { cliErrorMessage, commandOptions } from "../scripts/cli.ts";
 import { launchResumeEnvironment } from "../src/herdr-resume.ts";
 
 test("the default profile lives in the home directory, outside the installed package", () => {
-	assert.equal(PROFILE, join(homedir(), ".poly", "agent"));
+	assert.equal(PROFILE, join(realpathSync(homedir()), ".poly", "agent"));
+});
+
+test("a home directory reached through a symlink still gives a safe default profile", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "poly-linked-home-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "var", "home", "user"), { recursive: true });
+	symlinkSync(join(root, "var", "home"), join(root, "home"));
+	const profile = homeProfile(join(root, "home", "user"));
+	assert.equal(profile, join(realpathSync(root), "var", "home", "user", ".poly", "agent"));
+	assert.doesNotThrow(() => assertSafeProfile(profile));
+	assert.equal(homeProfile(join(root, "missing")), join(root, "missing", ".poly", "agent"));
 });
 
 test("PI_POLY_PROFILE selects the profile, and the home profile is used without it", (t) => {
