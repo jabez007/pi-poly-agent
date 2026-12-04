@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	cpSync,
+	mkdtempSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -47,6 +56,12 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 	process.env.PI_CODING_AGENT_DIR = profile;
 	process.env.PI_SUBAGENTS_TEMP_ROOT = join(root, "subagents-runtime");
 	mkdirSync(join(profile, "agents"));
+	cpSync(resolve("examples/orchestration/agents"), join(profile, "agents"), { recursive: true });
+	mkdirSync(join(profile, "extensions", "subagent"), { recursive: true });
+	writeFileSync(
+		join(profile, "extensions", "subagent", "config.json"),
+		JSON.stringify({ asyncByDefault: false }),
+	);
 	const runner = join(root, "external.mjs");
 	writeFileSync(
 		runner,
@@ -162,6 +177,31 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 	const output = readFileSync(join(asyncDir, "external-0.stdout.log"), "utf8");
 	assert.match(output, /external stdin received:/);
 	assert.match(output, /bounded external task/);
+	const examples = resolve("examples/orchestration");
+	for (const file of readdirSync(examples).filter((name) => name.endsWith(".js"))) {
+		const validation = await call({
+			action: "validate",
+			workflow: join(examples, file),
+			args: { task: "Inspect fixture evidence.", approvedPlan: "Fixture plan." },
+		});
+		assert.equal(validation.isError, undefined, JSON.stringify(validation));
+		if (file === "implement-review.js") continue;
+		const beforeExample = observedTools.length;
+		const result = await call({
+			workflow: join(examples, file),
+			async: false,
+			args: { task: "Inspect fixture evidence." },
+			options: { mission: false },
+		});
+		assert.equal(result.isError, undefined, JSON.stringify(result));
+		assert.match(JSON.stringify(result), /offline child evidence/);
+		assert.ok(
+			observedTools
+				.slice(beforeExample)
+				.every((tools) => !tools.some((name) => ["write", "edit", "bash"].includes(name))),
+			"Read-only examples must not declare mutation tools",
+		);
+	}
 	const api = await import(
 		pathToFileURL(join(pkg, manifest.exports["./capability-ceiling"].default)).href
 	);

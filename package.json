@@ -29,7 +29,8 @@
 		"bin/",
 		"src/",
 		"scripts/cli.ts",
-		"docs/"
+		"docs/",
+		"examples/"
 	],
 	"engines": {
 		"node": ">=22.19.0"
