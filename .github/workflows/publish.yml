@@ -1,0 +1,30 @@
+name: Publish
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+  publish:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.21.1
+          registry-url: https://registry.npmjs.org
+      - name: Require the tag to match package.json
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      # Trusted publishing needs npm 11.5.1 or later and staged publishing 11.15.0; Node 22 ships npm 10.
+      - run: npm install --global npm@11.21.3
+      # Trusted publishing (OIDC) authenticates this step; no npm token is stored in GitHub.
+      # A maintainer approves the staged version on npmjs.com with 2FA before it goes live.
+      - run: npm stage publish

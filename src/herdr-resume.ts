@@ -28,7 +28,8 @@ export function launchResumeEnvironment(input: string[], profile: string): NodeJ
 	return {
 		PI_POLY_LAUNCH: String(process.pid),
 		PI_POLY_DELEGATE_RESULT: delegateResultArgument(input, profile) || "",
-		PI_POLY_EXPLICIT_PROFILE: input.includes("--profile") ? profile : "",
+		// A profile from --profile or PI_POLY_PROFILE must survive restoration in a fresh shell.
+		PI_POLY_EXPLICIT_PROFILE: input.includes("--profile") || profile !== PROFILE ? profile : "",
 		PI_POLY_TRUST_NATIVE_RESOURCES: input.includes("--trust-native-resources") ? "1" : "0",
 	};
 }

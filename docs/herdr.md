@@ -5,21 +5,13 @@ Custom resume commands require Herdr 0.9.2 or later, as described in [Add Herdr 
 
 ## Set up the Poly command
 
-From the Poly checkout, run:
-
-```bash
-npm run bootstrap
-npm link
-```
-
-Keep the checkout and its dependencies installed, and keep your npm prefix's bin directory on `PATH`.
-`poly` uses this checkout's CLI and `tsx`, regardless of the current directory.
-`npm start` remains available.
+`npm install --global` puts `poly` in your npm prefix's bin directory; keep that directory on `PATH`.
+From a checkout, run `npm run bootstrap` and `npm link` instead, and keep the checkout and its dependencies installed.
 
 If you previously installed Herdr's official Pi integration in this profile, remove it to avoid competing state reporters:
 
 ```bash
-PI_CODING_AGENT_DIR="$PWD/.poly/agent" herdr integration uninstall pi
+PI_CODING_AGENT_DIR="$HOME/.poly/agent" herdr integration uninstall pi
 ```
 
 Herdr documents the uninstall command and profile override in [Integrations](https://herdr.dev/tui/docs/integrations/).
@@ -33,7 +25,7 @@ poly launch --project /absolute/path/to/your/project --trust-native-resources
 ```
 
 Review executable Pi resources before acknowledging trust.
-For another Poly profile, add `--profile /absolute/path/to/profile`.
+For another Poly profile, add `--profile /absolute/path/to/profile` or set `PI_POLY_PROFILE`.
 
 ## Restore a pane
 
@@ -41,7 +33,7 @@ Poly reports state only inside a Herdr TUI pane.
 Poly reports as `pi` and shows `poly` through display metadata because Herdr 0.9.5's [`reconcile_reported_resume`](https://github.com/herdrdev/herdr/blob/v0.9.5/src/terminal/state.rs#L1995-L2009) drops a resume command whose agent differs from the detected Pi process.
 Poly will report `poly` once Herdr keeps those commands.
 For managed launches, it also reports a command that returns through `poly launch` with the project and Pi session file.
-The command preserves an explicit `--profile` and `--trust-native-resources` choice.
+The command preserves a profile chosen with `--profile` or `PI_POLY_PROFILE`, and a `--trust-native-resources` choice.
 Other launch flags such as `-e`, `--extension`, `--skill` and `--delegate-result` are not preserved, so restored panes start without those flags or delegate-result writing.
 A restored Codex ACP pane therefore starts in interactive `read-only` mode.
 A restored Gemini pane uses `default`.
@@ -102,10 +94,10 @@ Removal leaves the branch and refuses a dirty checkout unless forced.
 ## Review changes
 
 The optional [pi-git-diff](https://github.com/max-miller1204/pi-git-diff) 0.1.1 package is MIT licensed.
-From the Poly checkout, install it into Poly's profile with:
+Install it into Poly's profile with:
 
 ```bash
-npm run pi -- install npm:pi-git-diff@0.1.1
+poly pi install npm:pi-git-diff@0.1.1
 ```
 
 This version loads with pinned Pi 1.7.0, and its `/diff` command does not clash with a Poly command.
@@ -120,10 +112,10 @@ No Poly review or integration gate is added.
 ## Undo a turn
 
 The optional [pi-undo-redo](https://github.com/Yueby/pi-undo-redo) 0.1.4 package is MIT licensed.
-From the Poly checkout, install it into Poly's profile with:
+Install it into Poly's profile with:
 
 ```bash
-npm run pi -- install npm:pi-undo-redo@0.1.4
+poly pi install npm:pi-undo-redo@0.1.4
 ```
 
 After a turn using Pi's tools finishes, run `/undo` to restore its changed files and move Pi's conversation branch back.

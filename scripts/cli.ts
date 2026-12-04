@@ -8,7 +8,11 @@ import {
 	type DelegateRecord,
 } from "../src/herdr-resume.ts";
 import { randomUUID } from "node:crypto";
-import { DEPENDENCY_PINS as VERSIONS } from "../src/client-info.ts";
+import {
+	DEPENDENCY_PINS as VERSIONS,
+	dependencyDirectory,
+	installedVersion,
+} from "../src/client-info.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { herdrEnvironment } from "../src/herdr.ts";
 import {
@@ -37,7 +41,13 @@ import { spawn } from "node:child_process";
 import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { bootstrap, PROFILE, validateProfile, assertSafeProfile } from "../src/profile.ts";
+import {
+	bootstrap,
+	defaultProfile,
+	PROFILE,
+	validateProfile,
+	assertSafeProfile,
+} from "../src/profile.ts";
 import { conflictingEnvironment, providerStatus, claudeMode } from "../src/policy.ts";
 import { discoverMemPalace } from "../src/memory.ts";
 
@@ -51,12 +61,9 @@ export function assertNode(version = process.versions.node): void {
 
 export function validateDependencies(): void {
 	for (const [name, expected] of Object.entries(VERSIONS)) {
-		const manifest = JSON.parse(
-			readFileSync(join(ROOT, "node_modules", name, "package.json"), "utf8"),
-		);
-		if (manifest.version !== expected)
+		if (installedVersion(name) !== expected)
 			throw new Error(
-				"Installed dependency differs from its pinned version; run npm ci --ignore-scripts",
+				"Installed dependency differs from its pinned version; reinstall pi-poly-agent, or run npm ci --ignore-scripts in a checkout",
 			);
 	}
 }
@@ -136,21 +143,23 @@ function reportValidation(policy: ReturnType<typeof validateProfile>): void {
 }
 export function commandOptions(input: string[]) {
 	const args = [...input];
-	const options = {
-		profile: input[0] === "delegate" ? process.env.PI_POLY_PROFILE || PROFILE : PROFILE,
-		project: process.cwd(),
-	};
+	const explicit: { profile?: string; project?: string } = {};
 	for (const name of ["profile", "project"] as const) {
 		const flag = `--${name}`;
 		const at = args.indexOf(flag);
 		if (at < 0) continue;
 		if (!args[at + 1] || args[at + 1].startsWith("--") || args.lastIndexOf(flag) !== at)
 			throw new Error("Supply one explicit profile/project path");
-		options[name] = resolve(args[at + 1]);
-		assertSafeProfile(options[name]);
+		explicit[name] = resolve(args[at + 1]);
+		assertSafeProfile(explicit[name]);
 		args.splice(at, 2);
 	}
-	return { ...options, args };
+	// Only look for the default when no --profile was given, so --profile can name a checkout profile.
+	return {
+		profile: explicit.profile ?? defaultProfile(),
+		project: explicit.project ?? process.cwd(),
+		args,
+	};
 }
 
 export async function main(input: string[]): Promise<void> {
@@ -225,7 +234,9 @@ async function spawnPi(
 	project: string,
 	launchEnv: NodeJS.ProcessEnv = NO_POLY_LAUNCH,
 ): Promise<void> {
-	const cli = join(ROOT, "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
+	const pi = dependencyDirectory("@earendil-works/pi-coding-agent");
+	if (!pi) throw new Error("Pi is not installed; reinstall pi-poly-agent");
+	const cli = join(pi, "dist/bundle/cli.js");
 	const child = spawn(process.execPath, [cli, ...args], {
 		stdio: "inherit",
 		cwd: project,
@@ -534,7 +545,7 @@ export async function runCli(input: string[]): Promise<void> {
 				error instanceof ResourceTrustRequired ||
 				error instanceof DelegateError
 				? error.message
-				: "Managed operation failed. Check Node >=22.19, npm ci --ignore-scripts, profile configuration, and npm run validate. Diagnostic values were withheld.",
+				: "Managed operation failed. Check Node >=22.19, the installed dependencies, profile configuration, and poly validate. Diagnostic values were withheld.",
 		);
 		process.exitCode = 1;
 	});

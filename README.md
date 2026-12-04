@@ -7,14 +7,22 @@ Poly adds runtime selection and user-reviewed context handoffs.
 Use Node >=22.19, then run:
 
 ```bash
-npm ci --ignore-scripts
-npm run bootstrap
-npm run doctor
-npm start
+npm install --global --ignore-scripts pi-poly-agent
+poly bootstrap
+poly doctor
+poly launch
 ```
 
+Poly keeps its Pi profile, with logins, settings and sessions, in `~/.poly/agent`.
+Set `PI_POLY_PROFILE` or pass `--profile` to use another profile.
+From a checkout, run `npm ci --ignore-scripts`, then `npm run bootstrap`, `npm run doctor` and `npm start`.
+
+Before 0.17.0, a checkout kept its profile in `.poly/agent` inside the checkout.
+Without `--profile` or `PI_POLY_PROFILE`, Poly stops with move instructions while that profile exists and `~/.poly/agent` does not.
+Move it with `mkdir -m 700 -p ~/.poly && mv .poly/agent ~/.poly/agent` from the checkout, or set `PI_POLY_PROFILE` to its path.
+
 Use `/login` for Pi-managed providers and `/model` to switch models.
-Codex ACP, Claude and Gemini are off by default in `.poly/agent/poly.json`.
+Codex ACP, Claude and Gemini are off by default in `~/.poly/agent/poly.json`.
 
 - Codex ACP: run `codex login`, enable `codex.enabled`, then use `/poly-codex-discover`; native `openai-codex` remains available.
 - Claude: run `claude auth login` yourself, enable `claude.enabled`, then discover models once with `/poly-claude-discover`.

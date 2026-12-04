@@ -64,7 +64,11 @@ OpenCode uses this generic path as `acp-opencode`, with no dedicated provider im
 
 ## Profile and resources
 
-[`src/profile.ts`](../src/profile.ts) bootstraps `.poly/agent` without copying another Pi profile's credentials.
+[`src/profile.ts`](../src/profile.ts) bootstraps `~/.poly/agent` without copying another Pi profile's credentials.
+Every command uses `--profile` when given, then `PI_POLY_PROFILE`, then `~/.poly/agent`.
+The profile stays outside the package, so reinstalling Poly keeps it.
+A checkout profile from before 0.17.0 stops commands with move instructions until `~/.poly/agent` exists.
+[`src/client-info.ts`](../src/client-info.ts) finds dependencies in the nearest `node_modules` above Poly, as Node does, so it works in a global install and in a project install run through `npx poly`.
 Bootstrap registers Poly's own extension in native `settings.json` and preserves other resource selections.
 The launcher also passes its extension explicitly.
 An ordinary Pi launch can select the profile through `PI_CODING_AGENT_DIR` without `PI_POLY_PROFILE`.
@@ -96,7 +100,6 @@ See [provider configuration](providers.md), [native resources](pi-ecosystem.md),
 [`scripts/cli.ts`](../scripts/cli.ts) implements `poly delegate`, `poly delegate wait`, `poly delegate list` and `poly delegate cancel` using Herdr's native CLI.
 It creates a pane or worktree workspace, launches a supported-provider Poly child, waits for idle readiness and submits one task.
 Only this command sends terminal input; [`src/herdr.ts`](../src/herdr.ts) remains a state reporter.
-`PI_POLY_PROFILE` selects the caller's profile unless an explicit `--profile` is supplied.
 Records live in `<profile>/delegates/<id>/record.json`, with settled answers in `result.txt`.
 [`src/herdr-resume.ts`](../src/herdr-resume.ts) shares path validation and registers result capture on `agent_settled`.
 The launcher passes the absolute result path as `PI_POLY_DELEGATE_RESULT`, alongside its existing parent-PID provenance.

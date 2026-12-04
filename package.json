@@ -1,12 +1,36 @@
 {
 	"name": "pi-poly-agent",
-	"version": "0.16.1",
-	"private": true,
+	"version": "0.17.1",
+	"description": "Several models and runtimes in one Pi session, with reviewed context handoffs between them.",
+	"keywords": [
+		"pi",
+		"pi-coding-agent",
+		"acp",
+		"agent-client-protocol",
+		"coding-agent",
+		"herdr",
+		"cli"
+	],
+	"homepage": "https://github.com/jabez007/pi-poly-agent#readme",
+	"bugs": {
+		"url": "https://github.com/jabez007/pi-poly-agent/issues"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/jabez007/pi-poly-agent.git"
+	},
+	"license": "GPL-3.0-or-later",
+	"author": "jabez007",
+	"type": "module",
 	"bin": {
 		"poly": "bin/poly.mjs"
 	},
-	"type": "module",
-	"license": "GPL-3.0-or-later",
+	"files": [
+		"bin/",
+		"src/",
+		"scripts/cli.ts",
+		"docs/"
+	],
 	"engines": {
 		"node": ">=22.19.0"
 	},
@@ -30,14 +54,14 @@
 		"@earendil-works/pi-ai": "1.7.0",
 		"@earendil-works/pi-coding-agent": "1.7.0",
 		"@modelcontextprotocol/sdk": "1.32.2",
-		"pi-claude-bridge": "0.13.0"
+		"pi-claude-bridge": "0.13.0",
+		"tsx": "4.22.4"
 	},
 	"devDependencies": {
 		"@eslint/js": "9.39.1",
 		"@types/node": "22.19.19",
 		"eslint": "9.39.1",
 		"prettier": "3.6.2",
-		"tsx": "4.22.4",
 		"typescript": "5.9.3",
 		"typescript-eslint": "8.73.0"
 	}

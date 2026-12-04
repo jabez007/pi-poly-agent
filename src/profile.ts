@@ -19,8 +19,27 @@ import {
 	type Policy,
 } from "./policy.ts";
 import { accessSync, constants } from "node:fs";
+import { homedir } from "node:os";
 
-export const PROFILE = resolve(import.meta.dirname, "../.poly/agent");
+/** The default profile. It lives outside the package, so reinstalling Poly keeps logins and settings. */
+export const PROFILE = join(homedir(), ".poly", "agent");
+/** Where a checkout kept its profile before 0.17.0. */
+export const CHECKOUT_PROFILE = resolve(import.meta.dirname, "../.poly/agent");
+
+/** The profile a command uses without `--profile`: `PI_POLY_PROFILE`, else the home profile. */
+export function defaultProfile(
+	env: NodeJS.ProcessEnv = process.env,
+	home = PROFILE,
+	checkout = CHECKOUT_PROFILE,
+): string {
+	if (env.PI_POLY_PROFILE) return resolve(env.PI_POLY_PROFILE);
+	// Refuse to start an empty home profile while the checkout still holds the user's logins.
+	if (!existsSync(home) && existsSync(checkout))
+		throw new Error(
+			`Poly 0.17.0 keeps its profile in ${home}. Move ${checkout} to ${home}, or pass --profile ${checkout}.`,
+		);
+	return home;
+}
 export const SETTINGS = {
 	defaultProvider: "openai-codex",
 	enabledModels: [
