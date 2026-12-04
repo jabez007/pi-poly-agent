@@ -221,7 +221,14 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 			/ceiling|allow/i,
 		);
 		assert.equal(observedTools.length, before, "A denied role must not reach the provider");
-		await call({ agent: "scout", task: "Inspect without mutation tools.", async: false });
+		const beforeScout = observedTools.length;
+		const scout = await call({
+			agent: "scout",
+			task: "Inspect without mutation tools.",
+			async: false,
+		});
+		assert.equal(scout.isError, undefined, JSON.stringify(scout));
+		assert.ok(observedTools.length > beforeScout, "The allowed scout must reach the provider");
 		const tools = observedTools.at(-1)!;
 		assert.ok(tools.includes("read"));
 		assert.ok(!tools.some((name) => ["write", "edit", "bash"].includes(name)));
