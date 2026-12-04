@@ -8,6 +8,7 @@ import { bootstrap } from "../src/profile.ts";
 import { defaultPolicy, validatePolicy } from "../src/policy.ts";
 import { executeOneShot, executionModel, READ_ONLY_CODEX_RUNTIME } from "../src/one-shot.ts";
 import { CODEX_ACP_RUNTIME } from "../src/providers/codex-acp.ts";
+import { cliErrorMessage } from "../scripts/cli.ts";
 
 function fixture(
 	t: TestContext,
@@ -145,7 +146,10 @@ test("activation, permission opt-in, model support, and billing refusal precede 
 	f.policy.execution = { codexReadOnly: true };
 	f.policy.codex.enabled = false;
 	f.save();
-	await assert.rejects(executeOneShot(f.input, f.factory), /Codex ACP is off/);
+	await assert.rejects(executeOneShot(f.input, f.factory), (error: unknown) => {
+		assert.match(cliErrorMessage(error), /Codex ACP is off; enable codex in poly.json/);
+		return true;
+	});
 	f.policy.codex.enabled = true;
 	f.save();
 	await assert.rejects(

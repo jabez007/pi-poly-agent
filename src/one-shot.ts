@@ -45,6 +45,8 @@ function executionTarget(input: OneShotInput) {
 		throw new ExecutionError(
 			"Read-only execution is off; set execution.codexReadOnly in poly.json.",
 		);
+	if (!policy.codex.enabled)
+		throw new ExecutionError("Codex ACP is off; enable codex in poly.json.");
 	assertRequest(provider, policy);
 	assertInvocationEnvironment(provider);
 	assertSafeProfile(input.project);

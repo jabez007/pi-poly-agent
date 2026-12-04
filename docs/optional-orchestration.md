@@ -29,6 +29,7 @@ In the selected profile's `poly.json`, enable Codex and the separate noninteract
 ```
 
 Keep your other existing settings. Old profiles default `execution.codexReadOnly` to false.
+If Codex is disabled, the command reports `Codex ACP is off; enable codex in poly.json.`
 The opt-in authorizes fresh read-only Codex tasks without interactive approvals. It enables no writer or other runtime.
 Poly retains activation, executable, native login, and billing environment checks.
 It does not change native account configuration or verify subscription entitlement.
