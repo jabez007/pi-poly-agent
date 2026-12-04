@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { checkDocumentation } from "../scripts/check-docs.ts";
 
@@ -17,4 +17,16 @@ test("documentation checker validates local links, headings, commands and JSON e
 	assert.deepEqual(checkDocumentation(root), []);
 	writeFileSync(join(root, "README.md"), "[missing](gone.md)\nnpm run unknown\n```json\n{\n```\n");
 	assert.equal(checkDocumentation(root).length, 3);
+});
+
+test("shipped documentation resolves without repository-only tests and lockfiles", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "poly-package-docs-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const manifest = JSON.parse(readFileSync(resolve("package.json"), "utf8"));
+	for (const file of ["README.md", "LICENSE", "package.json", ...manifest.files]) {
+		const target = join(root, file);
+		mkdirSync(dirname(target), { recursive: true });
+		cpSync(resolve(file), target, { recursive: true });
+	}
+	assert.deepEqual(checkDocumentation(root), []);
 });

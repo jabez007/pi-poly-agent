@@ -26,6 +26,7 @@ export interface Policy {
 	kimiApiKey: boolean;
 	zaiCodingPlan: boolean;
 	context?: { catchUp: boolean };
+	execution?: { codexReadOnly: boolean };
 	memory: { enabled: boolean; sharedWings: string[]; contextBudget?: number };
 }
 
@@ -39,6 +40,7 @@ export function defaultPolicy(): Policy {
 		kimiApiKey: false,
 		zaiCodingPlan: false,
 		context: { catchUp: true },
+		execution: { codexReadOnly: false },
 		memory: { enabled: false, sharedWings: [] },
 	};
 }
@@ -107,8 +109,21 @@ export function validatePolicy(value: unknown): Policy {
 		kimiApiKey,
 		zaiCodingPlan,
 		context: contextPolicy(p.context),
+		execution: executionPolicy(p.execution),
 		memory: memoryPolicy(p.memory ?? defaults.memory),
 	};
+}
+function executionPolicy(value: Policy["execution"]): { codexReadOnly: boolean } {
+	if (value === undefined) return { codexReadOnly: false };
+	if (
+		!value ||
+		typeof value !== "object" ||
+		Array.isArray(value) ||
+		Object.keys(value).some((key) => key !== "codexReadOnly") ||
+		(value.codexReadOnly !== undefined && typeof value.codexReadOnly !== "boolean")
+	)
+		throw new Error("execution accepts only a boolean codexReadOnly setting");
+	return { codexReadOnly: value.codexReadOnly === true };
 }
 function contextPolicy(value: Policy["context"]): { catchUp: boolean } {
 	if (value === undefined) return { catchUp: true };

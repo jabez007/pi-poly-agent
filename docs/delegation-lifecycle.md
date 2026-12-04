@@ -1,0 +1,56 @@
+# Delegation ownership and lifecycle
+
+Use a native pi-subagents child for ordinary Pi specialist work, the optional Poly CLI profile for bounded cross-runtime advice, and `poly delegate` for a visible interactive Poly child.
+Each execution has one owner. Installing the optional package does not import existing Poly delegate records into its scheduler.
+
+| Execution              | Identity and metadata owner                                                              | Process owner                                                                                        | Terminal and worktree owner                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Native Pi specialist   | pi-subagents run ID, session, status, receipt, and artifacts.                            | pi-subagents foreground host or background runner.                                                   | Its configured placement and worktree provider. Use its cleanup controls.                           |
+| `poly exec` specialist | pi-subagents external CLI run ID and artifacts when orchestrated. No Poly task database. | pi-subagents owns the CLI process. Poly owns its ACP subprocess and connection.                      | No pane or implicit worktree. Caller supplies cwd or lets the orchestration extension allocate one. |
+| `poly delegate` child  | Poly UUID, profile delegate record, and result text.                                     | Herdr owns the terminal process. Poly explicitly submits the initial task and requests cancellation. | Herdr owns the created pane and optional worktree workspace. Cancellation preserves the worktree.   |
+
+## Standalone Poly delegates
+
+`poly delegate` creates a validated record before launching its new pane.
+It waits for Poly readiness before submitting one unchanged task argument.
+A blocked startup or failed pane command submits no task. Retained records and the pane permit inspection.
+`list` reports record identity, parent, start time, result presence, and the observed Herdr state.
+`wait` treats the atomically written `result.txt` as completion, rather than an idle pane.
+These behaviors are covered by [CLI tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/poly-bin.test.ts).
+
+Result capture now requires the latest conversation message to be an assistant response with `stopReason: "stop"` and nonempty text.
+Errors, aborts, tool-use intermediates, truncated responses, empty output, and an earlier answer followed by a pending user request do not publish a new answer.
+[Completion regression tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/delegate-completion.test.ts) failed on the old implementation and pass with this rule.
+The file contains assistant text only, not thinking or tool-output bodies. A successful turn does not prove task acceptance or review approval.
+
+Cancellation validates that the recorded pane still runs Pi or Poly before closing it.
+It leaves finished panes open, preserves records and worktrees, and refuses a pane now owned by another agent.
+Parent `/quit` attempts bounded cancellation of that parent's recent unfinished children.
+Reloads, session switches, and turn aborts preserve interactive children.
+Forced termination may skip cleanup. See [Herdr guidance](herdr.md).
+
+Legacy records remain readable. There is no durable failure state or resumable submission queue for standalone delegates.
+If a native turn fails without producing an answer, `wait` reaches its retryable timeout and reports the observed pane state.
+A missing pane is not successful completion. Inspect the pane or record and explicitly retry or start a new child.
+There is no standalone concurrency cap. Use pi-subagents' configured concurrency and spawn budgets for workflow fanout.
+
+## Optional orchestration
+
+Pi-subagents owns sequential dependencies, concurrency limits, background completion, run supervision, and its artifacts.
+Its CLI runner exposes terminal observation, stdout and stderr artifacts, timeout, and stop.
+The [bounded Poly command](optional-orchestration.md) returns nonzero on failed, denied, or cancelled execution and closes its ACP connection.
+It starts a fresh native session and cannot resume or steer.
+Native Pi child continuation remains package-owned. Poly's persistent interactive ACP binding is a separate conversation.
+
+Do not register an execution with both engines as though each can stop or clean it up.
+Public `external-runs` registration can make an execution visible without transferring control, but Poly has no polling registry for standalone delegates.
+Herdr project panes retain their own ownership checks. Do not close a Poly delegate through an unrelated project-pane binding.
+
+## Coordinate writing work
+
+Use one writer per worktree unless the coordinating task explicitly assigns nonoverlapping files.
+Keep read-only parallel review in the same checkout only while its source state is stable.
+Use either the orchestration package's worktree allocation or Poly's Herdr worktree delegation for one task, not both.
+Review the diff and integrate through Git explicitly. Neither engine receives automatic merge or deletion authority.
+Worktrees separate changes. Native runtime permissions control execution.
+Use a reviewed handoff and an interactive child when the developer needs to continue directly with a specialist.

@@ -51,6 +51,8 @@ import {
 } from "../src/profile.ts";
 import { conflictingEnvironment, providerStatus, claudeMode } from "../src/policy.ts";
 import { discoverMemPalace } from "../src/memory.ts";
+import { describeRuntimes } from "../src/runtime-capabilities.ts";
+import { ExecutionError, runExecutionCommand } from "../src/one-shot.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
@@ -163,6 +165,16 @@ export function commandOptions(input: string[]) {
 	};
 }
 
+function reportConfiguration(command: string, policy: ReturnType<typeof validateProfile>): boolean {
+	if (command === "runtimes") {
+		console.log(JSON.stringify({ version: 1, runtimes: describeRuntimes(policy) }, null, 2));
+		return true;
+	}
+	if (command !== "validate") return false;
+	reportValidation(policy);
+	return true;
+}
+
 export async function main(input: string[]): Promise<void> {
 	const { args, profile, project } = commandOptions(input);
 	const command = args[0] || "validate";
@@ -179,13 +191,16 @@ export async function main(input: string[]): Promise<void> {
 	assertNode();
 	validateDependencies();
 	if (await setupCommand(command, args, profile, project)) return;
-	const policy = validateProfile(profile);
-	if (command === "validate") {
-		reportValidation(policy);
+	if (command === "exec") {
+		await runExecutionCommand(args.slice(1), profile, project);
 		return;
 	}
+	const policy = validateProfile(profile);
+	if (reportConfiguration(command, policy)) return;
 	if (command !== "launch")
-		throw new Error("Commands: doctor, bootstrap, validate, launch, pi install/remove/list/config");
+		throw new Error(
+			"Commands: doctor, bootstrap, validate, runtimes, exec, launch, pi install/remove/list/config",
+		);
 	assertProjectConfiguration(project);
 	if (!process.stdin.isTTY || !process.stdout.isTTY)
 		throw new Error("Managed Pi launch requires an interactive terminal");
@@ -542,6 +557,7 @@ async function waitDelegate(args: string[], profile: string): Promise<void> {
 /** Errors written for the user print as they are. Any other message may hold paths or secrets, so it is withheld. */
 export function cliErrorMessage(error: unknown): string {
 	return error instanceof AcpConfigurationError ||
+		error instanceof ExecutionError ||
 		error instanceof ResourceTrustRequired ||
 		error instanceof ProfileMoveRequired ||
 		error instanceof DelegateError
