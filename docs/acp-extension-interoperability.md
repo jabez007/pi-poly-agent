@@ -7,8 +7,8 @@ Poly models the native runtime as a provider. Its ACP prompt contains user text 
 ## Verified protocol boundary
 
 [The ACP client](../src/providers/acp.ts) advertises an empty `clientCapabilities` object and sends `mcpServers: []` on both `session/new` and `session/load`.
-The [wire tests](../tests/acp-process.test.ts) verify these messages, including restored sessions.
-[Claude protocol tests](../tests/claude-acp.test.ts) additionally reject unexpected session metadata and tool or prompt overrides.
+The [wire tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/acp-process.test.ts) verify these messages, including restored sessions.
+[Claude protocol tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/claude-acp.test.ts) additionally reject unexpected session metadata and tool or prompt overrides.
 These are local protocol fixtures, not live orchestration tests against every provider.
 
 | Operation through a Pi extension                                  | Claude ACP                                             | Codex ACP                                              | Antigravity ACP                                        | Configured ACP                             |

@@ -1,5 +1,9 @@
 # Use optional orchestration
 
+These new commands and examples require the `feat/ecosystem-orchestration` checkout until an authorized release includes them.
+For branch review, install the locked checkout dependencies and expose its command with `npm link`, or use `node bin/poly.mjs` in place of `poly`.
+The package version is unchanged by this initiative. No npm release is published.
+
 Poly works without an orchestration package. Install the evaluated optional version through Pi:
 
 ```bash
@@ -89,6 +93,7 @@ Other runtimes, workspace writing, arbitrary flags, and continuation are refused
 Their existing interactive Poly integrations remain available.
 The package's own built-in CLI profiles retain their own policies. They do not acquire Poly's billing guards automatically.
 Native Codex enforces its sandbox policy. Git worktrees isolate changes, not user privileges.
+Poly adds no read-root restrictions beyond native policy. Read-only execution is not a guarantee that every readable path stays inside the checkout.
 Trusted native settings and helpers remain operator responsibilities. Poly grants no headless approval to widen access.
 
 ## Qualification
@@ -97,11 +102,12 @@ The ordinary suite uses empty authentication stores, ACP fixtures, and a real lo
 The pinned package runs native foreground and scripted workflows against a deterministic transport.
 No paid provider call is required by the suite.
 
-One live smoke used Pi 1.7.0, pi-subagents 0.90.0, Codex CLI 0.171.0, adapter 2.12.1, and native ChatGPT login.
+SDK-driven live smokes used Pi 1.7.0, pi-subagents 0.90.0, Codex CLI 0.171.0, adapter 2.12.1, and native ChatGPT login.
 The chain was Pi's SDK extension tool, the package's external CLI runner, `poly exec`, and native Codex ACP.
 The child read synthetic `evidence.txt` in an empty temporary workspace and returned its marker.
 The status artifact recorded completion and the stdout artifact contained the file text.
 The first harness incorrectly expected inline stdout in status. Inspecting the documented artifact established the result without another provider task.
+A corrected repeat against the actual package archive passed after the final reported-mode guard. Its stdout contained the marker and the synthetic source file remained unchanged.
 This check used no parent model prompt or keyboard-driven TUI interaction.
 It does not qualify permission escape resistance, native continuation, Herdr panes, or every runtime combination.
 

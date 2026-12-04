@@ -19,6 +19,10 @@ flowchart LR
     ACP --> Local[Profile-configured local ACP agents]
     Pi --> Handoff[Reviewed context handoff]
     Handoff --> Memory[Optional MemPalace]
+    Pi --> Orchestration[Optional pi-subagents]
+    Orchestration --> Children[Native Pi specialist sessions]
+    Orchestration --> OneShot[poly exec read-only command]
+    OneShot -->|Codex only| ACP
 ```
 
 ## Ownership

@@ -12,7 +12,7 @@ LazyGit and Neovim can inspect that same Git state regardless of which runtime w
 For an unmodified Neovim buffer, `:checktime` notices external changes. Coordinate before allowing an agent to edit a buffer with unsaved local changes.
 AstroNvim's configuration and plugin behavior remain user-owned and need their own interactive qualification.
 
-The optional `pi-git-diff` 0.1.1 package loads beside Poly and renders a filesystem edit made outside Pi tools in the [existing regression test](../tests/pi-git-diff.test.ts).
+The optional `pi-git-diff` 0.1.1 package loads beside Poly and renders a filesystem edit made outside Pi tools in the [existing regression test](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/pi-git-diff.test.ts).
 Install that evaluated version through Pi if you want its native diff UI:
 
 ```bash

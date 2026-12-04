@@ -1,8 +1,8 @@
 # Pi Poly Agent
 
-Several models and runtimes in one [Pi](https://github.com/badlogic/pi-mono) session: native Codex, Kimi and Z.AI, plus opt-in Codex, Claude Code, Gemini and profile-configured local ACP agents.
-Pi owns the terminal, sessions and native packages.
-Poly adds runtime selection and user-reviewed context handoffs.
+Pi Poly Agent is a terminal-native, multi-runtime coding environment built on [Pi](https://github.com/earendil-works/pi).
+Use native Codex, Kimi and Z.AI, plus opt-in Codex, Claude Code, Gemini and profile-configured local ACP agents.
+Pi owns the TUI, sessions and native packages. Poly adds runtime selection, authentication guards, native session bindings and reviewed context handoffs.
 
 Use Node >=22.19, then run:
 
@@ -39,5 +39,13 @@ See [provider settings](docs/providers.md), [native Pi resources](docs/pi-ecosys
 Use `poly launch` in a [Herdr pane](docs/herdr.md) for managed session restoration; Herdr handles terminal sessions and background helpers.
 
 [Hand a task to another model](docs/herdr.md#hand-a-task-to-another-model) with `poly delegate`, then read its answer with `poly delegate wait`.
+
+Inspect execution support without starting a runtime with `poly runtimes`.
+Add [optional pi-subagents orchestration](docs/optional-orchestration.md) through Pi's package manager for specialist agents, background work and composable workflows.
+The guarded `poly exec` path supports explicitly enabled read-only Codex ACP tasks through its existing CLI runner. It preserves native login and refuses approvals or provider fallback.
+Existing profiles default this new entry point to off, and standalone Poly needs no orchestration package.
+
+See [reference workflows](docs/reference-workflows.md), [terminal review and recovery](docs/terminal-workflow.md), [troubleshooting](docs/troubleshooting.md) and the [qualification and progress record](docs/ecosystem-orchestration.md).
+ACP parents do not automatically inherit Pi extension tools. The [compatibility report](docs/subagents-compatibility.md) separates tested behavior, live evidence and unverified combinations.
 
 GPL-3.0-or-later; see [LICENSE](LICENSE).

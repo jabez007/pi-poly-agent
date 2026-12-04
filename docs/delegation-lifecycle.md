@@ -16,11 +16,11 @@ It waits for Poly readiness before submitting one unchanged task argument.
 A blocked startup or failed pane command submits no task. Retained records and the pane permit inspection.
 `list` reports record identity, parent, start time, result presence, and the observed Herdr state.
 `wait` treats the atomically written `result.txt` as completion, rather than an idle pane.
-These behaviors are covered by [CLI tests](../tests/poly-bin.test.ts).
+These behaviors are covered by [CLI tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/poly-bin.test.ts).
 
 Result capture now requires the latest conversation message to be an assistant response with `stopReason: "stop"` and nonempty text.
 Errors, aborts, tool-use intermediates, truncated responses, empty output, and an earlier answer followed by a pending user request do not publish a new answer.
-[Completion regression tests](../tests/delegate-completion.test.ts) failed on the old implementation and pass with this rule.
+[Completion regression tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/delegate-completion.test.ts) failed on the old implementation and pass with this rule.
 The file contains assistant text only, not thinking or tool-output bodies. A successful turn does not prove task acceptance or review approval.
 
 Cancellation validates that the recorded pane still runs Pi or Poly before closing it.

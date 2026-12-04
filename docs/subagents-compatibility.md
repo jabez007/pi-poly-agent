@@ -2,7 +2,7 @@
 
 This report evaluates the published `pi-subagents@0.90.0` artifact with Poly 0.17.3 and Pi 1.7.0.
 The [initiative](ecosystem-orchestration.md) records delivery and later decisions.
-The [fixture review](../tests/fixtures/vendor/pi-subagents-0.90.0.review.json) records the registry URL, MIT license, and SHA-512 integrity.
+The [fixture review](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/fixtures/vendor/pi-subagents-0.90.0.review.json) records the registry URL, MIT license, and SHA-512 integrity.
 The archive is a test fixture, not a runtime dependency or an automatic installation.
 
 ## Reproduce the offline check
@@ -17,6 +17,7 @@ node --import ./tests/isolate.mjs --import tsx --test tests/subagents.test.ts
 The test verifies the archive integrity, extracts it into a disposable directory, installs the local package through Pi's `DefaultPackageManager`, and loads it alongside Poly with `DefaultResourceLoader`.
 The host supplies its locked Pi peer modules. No package installation scripts or provider requests run.
 The test creates a separate Poly profile and empty authentication stores.
+The offline fixture uses the locked host's YAML 2.9.0. A separate final installation through `poly pi install npm:pi-subagents@0.90.0` resolved its declared YAML 2.8.3 and loaded alongside Poly without a dependency symlink or command collisions. That startup-only check sent no provider prompt.
 
 The test exercises actual Pi sessions and the published orchestration implementation with a deterministic native-provider transport.
 It invokes the extension tool directly to test its contract separately from Poly's approval UI.

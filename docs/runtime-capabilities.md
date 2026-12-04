@@ -3,7 +3,7 @@
 Run `poly runtimes` after bootstrap to print versioned JSON describing Poly's runtime integrations.
 Use `--profile` to inspect another profile.
 The command reads configuration and dependency metadata. It does not start agents, discover live models, inspect credentials, or probe subscriptions.
-[The implementation](../src/runtime-capabilities.ts) and [contract tests](../tests/runtime-capabilities.test.ts) define version 1.
+[The implementation](../src/runtime-capabilities.ts) and [contract tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/runtime-capabilities.test.ts) define version 1.
 
 `provider` identifies the execution path. A model ID is a separate choice.
 `openai-codex` uses Pi's loop and tools. `codex-acp` uses native Codex through ACP.

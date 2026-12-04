@@ -17,7 +17,7 @@ Trusted extensions and native runtime helpers retain your user privileges.
 Pi-subagents owns child tool selection, optional permission rules, and capability ceilings.
 Its published 0.90.0 `capability-ceiling` API intersects allowed tools and agents, suppresses extensions when requested, and carries restrictions to nested and async work.
 Its package-owned coordination and structured-output tools have documented exceptions.
-The [actual-package regression](../tests/subagents.test.ts) verifies an unauthorized worker is refused before reaching the provider.
+The [actual-package regression](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/subagents.test.ts) verifies an unauthorized worker is refused before reaching the provider.
 It also inspects Pi 1.7's normalized tool declarations and verifies that a permitted scout has read access without write, edit, or bash.
 That is tool-policy evidence, not a live sandbox test.
 
@@ -38,7 +38,7 @@ Review child extensions and tools before approving the workflow, rather than ass
 The new bounded Codex command has one fixed policy. Both adapter startup and session selection use `read-only`, regardless of an inherited delegate ceiling.
 It denies every approval request and fails the execution when any request occurs.
 It preserves billing guards and native login without accepting arbitrary flags or automatically enabling API-key billing.
-[Tests](../tests/one-shot.test.ts) verify activation, inherited-mode resistance, billing refusal, denial, cancellation, and unavailable models.
+[Tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/one-shot.test.ts) verify activation, inherited-mode resistance, billing refusal, denial, cancellation, and unavailable models.
 
 Standalone Herdr delegates retain [the existing parent-ceiling mappings](herdr.md#hand-a-task-to-another-model).
 Those mappings select native modes, not equivalent guarantees across providers.
