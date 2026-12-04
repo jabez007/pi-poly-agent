@@ -5,7 +5,7 @@ Custom resume commands require Herdr 0.9.2 or later, as described in [Add Herdr 
 
 ## Set up the Poly command
 
-`npm install --global` puts `poly` in your npm prefix's bin directory; keep that directory on `PATH`.
+`npm install --global @jabez007/pi-poly-agent` puts `poly` in your npm prefix's bin directory; keep that directory on `PATH`.
 From a checkout, run `npm run bootstrap` and `npm link` instead, and keep the checkout and its dependencies installed.
 
 If you previously installed Herdr's official Pi integration in this profile, remove it to avoid competing state reporters:
@@ -13,6 +13,8 @@ If you previously installed Herdr's official Pi integration in this profile, rem
 ```bash
 PI_CODING_AGENT_DIR="$HOME/.poly/agent" herdr integration uninstall pi
 ```
+
+If you chose another profile with `--profile` or `PI_POLY_PROFILE`, set `PI_CODING_AGENT_DIR` to that profile's path instead.
 
 Herdr documents the uninstall command and profile override in [Integrations](https://herdr.dev/tui/docs/integrations/).
 Poly's doctor warns when that integration file remains in the profile.
