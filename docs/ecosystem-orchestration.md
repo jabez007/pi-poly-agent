@@ -136,6 +136,8 @@ Completed implementation slices are committed and pushed before the next begins.
 
 ### Validation ledger
 
+- Slice 6 passed five focused ACP wire tests, typecheck, lint and complexity, formatting, documentation links, and package dry run. It adds documentation only and preserves the existing protocol and permission boundary.
+- Slice 6 documents the ACP tool-access gap, supported upstream MCP facilities, per-operation limits, and manual alternatives. Existing wire tests establish empty client capabilities and MCP lists for new and restored sessions. A general Pi-tool proxy is rejected because it would add a separate authority and lifecycle protocol. No live ACP-parent orchestration is claimed. Slice 5 is `10cc7e25d1b8f7145ed291a7a0fb22923f52c350`, pushed and remote confirmed.
 - After the final Slice 5 startup fix, all 12 execution, capability, and actual-package tests passed. Existing doctor, foundation, and CLI-bin regressions also passed. The 402-test full run predates that final getter fix; final qualification will rerun the entire suite.
 - Final Slice 5 review found that spreading the interactive Codex runtime evaluated its delegate-mode getter during module loading. A regression test failed with `interactive state read`; selecting the shared methods explicitly removed the eager read. The affected execution and orchestration checks were rerun after that fix.
 - Slice 5 passed the full Node 22.21.1 `npm run check` with 402 tests and no failures or skips. Documentation links, formatting, typecheck, lint and complexity, and package dry run passed after the documentation update. Slice 5b is `a906469`, pushed and remote confirmed.

@@ -81,6 +81,8 @@ Generic CLI runs cannot steer or resume. Use an [interactive Poly handoff](herdr
 
 ## Permission and runtime limits
 
+ACP parents cannot automatically invoke Pi extension tools. The [ACP interoperability report](acp-extension-interoperability.md) records the protocol evidence, MCP options, and supported manual paths.
+
 Only read-only Codex ACP is supported by `poly exec`.
 Other runtimes, workspace writing, arbitrary flags, and continuation are refused by this entry point.
 Their existing interactive Poly integrations remain available.
