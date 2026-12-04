@@ -100,14 +100,18 @@ export function registerDelegateResult(pi: ExtensionAPI, profile: string): void 
 		let temporary: string | undefined;
 		try {
 			const file = checkedDelegatePath(profile, requested);
-			const last = context.sessionManager
-				.getBranch()
-				.findLast((entry) => entry.type === "message" && entry.message.role === "assistant");
-			if (last?.type !== "message" || last.message.role !== "assistant") return;
+			const last = context.sessionManager.getBranch().findLast((entry) => entry.type === "message");
+			if (
+				last?.type !== "message" ||
+				last.message.role !== "assistant" ||
+				last.message.stopReason !== "stop"
+			)
+				return;
 			const text = last.message.content
 				.filter((block) => block.type === "text")
 				.map((block) => block.text)
 				.join("\n");
+			if (!text.trim()) return;
 			temporary = join(dirname(file), `.result-${randomUUID()}.tmp`);
 			writeFileSync(temporary, text, { mode: 0o600, flag: "wx" });
 			checkedDelegatePath(profile, requested);

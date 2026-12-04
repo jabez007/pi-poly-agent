@@ -102,6 +102,8 @@ See [provider configuration](providers.md), [native resources](pi-ecosystem.md),
 
 ## Herdr delegation
 
+The [delegation lifecycle guide](delegation-lifecycle.md) distinguishes Poly-owned interactive children from package-owned workflow runs and records their recovery limits.
+
 [`scripts/cli.ts`](../scripts/cli.ts) implements `poly delegate`, `poly delegate wait`, `poly delegate list` and `poly delegate cancel` using Herdr's native CLI.
 It creates a pane or worktree workspace, launches a supported-provider Poly child, waits for idle readiness and submits one task.
 Only this command sends terminal input; [`src/herdr.ts`](../src/herdr.ts) remains a state reporter.
