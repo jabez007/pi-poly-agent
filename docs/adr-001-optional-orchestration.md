@@ -56,7 +56,7 @@ Herdr does not own an invisible pane for this runner because no pane is created.
 Interactive Herdr delegates retain their existing ownership and remain independent of pi-subagents' worktree cleanup.
 
 ACP parent sessions still cannot call Pi extension tools automatically.
-Slice 6 investigates supported native MCP facilities, but this decision does not authorize unrestricted tool forwarding or imply it already works.
+The [ACP interoperability report](acp-extension-interoperability.md) investigated supported native MCP facilities, but this decision does not authorize unrestricted tool forwarding or imply it already works.
 One-shot agents cannot steer or resume. Use an interactive Poly handoff when native continuation matters.
 Read-only behavior depends on the native runtime's reported mode and sandbox policy, not on a Git worktree.
 

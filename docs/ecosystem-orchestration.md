@@ -1,4 +1,4 @@
-# Ecosystem integration initiative
+# Ecosystem integration record
 
 This document records the source baseline, compatibility evaluation, and decisions for optional ecosystem orchestration.
 The baseline is Poly 0.17.3 at `c0910171349849bd67786886fc34cd8b5da3961f`.
@@ -12,6 +12,7 @@ Provider setup belongs in [providers](providers.md), resource installation in [n
 "Historical live" means the repository records an earlier qualification. It is not a new check or comprehensive acceptance.
 "Unverified" means the recorded evaluation has not exercised the combination with its actual provider or terminal host.
 Installed executables and successful package loading do not establish authenticated execution.
+An unavailable provider remains an explicit qualification gap, not a reason to fabricate a successful run.
 
 ## Current architecture
 
@@ -100,24 +101,19 @@ That is not evidence of no debt. The limitations above come from source, tests, 
 An orchestration extension must not independently close a Poly-owned pane or delete its worktree.
 Poly must not become the scheduler for native Pi children that the extension already supports.
 
-## Incremental delivery plan
+## Evaluation coverage
 
-| Slice | Next observable result                                                          | Check                                                                                 |
-| ----- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| 1     | Evidence-based baseline and progress record.                                    | Repository checks, documentation links, source-to-test review.                        |
-| 2     | Pinned pi-subagents compatibility report and reproducible isolated experiments. | Real package load and contract tests, separately labelled live results.               |
-| 3     | Integration decision with rejected alternatives.                                | Compare configuration-only support before proposing an adapter.                       |
-| 4     | Small runtime capability contract.                                              | Metadata distinguishes execution paths and unsupported operations.                    |
-| 5     | Optional end-to-end cross-runtime orchestration.                                | Reuse a proven upstream runner or existing ACP execution seam.                        |
-| 6     | Explicit ACP parent-tool interoperability result.                               | Protocol evidence and a narrow bridge only if justified and supportable.              |
-| 7     | Predictable standalone delegation lifecycle.                                    | Failure, cancellation, ownership, and recovery regression tests.                      |
-| 8     | Practical configured execution permissions.                                     | Defaults preserved, child authorization limits tested, runtime guarantees documented. |
-| 9     | Reproducible composable workflow examples.                                      | Upstream format validation with configurable model mappings.                          |
-| 10    | Coherent terminal development and recovery guide.                               | Existing packages and Git behavior verified before recommending them.                 |
-| 11    | Final regression and review-ready PR.                                           | Full offline gates, packaging validation, and separate live qualification ledger.     |
+The evaluation covered the following areas:
 
-Later slices may be subdivided or select documentation-only outcomes where supported behavior does not justify new execution code.
-An unavailable provider remains an explicit qualification gap, not a reason to fabricate a successful run.
+- [Pi-subagents compatibility](subagents-compatibility.md).
+- [Integration decision, ADR 001](adr-001-optional-orchestration.md).
+- [Runtime capabilities](runtime-capabilities.md).
+- [Read-only `poly exec`](optional-orchestration.md).
+- [ACP extension interoperability](acp-extension-interoperability.md).
+- [Delegation lifecycle](delegation-lifecycle.md).
+- [Execution policies](execution-policies.md).
+- [Reference workflows](reference-workflows.md).
+- [Terminal workflow](terminal-workflow.md).
 
 ## Integration decision
 

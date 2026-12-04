@@ -26,7 +26,7 @@ This is integration evidence for local code, not successful live Codex authentic
 
 ## Artifact and extension contracts
 
-The published package differs from the later main-branch source reviewed in Slice 1.
+The published package differs from the later main-branch source described in the [ecosystem comparison](ecosystem-orchestration.md#ecosystem-comparison).
 Its manifest points to bundled JavaScript and TypeScript declarations. It registers `subagents_enable` to activate the full `subagent` tool progressively.
 Its bundled documentation uses `options` for management fields.
 The later source README describes a single guided tool instead. Do not copy that newer schema into a 0.90.0 integration.
@@ -57,7 +57,7 @@ The evaluated archive's declarations and bundled implementations, rather than cu
 
 ## Runtime scenario matrix
 
-This matrix records Slice 2. Slice 5 subsequently qualified a bounded Codex ACP child through the real external CLI runner, as described in the [optional orchestration guide](optional-orchestration.md#qualification). Other live combinations remain unverified. The automated column states only what the offline experiment proves.
+A bounded Codex ACP child was qualified through the real external CLI runner, as described in the [optional orchestration guide](optional-orchestration.md#qualification). Other live combinations remain unverified. The automated column states only what the offline experiment proves.
 
 | Scenario                         | Automated or source result                                                                               | Integration requirement or limitation                                                                                                     |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -76,7 +76,7 @@ This matrix records Slice 2. Slice 5 subsequently qualified a bounded Codex ACP 
 
 ## External CLI runners and persistent ACP
 
-The initial parallel scout check establishes execution and collection, not a read-only tool policy. The evaluated built-in scout includes Bash and Write. Slice 8 separately verifies the public capability ceiling removes mutation tools and refuses unauthorized roles. See [execution policies](execution-policies.md).
+The initial parallel scout check establishes execution and collection, not a read-only tool policy. The evaluated built-in scout includes Bash and Write. Execution-policy checks verify that the public capability ceiling removes mutation tools and refuses unauthorized roles. See [execution policies](execution-policies.md).
 
 The package's built-in Codex runner owns `codex exec --json`, uses `read-only` or `workspace-write`, requests approval policy `never`, and checks terminal JSONL plus a final-message artifact.
 The Claude profiles own `claude -p` argv. The advice profile has no tools. The writer permits file tools without Bash.
@@ -101,5 +101,5 @@ They should not be replaced with ephemeral one-shot subprocesses merely to make 
 
 The compatibility test passes without modifying pi-subagents. No live provider or combined Herdr TUI result is claimed.
 
-The local preflight found Codex CLI 0.171.0 using ChatGPT login, Claude Code 2.1.335 reporting API-key authentication, `agy` 1.2.14, and Herdr 0.9.5.
-Version commands and authentication status do not qualify execution. Claude subscription-backed execution is unverified in this environment.
+The preflight recorded Codex CLI 0.171.0, Claude Code 2.1.335, `agy` 1.2.14, and Herdr 0.9.5.
+Version commands and authentication status do not qualify execution. Claude subscription-backed execution was not qualified.
