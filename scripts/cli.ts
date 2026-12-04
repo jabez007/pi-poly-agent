@@ -164,6 +164,16 @@ export function commandOptions(input: string[]) {
 	};
 }
 
+function reportConfiguration(command: string, policy: ReturnType<typeof validateProfile>): boolean {
+	if (command === "runtimes") {
+		console.log(JSON.stringify({ version: 1, runtimes: describeRuntimes(policy) }, null, 2));
+		return true;
+	}
+	if (command !== "validate") return false;
+	reportValidation(policy);
+	return true;
+}
+
 export async function main(input: string[]): Promise<void> {
 	const { args, profile, project } = commandOptions(input);
 	const command = args[0] || "validate";
@@ -181,14 +191,7 @@ export async function main(input: string[]): Promise<void> {
 	validateDependencies();
 	if (await setupCommand(command, args, profile, project)) return;
 	const policy = validateProfile(profile);
-	if (command === "runtimes") {
-		console.log(JSON.stringify({ version: 1, runtimes: describeRuntimes(policy) }, null, 2));
-		return;
-	}
-	if (command === "validate") {
-		reportValidation(policy);
-		return;
-	}
+	if (reportConfiguration(command, policy)) return;
 	if (command !== "launch")
 		throw new Error(
 			"Commands: doctor, bootstrap, validate, runtimes, launch, pi install/remove/list/config",
