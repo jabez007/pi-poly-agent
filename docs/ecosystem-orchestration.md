@@ -127,24 +127,24 @@ The [pi-subagents compatibility report](subagents-compatibility.md) records the 
 The feature worktree is `/tmp/pi-poly-ecosystem`. The original checkout's untracked `.serena` files remain untouched.
 The branch starts at the fetched upstream default `main`, confirmed by `git ls-remote --symref origin HEAD`.
 The empty feature branch was pushed and its remote SHA confirmed as `c0910171349849bd67786886fc34cd8b5da3961f`.
-Completed implementation slices are committed and pushed before the next begins. Subsequent rows record the preceding slice's SHA to avoid a self-referential commit hash.
+Completed implementation slices were committed and pushed before the next began. This review handoff records their final commit hashes.
 
-| Slice | Outcome                                                     | Evidence and limits                                                    | Commit                                           |
-| ----- | ----------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------ |
-| 1     | Source baseline and gap analysis                            | 391 baseline tests and repository gates.                               | `a396eed`                                        |
-| 2     | Pinned compatibility fixture and report                     | Actual package, native foreground and workflow contracts.              | `647af8f`                                        |
-| 3     | ADR 001 selects native package and CLI composition          | No custom provider or new scheduler.                                   | `005b41c`                                        |
-| 4     | Runtime capability metadata and CLI                         | 394 tests and metadata-only command smoke.                             | `8ab2e07`                                        |
-| 5a    | Extract CLI configuration reporting                         | Behavior-preserving CLI regression and complexity check.               | `14e821b`                                        |
-| 5b    | Extract authentication metadata                             | Behavior-preserving configured-agent regression.                       | `a906469`                                        |
-| 5     | Guarded read-only Codex execution                           | 402-test run, focused regressions, and live native-login task.         | `10cc7e2`                                        |
-| 6     | ACP interoperability report                                 | Five wire tests. Automatic Pi-tool access remains unsupported.         | `4f7abe7`                                        |
-| 7     | Successful-turn delegate results and ownership guide        | Seven new regressions and ten existing lifecycle cases.                | `f015a70`                                        |
-| 8     | Execution policies and upstream capability ceilings         | Actual role refusal and tool declarations verified.                    | `879000a`                                        |
-| 9     | Optional specialist workflow group                          | Six scripts validated, five executed offline. Writer path static-only. | `7cc8a45`                                        |
-| 10    | Terminal review and recovery guidance                       | External diff, Git recovery, and clean headless Neovim checks.         | `9815d07`                                        |
-| 11a   | Refuse wider reported runtime modes                         | Failing regression reproduced, then eleven affected tests passed.      | `2b48a46`                                        |
-| 11    | Final regression, package qualification, and review handoff | Final results below.                                                   | Final qualification commit; recorded after push. |
+| Slice | Outcome                                                     | Evidence and limits                                                    | Commit    |
+| ----- | ----------------------------------------------------------- | ---------------------------------------------------------------------- | --------- |
+| 1     | Source baseline and gap analysis                            | 391 baseline tests and repository gates.                               | `a396eed` |
+| 2     | Pinned compatibility fixture and report                     | Actual package, native foreground and workflow contracts.              | `647af8f` |
+| 3     | ADR 001 selects native package and CLI composition          | No custom provider or new scheduler.                                   | `005b41c` |
+| 4     | Runtime capability metadata and CLI                         | 394 tests and metadata-only command smoke.                             | `8ab2e07` |
+| 5a    | Extract CLI configuration reporting                         | Behavior-preserving CLI regression and complexity check.               | `14e821b` |
+| 5b    | Extract authentication metadata                             | Behavior-preserving configured-agent regression.                       | `a906469` |
+| 5     | Guarded read-only Codex execution                           | 402-test run, focused regressions, and live native-login task.         | `10cc7e2` |
+| 6     | ACP interoperability report                                 | Five wire tests. Automatic Pi-tool access remains unsupported.         | `4f7abe7` |
+| 7     | Successful-turn delegate results and ownership guide        | Seven new regressions and ten existing lifecycle cases.                | `f015a70` |
+| 8     | Execution policies and upstream capability ceilings         | Actual role refusal and tool declarations verified.                    | `879000a` |
+| 9     | Optional specialist workflow group                          | Six scripts validated, five executed offline. Writer path static-only. | `7cc8a45` |
+| 10    | Terminal review and recovery guidance                       | External diff, Git recovery, and clean headless Neovim checks.         | `9815d07` |
+| 11a   | Refuse wider reported runtime modes                         | Failing regression reproduced, then eleven affected tests passed.      | `2b48a46` |
+| 11    | Final regression, package qualification, and review handoff | Final results below.                                                   | `50bff08` |
 
 All hashes above were pushed to `origin/feat/ecosystem-orchestration` and confirmed against the remote before continuing.
 
@@ -194,6 +194,10 @@ All hashes above were pushed to `origin/feat/ecosystem-orchestration` and confir
 - Do not adopt another multiplexer, service, workflow engine, or memory requirement.
 
 ## Final qualification and remaining work
+
+[Pull request #3](https://github.com/jabez007/pi-poly-agent/pull/3) targets `main` from `feat/ecosystem-orchestration`.
+The final qualification slice is `50bff08f248d3c45bbc4fd926e5f48581f7a16dc`, pushed and confirmed on the remote.
+GitHub Actions results are available through the pull request checks. The PR remains unmerged, and no release is published.
 
 The selected strategy is configuration-only optional orchestration through Pi's package manager and pi-subagents' existing CLI runner.
 Poly retains provider registration, authentication guards, persistent interactive ACP sessions, reviewed handoffs, and visible standalone delegation.
