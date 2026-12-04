@@ -16,6 +16,7 @@ poly launch
 Poly keeps its Pi profile, with logins, settings and sessions, in `~/.poly/agent`.
 Releases 0.17.0 and 0.17.1 were published as `pi-poly-agent`.
 Both packages install `poly`, so run `npm uninstall --global pi-poly-agent` before installing this one.
+`poly bootstrap` then replaces the old package's extension entry in your profile.
 Set `PI_POLY_PROFILE` or pass `--profile` to use another profile.
 From a checkout, run `npm ci --ignore-scripts`, then `npm run bootstrap`, `npm run doctor` and `npm start`.
 

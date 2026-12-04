@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	PROFILE,
 	ProfileMoveRequired,
+	SETTINGS,
+	assertInteractiveResourceTrust,
 	assertSafeProfile,
+	bootstrap,
 	defaultProfile,
 	homeProfile,
 } from "../src/profile.ts";
@@ -120,5 +131,36 @@ test("installed dependencies resolve from this checkout", () => {
 	assert.match(
 		dependencyDirectory("@earendil-works/pi-coding-agent") || "",
 		/node_modules[/\\]@earendil-works[/\\]pi-coding-agent$/,
+	);
+});
+
+test("bootstrap replaces another Poly installation's extension entry", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "poly-moved-install-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const profile = join(root, "agent");
+	bootstrap(profile);
+	const checkout = join(root, "checkout");
+	mkdirSync(join(checkout, "src"), { recursive: true });
+	writeFileSync(join(checkout, "package.json"), JSON.stringify({ name: "pi-poly-agent" }));
+	writeFileSync(join(checkout, "src", "extension.ts"), "");
+	const removed = join(root, "lib", "node_modules", "pi-poly-agent", "src", "extension.ts");
+	const other = join(root, "other", "src", "extension.ts");
+	const settingsFile = join(profile, "settings.json");
+	const write = (extensions: string[]) =>
+		writeFileSync(
+			settingsFile,
+			JSON.stringify({ ...JSON.parse(readFileSync(settingsFile, "utf8")), extensions }),
+		);
+	const extensions = () => JSON.parse(readFileSync(settingsFile, "utf8")).extensions;
+	write([removed, join(checkout, "src", "extension.ts")]);
+	bootstrap(profile);
+	assert.deepEqual(extensions(), [SETTINGS.extensions[0]]);
+	assert.doesNotThrow(() => assertInteractiveResourceTrust(profile), "Nothing else needs trust");
+	write([other, SETTINGS.extensions[0]]);
+	bootstrap(profile);
+	assert.deepEqual(
+		extensions(),
+		[other, SETTINGS.extensions[0]],
+		"Other extensions keep their order",
 	);
 });

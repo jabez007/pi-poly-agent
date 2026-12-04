@@ -9,7 +9,7 @@ import {
 	rmSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve, isAbsolute } from "node:path";
+import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import {
 	defaultPolicy,
 	validatePolicy,
@@ -95,14 +95,39 @@ export function bootstrap(profile = PROFILE): void {
 	if (!existsSync(settings)) createOrCheck(settings, SETTINGS);
 	validateSettings(settings);
 	const current = readConfiguration(settings) as Record<string, any>;
-	const extension = SETTINGS.extensions[0];
-	if (!(current.extensions || []).includes(extension)) {
-		current.extensions = [extension, ...(current.extensions || [])];
+	const extensions = registeredExtensions(current.extensions || []);
+	if (JSON.stringify(extensions) !== JSON.stringify(current.extensions)) {
+		current.extensions = extensions;
 		writeFileSync(settings, JSON.stringify(current, null, 2) + "\n", { mode: 0o600 });
 	}
 	const policyFile = join(profile, "poly.json");
 	if (!existsSync(policyFile)) createOrCheck(policyFile, defaultPolicy());
 	loadPolicy(profile);
+}
+
+/**
+ * Register this installation's extension and drop entries for other Poly installations.
+ * A reinstall under another path, such as the move to `@jabez007/pi-poly-agent`, would otherwise
+ * leave the old entry, which loads a second copy of Poly or names a missing file.
+ */
+function registeredExtensions(entries: unknown[]): unknown[] {
+	const extension = SETTINGS.extensions[0];
+	const kept = entries.filter((entry) => entry === extension || !isPolyExtension(entry));
+	return kept.includes(extension) ? kept : [extension, ...kept];
+}
+
+const POLY_PACKAGES = new Set(["pi-poly-agent", "@jabez007/pi-poly-agent"]);
+
+/** An entry is Poly's when it names `src/extension.ts` in a Poly package, or in a removed `pi-poly-agent` directory. */
+export function isPolyExtension(entry: unknown): boolean {
+	if (typeof entry !== "string" || !isAbsolute(entry)) return false;
+	if (basename(entry) !== "extension.ts" || basename(dirname(entry)) !== "src") return false;
+	const root = dirname(dirname(entry));
+	try {
+		return POLY_PACKAGES.has(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).name);
+	} catch {
+		return !existsSync(root) && basename(root) === "pi-poly-agent";
+	}
 }
 
 function validateSettings(file: string): void {
