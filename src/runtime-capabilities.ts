@@ -101,6 +101,15 @@ function enabled(provider: string, policy: Policy): boolean {
 	return provider !== "zai" || policy.zaiCodingPlan;
 }
 
+function runtimeAuthentication(provider: string): RuntimeCapabilities["authentication"] {
+	const external = isAcpProvider(provider) || provider === BRIDGE_PROVIDER;
+	return {
+		owner: external ? "runtime" : "pi",
+		mechanism: authentication[provider] ?? "configured agent owns authentication",
+		billingEnvironmentGuard: external && !isGenericAcpProvider(provider),
+	};
+}
+
 /** Unknown providers have no Poly execution contract. Inspect them through their owning extension. */
 export function runtimeCapabilities(
 	provider: string,
@@ -115,11 +124,7 @@ export function runtimeCapabilities(
 		...(external ? acp : direct ? bridge : native),
 		provider,
 		enabled: enabled(provider, policy),
-		authentication: {
-			owner: external || direct ? "runtime" : "pi",
-			mechanism: authentication[provider] ?? "configured agent owns authentication",
-			billingEnvironmentGuard: (external && !generic) || direct,
-		},
+		authentication: runtimeAuthentication(provider),
 		herdrDelegate: !direct && !generic,
 	};
 }

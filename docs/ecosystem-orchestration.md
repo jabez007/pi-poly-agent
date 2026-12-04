@@ -136,6 +136,8 @@ Completed implementation slices are committed and pushed before the next begins.
 
 ### Validation ledger
 
+- Slice 5b extracts authentication metadata without changing its output, keeping the next capability addition below complexity 12. The configured-agent capability regression, lint, and formatting passed.
+
 - Slice 5a extracts existing CLI configuration reporting without changing behavior. The execution branch would otherwise raise `main` above complexity 12. The CLI-bin regression for bootstrap, validation, and launch guards passes, and CLI lint and formatting pass. This preparatory refactor is delivered separately. Slice 4 is `8ab2e072d6eedc583ecab7a2b3a0068a8ede4834`, pushed and remote confirmed.
 - Slice 4 passed the full `npm run check` on Node 22.21.1 with 394 tests and no failures or skips. Documentation links, changed-file formatting, and package dry run passed. The initial conditional metadata implementation exceeded complexity 12; shared execution descriptions reduced it below the threshold before delivery.
 - Slice 4 adds metadata-only `poly runtimes` and distinguishes model execution, native sessions, restoration, tools, permissions, cancellation, and unsupported operations. The command smoke returned version 1 and seven built-in descriptions. Runtime capability functions pass the existing complexity limit without increasing a pre-existing function over its threshold. Slice 3 is `005b41cc5ed71f1c47e9b638f882e2eada3feef9`, pushed and remote confirmed.
