@@ -1,4 +1,4 @@
-import { addAbortSignal } from "node:stream";
+import { addAbortSignal, type Readable } from "node:stream";
 import { assertRequest, assertInvocationEnvironment, CODEX_ACP_PROVIDER } from "./policy.ts";
 import { assertSafeProfile, validateProfile, validateProjectSafetySettings } from "./profile.ts";
 import { runtimeCapabilities } from "./runtime-capabilities.ts";
@@ -112,6 +112,23 @@ export function executionModel(args: string[]): string {
 	return args[1];
 }
 
+export async function readExecutionTask(input: Readable, signal: AbortSignal): Promise<string> {
+	let task = "";
+	input.setEncoding("utf8");
+	try {
+		for await (const chunk of addAbortSignal(signal, input)) {
+			task += chunk.toString();
+			if (Buffer.byteLength(task) > 65536) throw new ExecutionError("Task exceeds 65536 bytes.");
+		}
+		return task;
+	} catch (error) {
+		if (error instanceof ExecutionError) throw error;
+		if (signal.aborted)
+			throw new ExecutionError("Execution cancelled or timed out; no successful result.");
+		throw error;
+	}
+}
+
 export async function runExecutionCommand(args: string[], profile: string, project: string) {
 	const model = executionModel(args);
 	if (process.stdin.isTTY) throw new ExecutionError("Pipe task text to poly exec on stdin.");
@@ -121,12 +138,7 @@ export async function runExecutionCommand(args: string[], profile: string, proje
 	process.once("SIGINT", abort);
 	process.once("SIGTERM", abort);
 	try {
-		let task = "";
-		process.stdin.setEncoding("utf8");
-		for await (const chunk of addAbortSignal(signal, process.stdin)) {
-			task += chunk.toString();
-			if (Buffer.byteLength(task) > 65536) throw new ExecutionError("Task exceeds 65536 bytes.");
-		}
+		const task = await readExecutionTask(process.stdin, signal);
 		const output = await executeOneShot({ profile, project, model, task, signal });
 		process.stdout.write(output.endsWith("\n") ? output : `${output}\n`);
 	} finally {

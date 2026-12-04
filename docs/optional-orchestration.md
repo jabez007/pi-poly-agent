@@ -72,6 +72,7 @@ poly exec --model codex-acp/gpt-6.2-sol < task.txt
 The command reads up to 65,536 bytes of UTF-8 task text from stdin and returns assistant text on stdout after successful completion.
 It excludes thinking and tool-output bodies. Assistant commentary can precede the answer.
 A two-minute deadline, SIGINT, and SIGTERM cancel the turn and close the ACP connection.
+Cancellation while stdin is open reports `Execution cancelled or timed out; no successful result.`
 Startup RPCs retain bounded waits, so startup cleanup can finish after the deadline signal.
 Failures exit nonzero without successful stdout. Runtime diagnostic values stay withheld.
 This path loads no Pi tools, worktree, pane, or workflow engine.

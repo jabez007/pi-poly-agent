@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { Readable } from "node:stream";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { AcpFactory, AcpHandlers, AcpPort } from "../src/providers/acp.ts";
 import { bootstrap } from "../src/profile.ts";
 import { defaultPolicy, validatePolicy } from "../src/policy.ts";
-import { executeOneShot, executionModel, READ_ONLY_CODEX_RUNTIME } from "../src/one-shot.ts";
+import {
+	executeOneShot,
+	executionModel,
+	ExecutionError,
+	readExecutionTask,
+	READ_ONLY_CODEX_RUNTIME,
+} from "../src/one-shot.ts";
 import { CODEX_ACP_RUNTIME } from "../src/providers/codex-acp.ts";
 import { cliErrorMessage } from "../scripts/cli.ts";
 
@@ -212,4 +219,43 @@ test("a runtime reporting a wider startup mode is refused before prompting", asy
 	await assert.rejects(executeOneShot(f.input, f.factory), /Read-only mode/);
 	assert.ok(!f.calls.some((call) => call.method === "session/prompt"));
 	assert.ok(f.closed > 0);
+});
+
+test("an aborted task stream reports execution cancellation through the CLI", async () => {
+	const controller = new AbortController();
+	const stream = new Readable({ read() {} });
+	const result = readExecutionTask(stream, controller.signal);
+	controller.abort();
+	await assert.rejects(result, (error: unknown) => {
+		assert.ok(error instanceof ExecutionError);
+		assert.equal(error.message, "Execution cancelled or timed out; no successful result.");
+		assert.equal(cliErrorMessage(error), error.message);
+		return true;
+	});
+});
+
+test("task streams preserve UTF-8 text across chunk boundaries", async () => {
+	const text = Buffer.from("task 雪\n");
+	const stream = Readable.from([text.subarray(0, 6), text.subarray(6)]);
+	assert.equal(await readExecutionTask(stream, new AbortController().signal), "task 雪\n");
+});
+
+test("task streams over 65536 bytes retain the size refusal", async () => {
+	const stream = Readable.from(["雪".repeat(21846)]);
+	await assert.rejects(readExecutionTask(stream, new AbortController().signal), {
+		message: "Task exceeds 65536 bytes.",
+	});
+});
+
+test("task streams retain unrelated read errors", async () => {
+	const failure = new Error("fixture read failure");
+	const stream = new Readable({
+		read() {
+			this.destroy(failure);
+		},
+	});
+	await assert.rejects(
+		readExecutionTask(stream, new AbortController().signal),
+		(error: unknown) => error === failure,
+	);
 });
