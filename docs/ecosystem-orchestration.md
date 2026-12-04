@@ -136,6 +136,7 @@ Completed implementation slices are committed and pushed before the next begins.
 
 ### Validation ledger
 
+- Slice 3 records the accepted integration strategy in ADR 001. Typecheck, lint and complexity, documentation tests and links, formatting, and package dry run passed. No code or dependency changed. Slice 2 is `647af8fe287155cc73a869b9ad807c8b04adf7ad`, pushed and remote confirmed.
 - Slice 2 passed `npm run check` on Node 22.21.1 with 392 tests, no failures or skips. Documentation checks and package dry run passed. The compatibility fixture is test-only and adds no production dependency.
 - Baseline dependency installation used `npm ci --ignore-scripts` and the committed lockfile. The shell's default Node 22.16.0 is below the declared engine. A disposable Node 22.21.1 matches CI for the authoritative checks.
 - An initial sandboxed run on Node 24 passed type checking, lint with complexity limit 12, and formatting. Some process and socket tests failed in the restricted environment. The authoritative Node 22.21.1 run executes with local process and socket access.
@@ -144,6 +145,7 @@ Completed implementation slices are committed and pushed before the next begins.
 
 ### Decisions
 
+- [ADR 001](adr-001-optional-orchestration.md) selects native optional package installation and its existing external CLI runner. A small explicit one-shot Codex ACP command reuses Poly's transport and guards. No custom job provider or shared scheduler is needed.
 - Reuse the existing architecture document. Keep this initiative's comparisons, evidence, and progress here.
 - Keep pi-subagents optional and evaluate its supported runners before adding a Poly adapter.
 - Do not adopt another multiplexer, service, workflow engine, or memory requirement.
