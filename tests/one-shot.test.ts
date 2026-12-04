@@ -259,3 +259,16 @@ test("task streams retain unrelated read errors", async () => {
 		(error: unknown) => error === failure,
 	);
 });
+
+test("read-only Codex runtime copies every field without reading the interactive getter", (t) => {
+	let reads = 0;
+	t.mock.getter(CODEX_ACP_RUNTIME, "initialMode", () => {
+		reads++;
+		throw new Error("interactive state read");
+	});
+	assert.deepEqual(
+		Object.keys(READ_ONLY_CODEX_RUNTIME).sort(),
+		Object.keys(CODEX_ACP_RUNTIME).sort(),
+	);
+	assert.equal(reads, 0, "Object.keys must not evaluate the interactive mode getter");
+});
