@@ -1,5 +1,7 @@
 # Run Poly in Herdr
 
+The [terminal workflow guide](terminal-workflow.md) combines Neovim, Git review, optional specialist monitoring, and source recovery across runtimes.
+
 Install Herdr using its [installation guide](https://herdr.dev/tui/docs/install/).
 Custom resume commands require Herdr 0.9.2 or later, as described in [Add Herdr support to your agent](https://herdr.dev/tui/docs/add-herdr-support/).
 
