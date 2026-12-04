@@ -79,11 +79,13 @@ export async function executeOneShot(input: OneShotInput, factory?: AcpFactory):
 		input.signal.throwIfAborted();
 		await session.discover();
 		input.signal.throwIfAborted();
+		if (session.currentMode !== "read-only")
+			throw new ExecutionError("Read-only mode was not retained; execution refused.");
 		const stop = await session.prompt(model, input.task, input.signal, ({ update }) => {
 			if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text")
 				output += update.content.text;
 		});
-		if (denied || stop !== "end_turn" || !output.trim())
+		if (denied || stop !== "end_turn" || !output.trim() || session.currentMode !== "read-only")
 			throw new ExecutionError(
 				"Execution did not complete without approval; no successful result.",
 			);

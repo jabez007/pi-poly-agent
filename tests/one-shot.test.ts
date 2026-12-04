@@ -11,7 +11,7 @@ import { CODEX_ACP_RUNTIME } from "../src/providers/codex-acp.ts";
 
 function fixture(
 	t: TestContext,
-	behavior: "success" | "permission" | "error" | "cancel" = "success",
+	behavior: "success" | "permission" | "error" | "cancel" | "mode-fallback" = "success",
 ) {
 	const root = mkdtempSync(join(tmpdir(), "poly-one-shot-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -54,6 +54,11 @@ function fixture(
 						},
 					],
 				};
+			if (method === "session/set_mode" && behavior === "mode-fallback")
+				handlers.update({
+					sessionId: "one-shot",
+					update: { sessionUpdate: "current_mode_update", currentModeId: "workspace-write" },
+				});
 			if (method !== "session/prompt") return {};
 			if (behavior === "error") throw new Error("private runtime diagnostic");
 			if (behavior === "permission") {
@@ -196,4 +201,11 @@ test("unavailable models and aborted tasks fail without output and release their
 		/cancelled/,
 	);
 	assert.equal(fresh.started, 0);
+});
+
+test("a runtime reporting a wider startup mode is refused before prompting", async (t) => {
+	const f = fixture(t, "mode-fallback");
+	await assert.rejects(executeOneShot(f.input, f.factory), /Read-only mode/);
+	assert.ok(!f.calls.some((call) => call.method === "session/prompt"));
+	assert.ok(f.closed > 0);
 });

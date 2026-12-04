@@ -60,6 +60,7 @@ Run `/reload` and ask Pi to use `poly-codex` for a bounded second opinion.
 Pi still asks you to approve the orchestration tool call. The child then performs the authorized read-only task without further approvals.
 [The command](../src/one-shot.ts) forces `read-only` during adapter startup and session selection even under a more permissive inherited delegate ceiling.
 Every ACP approval request receives denial. A denied request fails the command even if the runtime later emits text.
+If the runtime reports a wider startup mode, Poly refuses to send the task. A wider final mode also prevents a successful result.
 
 ## Use the command independently
 
