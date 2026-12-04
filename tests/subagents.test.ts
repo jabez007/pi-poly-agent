@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import {
+	createAgentSession,
+	DefaultPackageManager,
+	DefaultResourceLoader,
+	ModelRegistry,
+	ModelRuntime,
+	SessionManager,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { bootstrap } from "../src/profile.ts";
+import { deterministicProvider } from "./fixtures/deterministic-provider.ts";
+
+test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes native child workflows offline", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "poly-subagents-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const archive = resolve("tests/fixtures/vendor/pi-subagents-0.90.0.tgz");
+	const review = JSON.parse(readFileSync(archive.replace(".tgz", ".review.json"), "utf8"));
+	assert.equal(
+		"sha512-" + createHash("sha512").update(readFileSync(archive)).digest("base64"),
+		review.integrity,
+	);
+	execFileSync("tar", ["-xzf", archive, "-C", root]);
+	const pkg = join(root, "package");
+	// Pi supplies the extension's peers. Use the same locked host modules without npm or scripts.
+	symlinkSync(resolve("node_modules"), join(root, "node_modules"), "dir");
+	const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
+	assert.equal(manifest.version, "0.90.0");
+	assert.equal(manifest.license, "MIT");
+	const profile = join(root, "profile");
+	const project = join(root, "project");
+	mkdirSync(project);
+	bootstrap(profile);
+	const previous = process.env.PI_POLY_PROFILE;
+	process.env.PI_POLY_PROFILE = profile;
+	t.after(() => {
+		if (previous === undefined) delete process.env.PI_POLY_PROFILE;
+		else process.env.PI_POLY_PROFILE = previous;
+	});
+	const settings = SettingsManager.create(project, profile, { projectTrusted: false });
+	await new DefaultPackageManager({
+		cwd: project,
+		agentDir: profile,
+		settingsManager: settings,
+	}).installAndPersist(pkg);
+	const loader = new DefaultResourceLoader({
+		cwd: project,
+		agentDir: profile,
+		settingsManager: settings,
+		noContextFiles: true,
+	});
+	await loader.reload();
+	assert.deepEqual(loader.getExtensions().errors, []);
+	const runtime = await ModelRuntime.create({
+		authPath: join(profile, "auth.json"),
+		modelsPath: null,
+		allowModelNetwork: false,
+		refreshOnCreate: false,
+	});
+	const { session } = await createAgentSession({
+		cwd: project,
+		agentDir: profile,
+		resourceLoader: loader,
+		modelRuntime: runtime,
+		sessionManager: SessionManager.create(project, join(profile, "sessions")),
+		settingsManager: settings,
+		tools: [],
+	});
+	t.after(async () => {
+		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+		session.dispose();
+	});
+	await session.bindExtensions({ mode: "tui", uiContext: session.extensionRunner.getUIContext() });
+	new ModelRegistry(runtime).registerProvider(
+		deterministicProvider("openai-codex", () => [{ type: "text", text: "offline child evidence" }]),
+	);
+	await session.setModel(runtime.getModel("openai-codex", "fixture")!);
+	const commands = session.extensionRunner.getRegisteredCommands().map((command) => command.name);
+	assert.ok(commands.includes("poly-status"));
+	assert.ok(commands.includes("subagents-doctor"));
+	assert.equal(new Set(commands).size, commands.length);
+	const subagents = loader.getExtensions().extensions.find((ext) => ext.tools.has("subagent"))!;
+	assert.ok(subagents.tools.has("subagents_enable"));
+	const tool = subagents.tools.get("subagent")!.definition;
+	const ctx = session.extensionRunner.createToolContext("compatibility", undefined);
+	const call = (params: any) =>
+		tool.execute("compatibility", params, new AbortController().signal, undefined, ctx);
+	const catalog = await call({ action: "list", options: { capabilities: true } });
+	assert.match(JSON.stringify(catalog), /codex-exec/);
+	assert.match(JSON.stringify(catalog), /claude-code/);
+	const single = await call({ agent: "scout", task: "Return evidence.", async: false });
+	assert.equal(single.isError, undefined, JSON.stringify(single));
+	assert.match(JSON.stringify(single), /offline child evidence/);
+	for (const workflow of ["parallel", "chain"]) {
+		const script = join(root, `${workflow}.mjs`);
+		writeFileSync(
+			script,
+			workflow === "parallel"
+				? 'return await runs.all([{ key: "first", agent: "scout", task: "First", async: false }, { key: "second", agent: "scout", task: "Second", async: false }]);'
+				: 'const first = await runs.run("first", { agent: "scout", task: "First", async: false }); return await runs.run("second", { agent: "scout", task: first.output, async: false });',
+		);
+		const result = await call({
+			workflow: script,
+			async: false,
+			options: { mission: false },
+		});
+		assert.equal(result.isError, undefined, JSON.stringify(result));
+		assert.match(JSON.stringify(result), /offline child evidence/);
+	}
+	// Calling a tool definition above isolates the extension contract. The real Poly gate still denies
+	// unattended tool calls, including orchestration tools, when there is no approval UI.
+	const gate = await session.extensionRunner.emitToolCall({
+		type: "tool_call",
+		toolCallId: "gate",
+		toolName: "subagent",
+		input: { agent: "scout", task: "Do work." },
+	});
+	assert.equal(gate?.block, true);
+});

@@ -122,17 +122,21 @@ An unavailable provider remains an explicit qualification gap, not a reason to f
 
 ## Progress and decision log
 
+The [pi-subagents compatibility report](subagents-compatibility.md) records the pinned artifact, reproduction commands, scenario matrix, and public API limits.
+
 The feature worktree is `/tmp/pi-poly-ecosystem`. The original checkout's untracked `.serena` files remain untouched.
 The branch starts at the fetched upstream default `main`, confirmed by `git ls-remote --symref origin HEAD`.
 The empty feature branch was pushed and its remote SHA confirmed as `c0910171349849bd67786886fc34cd8b5da3961f`.
 Completed implementation slices are committed and pushed before the next begins. Subsequent rows record the preceding slice's SHA to avoid a self-referential commit hash.
 
-| Slice | Outcome                                                                                        | Validation and limitations                                                                                                       | Commit                            |
-| ----- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| 1     | Source baseline, comparison, risk inventory, and ordered plan. Existing architecture retained. | Passed typecheck, lint and complexity, formatting, 391 tests, documentation checks, and package dry run. No live provider claim. | Commit introducing this document. |
+| Slice | Outcome                                                                                                                | Validation and limitations                                                                                                       | Commit                                                                   |
+| ----- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 1     | Source baseline, comparison, risk inventory, and ordered plan. Existing architecture retained.                         | Passed typecheck, lint and complexity, formatting, 391 tests, documentation checks, and package dry run. No live provider claim. | `a396eedf6cfeb463f3ac79dc3bbaf75f625f5c02`, pushed and remote confirmed. |
+| 2     | Published 0.90.0 compatibility fixture and report. Native foreground, parallel, and sequential execution pass offline. | Actual SDK and orchestration with deterministic transport. Live runtime combinations and combined Herdr TUI remain unverified.   | Commit introducing the compatibility report.                             |
 
 ### Validation ledger
 
+- Slice 2 passed `npm run check` on Node 22.21.1 with 392 tests, no failures or skips. Documentation checks and package dry run passed. The compatibility fixture is test-only and adds no production dependency.
 - Baseline dependency installation used `npm ci --ignore-scripts` and the committed lockfile. The shell's default Node 22.16.0 is below the declared engine. A disposable Node 22.21.1 matches CI for the authoritative checks.
 - An initial sandboxed run on Node 24 passed type checking, lint with complexity limit 12, and formatting. Some process and socket tests failed in the restricted environment. The authoritative Node 22.21.1 run executes with local process and socket access.
 - The authoritative baseline `npm run check` passed on Node 22.21.1. All 391 tests passed with no skips. Lint found no functions over complexity 12. `npm run docs:check` passed. Poly has no build script, so package validation uses `npm pack --ignore-scripts --dry-run` with a writable disposable cache.
