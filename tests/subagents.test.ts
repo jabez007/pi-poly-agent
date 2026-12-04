@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { bootstrap } from "../src/profile.ts";
 import { deterministicProvider } from "./fixtures/deterministic-provider.ts";
+import { getCurrentTools } from "@earendil-works/pi-ai";
 
 test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes native child workflows offline", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "poly-subagents-"));
@@ -96,8 +98,12 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 		session.dispose();
 	});
 	await session.bindExtensions({ mode: "tui", uiContext: session.extensionRunner.getUIContext() });
+	const observedTools: string[][] = [];
 	new ModelRegistry(runtime).registerProvider(
-		deterministicProvider("openai-codex", () => [{ type: "text", text: "offline child evidence" }]),
+		deterministicProvider("openai-codex", (context) => {
+			observedTools.push(getCurrentTools(context.messages).map((tool) => tool.name));
+			return [{ type: "text", text: "offline child evidence" }];
+		}),
 	);
 	await session.setModel(runtime.getModel("openai-codex", "fixture")!);
 	const commands = session.extensionRunner.getRegisteredCommands().map((command) => command.name);
@@ -156,4 +162,30 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 	const output = readFileSync(join(asyncDir, "external-0.stdout.log"), "utf8");
 	assert.match(output, /external stdin received:/);
 	assert.match(output, /bounded external task/);
+	const api = await import(
+		pathToFileURL(join(pkg, manifest.exports["./capability-ceiling"].default)).href
+	);
+	const restriction = api.registerSubagentCapabilityCeiling({
+		sessionId: ctx.sessionManager.getSessionId(),
+		source: "poly-compatibility-read-only",
+		ceiling: {
+			allowedAgents: ["scout"],
+			allowedTools: ["read", "grep", "find", "ls"],
+			denyExtensions: true,
+		},
+	});
+	try {
+		const before = observedTools.length;
+		await assert.rejects(
+			call({ agent: "worker", task: "Write source.", async: false }),
+			/ceiling|allow/i,
+		);
+		assert.equal(observedTools.length, before, "A denied role must not reach the provider");
+		await call({ agent: "scout", task: "Inspect without mutation tools.", async: false });
+		const tools = observedTools.at(-1)!;
+		assert.ok(tools.includes("read"));
+		assert.ok(!tools.some((name) => ["write", "edit", "bash"].includes(name)));
+	} finally {
+		restriction.dispose();
+	}
 });

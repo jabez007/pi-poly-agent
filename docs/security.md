@@ -1,5 +1,7 @@
 # Security limits
 
+The [specialist execution policy guide](execution-policies.md) covers native child tools, unattended read-only execution, writer authorization, and policy differences between runtimes.
+
 ## Native runtime guards
 
 Claude, Codex ACP and Gemini are off by default.

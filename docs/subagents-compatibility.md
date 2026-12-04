@@ -75,6 +75,8 @@ This matrix records Slice 2. Slice 5 subsequently qualified a bounded Codex ACP 
 
 ## External CLI runners and persistent ACP
 
+The initial parallel scout check establishes execution and collection, not a read-only tool policy. The evaluated built-in scout includes Bash and Write. Slice 8 separately verifies the public capability ceiling removes mutation tools and refuses unauthorized roles. See [execution policies](execution-policies.md).
+
 The package's built-in Codex runner owns `codex exec --json`, uses `read-only` or `workspace-write`, requests approval policy `never`, and checks terminal JSONL plus a final-message artifact.
 The Claude profiles own `claude -p` argv. The advice profile has no tools. The writer permits file tools without Bash.
 They retain normal native login rather than requiring a separately billed API key.
