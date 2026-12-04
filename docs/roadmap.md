@@ -1,6 +1,6 @@
 # Roadmap
 
-## v0.17.2
+## v0.17.3
 
 Poly runs several models and runtimes in one Pi 1.7.0 session.
 Native `openai-codex`, `kimi-coding` and `zai` use Pi's agent loop.
