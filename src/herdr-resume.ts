@@ -117,10 +117,21 @@ export function readDelegateOutcome(file: string): DelegateOutcome | undefined {
 
 type BranchEntry = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>[number];
 
-/** The delegate's answer is the latest assistant text, only when that turn ended normally. */
+/**
+ * The delegate's answer is the latest assistant text, only when that turn ended normally. A run
+ * that settled because it was aborted is canceled, whatever message it left: Pi keeps the failed
+ * attempt in the branch when Escape cancels a retry, and that message says "error".
+ */
 export function settledDelegateTurn(
 	branch: BranchEntry[],
+	aborted = false,
 ): { answer: string } | DelegateOutcome | undefined {
+	const turn = lastDelegateTurn(branch);
+	if (turn && aborted && !("answer" in turn)) return { status: "canceled", reason: "aborted" };
+	return turn;
+}
+
+function lastDelegateTurn(branch: BranchEntry[]): { answer: string } | DelegateOutcome | undefined {
 	const last = branch.findLast((entry) => entry.type === "message");
 	if (last?.type !== "message") return;
 	const message = last.message;
@@ -170,11 +181,11 @@ export function registerDelegateResult(pi: ExtensionAPI, profile: string): void 
 			);
 		}
 	});
-	pi.on("agent_settled", async (_event, context) => {
+	pi.on("agent_settled", async (event, context) => {
 		try {
 			const { result, outcome } = paths();
 			if (existsSync(result)) return;
-			const settled = settledDelegateTurn(context.sessionManager.getBranch());
+			const settled = settledDelegateTurn(context.sessionManager.getBranch(), event.aborted);
 			if (!settled) return;
 			if ("answer" in settled) {
 				writeDelegateFile(profile, result, settled.answer);

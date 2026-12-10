@@ -47,7 +47,7 @@ function completionFixture(t: TestContext) {
 		assistant,
 		user,
 		start: () => handlers.get("agent_start")?.({}, context),
-		settle: () => handlers.get("agent_settled")({ aborted: false }, context),
+		settle: (aborted = false) => handlers.get("agent_settled")({ aborted }, context),
 		readOutcome: () => JSON.parse(readFileSync(outcome, "utf8")),
 	};
 }
@@ -76,6 +76,18 @@ for (const reason of [...Object.keys(OUTCOMES), "stop"]) {
 		} else assert.deepEqual(f.readOutcome(), OUTCOMES[reason]);
 	});
 }
+
+test("delegate completion records a cancel during retry backoff as canceled", async (t) => {
+	const f = completionFixture(t);
+	f.user("Task");
+	// Pi keeps the failed attempt in the branch when Escape cancels the retry that would replace it.
+	f.assistant("", "error");
+	await f.settle(true);
+	assert.deepEqual(f.readOutcome(), OUTCOMES.aborted);
+	f.assistant("Answer", "stop");
+	await f.settle(true);
+	assert.equal(readFileSync(f.result, "utf8"), "Answer", "an answer is kept even when aborted");
+});
 
 test("delegate completion keeps the first successful answer for the submitted task", async (t) => {
 	const f = completionFixture(t);
