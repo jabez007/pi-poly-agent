@@ -17,6 +17,8 @@ export interface AcpAgentConfiguration {
 	command: string;
 	args: string[];
 }
+/** true and false apply to every ACP runtime; "ask" records a choice for each runtime. */
+export type CatchUpSetting = boolean | "ask";
 export interface Policy {
 	version: 1;
 	acpAgents?: Record<string, AcpAgentConfiguration>;
@@ -25,7 +27,7 @@ export interface Policy {
 	codex: Activation;
 	kimiApiKey: boolean;
 	zaiCodingPlan: boolean;
-	context?: { catchUp: boolean };
+	context?: { catchUp: CatchUpSetting };
 	execution?: { codexReadOnly: boolean };
 	memory: { enabled: boolean; sharedWings: string[]; contextBudget?: number };
 }
@@ -39,7 +41,7 @@ export function defaultPolicy(): Policy {
 		codex: { enabled: false },
 		kimiApiKey: false,
 		zaiCodingPlan: false,
-		context: { catchUp: true },
+		context: { catchUp: "ask" },
 		execution: { codexReadOnly: false },
 		memory: { enabled: false, sharedWings: [] },
 	};
@@ -125,13 +127,13 @@ function executionPolicy(value: Policy["execution"]): { codexReadOnly: boolean }
 		throw new Error("execution accepts only a boolean codexReadOnly setting");
 	return { codexReadOnly: value.codexReadOnly === true };
 }
-function contextPolicy(value: Policy["context"]): { catchUp: boolean } {
-	if (value === undefined) return { catchUp: true };
+function contextPolicy(value: Policy["context"]): { catchUp: CatchUpSetting } {
+	if (value === undefined) return { catchUp: "ask" };
 	if (!value || typeof value !== "object" || Array.isArray(value))
 		throw new Error("Context settings must be an object");
-	if (value.catchUp !== undefined && typeof value.catchUp !== "boolean")
-		throw new Error("context.catchUp must be boolean");
-	return { catchUp: value.catchUp ?? true };
+	if (value.catchUp !== undefined && ![true, false, "ask"].includes(value.catchUp))
+		throw new Error('context.catchUp must be true, false or "ask"');
+	return { catchUp: value.catchUp ?? "ask" };
 }
 function claudeActivation(value: Policy["claude"]): Policy["claude"] {
 	const mode = value.mode ?? "acp";

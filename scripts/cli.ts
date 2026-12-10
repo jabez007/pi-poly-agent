@@ -5,6 +5,10 @@ import {
 	readDelegate,
 	delegateRecords,
 	cancelDelegate,
+	delegateOutcomePath,
+	readDelegateOutcome,
+	delegateServer,
+	herdrServerId,
 	type DelegateRecord,
 } from "../src/herdr-resume.ts";
 import { randomUUID } from "node:crypto";
@@ -286,6 +290,7 @@ poly delegate wait <id> [--timeout <seconds>]
 Waits for a settled answer file, not just an idle pane. Default timeout: 540 seconds.
 From Claude Code, request a Bash timeout of 600000 ms for wait, or pass --timeout below the Bash timeout you use.
 Timeout exits with code 2 and reports Herdr state; run wait again with the same ID.
+A child turn that ends without an answer (error, cancel, limit or empty reply) exits with code 3.
 poly delegate list
 Lists validated records with parent, start time, answer availability and live Herdr state.
 poly delegate cancel <id>
@@ -433,6 +438,7 @@ function newDelegateRecord(
 		parent: process.env.HERDR_PANE_ID!,
 		startedAt: new Date().toISOString(),
 		resultPath: join(dir, "result.txt"),
+		server: herdrServerId(),
 	};
 	writeFileSync(join(dir, "record.json"), JSON.stringify(record) + "\n", {
 		mode: 0o600,
@@ -447,7 +453,11 @@ async function startDelegate(args: string[], profile: string, project: string): 
 	let ceiling: PermissionLevel;
 	try {
 		const callerProfile = process.env.PI_POLY_PROFILE || process.env.PI_CODING_AGENT_DIR || profile;
-		ceiling = parentPermissionLevel(callerProfile, process.env.HERDR_PANE_ID!);
+		ceiling = parentPermissionLevel(
+			callerProfile,
+			process.env.HERDR_PANE_ID!,
+			!!process.env.PI_POLY_LAUNCH,
+		);
 	} catch (error) {
 		throw new DelegateError((error as Error).message);
 	}
@@ -501,6 +511,8 @@ async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 }
 
 async function delegateState(record: DelegateRecord): Promise<string> {
+	// This server's pane with the same ID would report an unrelated agent.
+	if (delegateServer(record) === "other") return "another Herdr server";
 	try {
 		return String(
 			(await herdr(["agent", "get", record.pane]))?.agent?.agent_status || "unavailable",
@@ -510,11 +522,22 @@ async function delegateState(record: DelegateRecord): Promise<string> {
 	}
 }
 
+/** "yes" for an answer, the outcome status for a settled turn without one, otherwise "no". */
+function delegateResultState(profile: string, record: DelegateRecord): string {
+	if (existsSync(checkedWaitPath(profile, record.resultPath, record.id))) return "yes";
+	const outcome = checkedWaitPath(profile, delegateOutcomePath(record.resultPath), record.id);
+	return readDelegateOutcome(outcome)?.status ?? "no";
+}
+
 async function listDelegates(profile: string): Promise<void> {
 	for (const record of delegateRecords(profile)) {
-		const result = existsSync(checkedWaitPath(profile, record.resultPath, record.id))
-			? "yes"
-			: "no";
+		let result: string;
+		try {
+			result = delegateResultState(profile, record);
+		} catch {
+			// Like an unsafe record, an unsafe result or outcome path hides only its own delegate.
+			continue;
+		}
 		const state = await delegateState(record);
 		console.log(
 			`Delegate ${record.id} | ${record.model} | ${record.pane} | parent ${record.parent || "unknown"} | started ${record.startedAt || "unknown"} | result ${result} | ${state}`,
@@ -533,24 +556,29 @@ function delegateTimeout(args: string[]): number {
 async function waitDelegate(args: string[], profile: string): Promise<void> {
 	const record = readDelegate(profile, args[0] || "");
 	const deadline = Date.now() + delegateTimeout(args.slice(1)) * 1000;
+	const label = `Delegate ${record.id} | ${record.model} | ${record.pane}`;
 	do {
 		checkedWaitPath(profile, record.resultPath, record.id);
 		if (existsSync(record.resultPath)) {
-			console.log(`Delegate ${record.id} | ${record.model} | ${record.pane}`);
+			console.log(label);
 			console.log(readFileSync(record.resultPath, "utf8"));
+			return;
+		}
+		const outcome = readDelegateOutcome(
+			checkedWaitPath(profile, delegateOutcomePath(record.resultPath), record.id),
+		);
+		if (outcome) {
+			console.error(
+				`${label}: stopped without a successful answer (${outcome.status}: ${outcome.reason}). Inspect the pane; if you continue the task there, run wait again with this ID.`,
+			);
+			process.exitCode = 3;
 			return;
 		}
 		await delay(Math.min(100, Math.max(0, deadline - Date.now())));
 	} while (Date.now() < deadline);
-	let state = "unavailable";
-	try {
-		state = String((await herdr(["agent", "get", record.pane]))?.agent?.agent_status || "unknown");
-	} catch {
-		/* Result-file timeout remains retryable if Herdr is unavailable. */
-	}
-	console.error(
-		`Delegate ${record.id} | ${record.model} | ${record.pane}: timed out; state ${state}. Run wait again with this ID.`,
-	);
+	// The timeout remains retryable even when Herdr is unavailable.
+	const state = await delegateState(record);
+	console.error(`${label}: timed out; state ${state}. Run wait again with this ID.`);
 	process.exitCode = 2;
 }
 

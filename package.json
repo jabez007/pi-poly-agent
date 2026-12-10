@@ -1,6 +1,6 @@
 {
 	"name": "@jabez007/pi-poly-agent",
-	"version": "0.18.0",
+	"version": "0.18.1",
 	"description": "Several models and runtimes in one Pi session, with reviewed context handoffs between them.",
 	"keywords": [
 		"pi",
@@ -49,7 +49,8 @@
 		"lint": "eslint src scripts tests",
 		"docs:check": "node --import tsx scripts/check-docs.ts",
 		"format:check": "prettier --check .",
-		"check": "npm run typecheck && npm run lint && npm run format:check && npm test"
+		"check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+		"check:package": "sh scripts/check-package.sh"
 	},
 	"dependencies": {
 		"@agentclientprotocol/claude-agent-acp": "0.112.0",

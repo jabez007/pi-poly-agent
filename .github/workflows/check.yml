@@ -26,3 +26,15 @@ jobs:
       - run: npm run bootstrap
       - run: npm run validate
       - run: npm run doctor
+  packed-install:
+    # Installs the packed tarball as users do and upgrades a kept profile from the published release.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.21.1
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check:package

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { draftHandoff, handoffMarkdown } from "../src/handoff.ts";
 import assert from "node:assert/strict";
@@ -27,7 +28,12 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const profile = join(root, "profile");
 	bootstrap(profile);
-	const policy = { ...defaultPolicy(), claude: { enabled: true }, google: { enabled: true } };
+	const policy = {
+		...defaultPolicy(),
+		claude: { enabled: true },
+		google: { enabled: true },
+		context: { catchUp: true },
+	};
 	writeFileSync(join(profile, "poly.json"), JSON.stringify(policy));
 	const previous = process.env.PI_POLY_PROFILE;
 	process.env.PI_POLY_PROFILE = profile;
@@ -43,6 +49,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	const notices: string[] = [];
 	const confirmations: string[] = [];
 	const editors: string[] = [];
+	const editorTexts: string[] = [];
 	const modelId = provider === "claude-acp" ? "claude-fixture" : "gemini-fixture";
 	if (remembered)
 		writeFileSync(
@@ -52,8 +59,10 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	let available = [{ id: modelId, name: "Fixture model" }];
 	let approval = true;
 	let starts = 0;
+	let closes = 0;
 	let nativeId = "native-fixture";
 	let failMethod = "";
+	let promptStop = "end_turn";
 	let startupDelay: Promise<unknown> | undefined;
 	let callbacks: AcpHandlers;
 	const factory = async (h: AcpHandlers) => {
@@ -96,10 +105,12 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 							content: { type: "text", text: "Runtime reply" },
 						},
 					});
-				return { stopReason: "end_turn" };
+				return { stopReason: method === "session/prompt" ? promptStop : "end_turn" };
 			},
 			notify: async () => {},
-			close: () => {},
+			close: () => {
+				closes++;
+			},
 		};
 	};
 	const context: any = {
@@ -121,6 +132,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 				return approval;
 			},
 			select: async () => undefined,
+			setEditorText: (text: string) => editorTexts.push(text),
 		},
 	};
 	const pi: any = {
@@ -195,6 +207,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		notices,
 		confirmations,
 		editors,
+		editorTexts,
 		handlers,
 		fire,
 		assistant,
@@ -202,11 +215,15 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		send,
 		discover,
 		starts: () => starts,
+		closes: () => closes,
 		setStartupDelay: (value: Promise<unknown>) => {
 			startupDelay = value;
 		},
 		failNext: (method: string) => {
 			failMethod = method;
+		},
+		setPromptStop: (value: string) => {
+			promptStop = value;
 		},
 		setApproval: (value: boolean) => {
 			approval = value;
@@ -224,6 +241,174 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		},
 	};
 }
+
+for (const [stop, message] of [
+	["refusal", /refused the request/],
+	["max_turn_requests", /turn request limit/],
+] as const)
+	test(`ACP ${stop} ends the Pi turn as an error, not a successful answer`, async (t) => {
+		const f = await switchingFixture(t, "claude-acp");
+		await f.discover();
+		f.setPromptStop(stop);
+		const result = await f.send("Do the task");
+		assert.equal(result?.stopReason, "error");
+		assert.match(result?.errorMessage || "", message);
+		assert.match(result?.errorMessage || "", /No fallback attempted/);
+		f.setPromptStop("end_turn");
+		assert.equal((await f.send("Try again"))?.stopReason, "stop");
+	});
+
+function fixtureHandoff(f: Awaited<ReturnType<typeof switchingFixture>>, objective: string) {
+	return {
+		...draftHandoff(
+			f.branch.getBranch(),
+			{
+				session: f.branch.getSessionId(),
+				project: "pi_fixture",
+				revision: "a".repeat(40),
+				provider: "claude-acp",
+				createdAt: "2026-12-02T00:00:00Z",
+			},
+			"",
+		),
+		objective,
+	};
+}
+
+async function navigate(f: Awaited<ReturnType<typeof switchingFixture>>, leaf: string) {
+	const oldLeafId = f.branch.getLeafId();
+	f.branch.branch(leaf);
+	await f.fire("session_tree", { oldLeafId, newLeafId: leaf });
+}
+
+test("handoff-use after tree navigation uses the handoff saved on the new branch", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	f.codex("Earlier task", "Earlier answer");
+	const fork = f.branch.getLeafId()!;
+	f.branch.appendCustomEntry("poly-handoff", fixtureHandoff(f, "Objective on the branch you left"));
+	await f.reload();
+	await f.commands.get("handoff-use").handler("", f.context);
+	assert.match(f.editorTexts.at(-1)!, /branch you left/);
+	await navigate(f, fork);
+	f.editorTexts.length = 0;
+	await f.commands.get("handoff-use").handler("", f.context);
+	assert.deepEqual(f.editorTexts, [], "the abandoned branch's handoff stays on that branch");
+});
+
+test("a malformed saved handoff is skipped instead of stopping session start", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	f.codex("Earlier task", "Earlier answer");
+	f.branch.appendCustomEntry("poly-handoff", fixtureHandoff(f, "Valid earlier checkpoint"));
+	f.branch.appendCustomEntry("poly-handoff", { objective: "Malformed checkpoint" });
+	await f.reload();
+	assert.ok(
+		f.notices.includes(
+			"Skipped an invalid saved handoff in this branch. Earlier valid handoffs remain available.",
+		),
+	);
+	await f.commands.get("handoff-use").handler("", f.context);
+	assert.match(f.editorTexts.at(-1)!, /Valid earlier checkpoint/);
+	assert.doesNotMatch(f.editorTexts.at(-1)!, /Malformed/);
+});
+
+test("ACP refuses to continue a native conversation that followed the branch you left", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	await f.discover();
+	assert.equal((await f.send("First prompt"))?.stopReason, "stop");
+	const fork = f.branch.getLeafId()!;
+	assert.equal((await f.send("Second prompt"))?.stopReason, "stop");
+	await navigate(f, fork);
+	const count = (method: string) => f.requests.filter((r) => r.method === method).length;
+	const prompts = count("session/prompt");
+	assert.equal(await f.send("Prompt on the earlier branch"), undefined);
+	assert.equal(count("session/prompt"), prompts, "no prompt reaches the stale native session");
+	assert.ok(
+		f.notices.includes(
+			"The branch changed, and Claude Code's native conversation may include turns from the branch you left. Run /poly-claude-discover new for a fresh native session, or /poly-claude-discover to keep the saved one. Prompt not sent.",
+		),
+	);
+	await f.discover("new");
+	assert.equal((await f.send("Prompt on the earlier branch"))?.stopReason, "stop");
+	assert.equal(count("session/new"), 2);
+});
+
+test("a failed fresh ACP start keeps refusing the native conversation from the branch you left", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	await f.discover();
+	assert.equal((await f.send("First prompt"))?.stopReason, "stop");
+	const fork = f.branch.getLeafId()!;
+	assert.equal((await f.send("Second prompt"))?.stopReason, "stop");
+	await navigate(f, fork);
+	const count = (method: string) => f.requests.filter((r) => r.method === method).length;
+	const before = { load: count("session/load"), prompt: count("session/prompt") };
+	f.failNext("session/new");
+	await f.discover("new");
+	assert.equal(await f.send("Prompt on the earlier branch"), undefined);
+	assert.equal(count("session/load"), before.load, "the saved native conversation is not reopened");
+	assert.equal(
+		count("session/prompt"),
+		before.prompt,
+		"no prompt reaches the stale native session",
+	);
+	assert.match(f.notices.at(-1)!, /^The branch changed, and Claude Code's native conversation/);
+	await f.discover("new");
+	assert.equal((await f.send("Prompt on the earlier branch"))?.stopReason, "stop");
+});
+
+test("tree navigation during a pending ACP start discards that start", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	await f.discover();
+	assert.equal((await f.send("First prompt"))?.stopReason, "stop");
+	const fork = f.branch.getLeafId()!;
+	assert.equal((await f.send("Second prompt"))?.stopReason, "stop");
+	const tip = f.branch.getLeafId()!;
+	await navigate(f, fork);
+	let release!: (value: unknown) => void;
+	f.setStartupDelay(new Promise((resolve) => (release = resolve)));
+	const pending = f.discover();
+	await Promise.resolve();
+	await navigate(f, tip);
+	const bindings = () =>
+		f.branch
+			.getBranch()
+			.filter((e: any) => e.type === "custom" && e.customType === "poly-claude-acp-binding").length;
+	const before = { bindings: bindings(), requests: f.requests.length, closes: f.closes() };
+	release(undefined);
+	await pending;
+	assert.equal(f.requests.length, before.requests, "the stale start opens no native session");
+	assert.equal(bindings(), before.bindings, "the stale start saves no binding on the new branch");
+	assert.equal(f.closes(), before.closes + 1, "the stale runtime is closed");
+	assert.equal(await f.send("Prompt after navigating"), undefined);
+	assert.match(f.notices.at(-1)!, /^The branch changed, and Claude Code's native conversation/);
+});
+
+test("ACP starts a fresh native session after navigating to before it existed", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	f.codex("Pi-only turn", "Pi-only answer");
+	const fork = f.branch.getLeafId()!;
+	await f.discover();
+	assert.equal((await f.send("Prompt on the branch you leave"))?.stopReason, "stop");
+	await navigate(f, fork);
+	assert.equal((await f.send("New direction"))?.stopReason, "stop");
+	const count = (method: string) => f.requests.filter((r) => r.method === method).length;
+	assert.equal(count("session/new"), 2);
+	assert.equal(count("session/load"), 0);
+	const sent = f.requests.findLast((r) => r.method === "session/prompt")!.params.prompt[0].text;
+	assert.doesNotMatch(sent, /branch you leave/);
+});
+
+test("tree navigation discards a prompt accepted before it", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	await f.discover();
+	await f.fire("input", { source: "interactive", text: "Accepted before navigation" });
+	await f.fire("session_tree", { oldLeafId: null, newLeafId: null });
+	const configured = f.providers.get("claude-acp");
+	const model = { ...configured.models[0], provider: "claude-acp", api: "claude-acp" };
+	assert.throws(
+		() => configured.streamSimple(model, normalizeContext({ messages: [] })),
+		/No new prompt is available/,
+	);
+});
 
 for (const provider of ["claude-acp", "codex-acp", "antigravity-acp"])
 	test(`${provider} compaction without a branch handoff cancels before opening a checkpoint dialog`, async (t) => {
@@ -418,17 +603,98 @@ for (const [name, providerId] of [
 	});
 }
 
-test("catch-up policy defaults for old profiles and rejects non-boolean settings", async (t) => {
+test("catch-up policy asks by default, keeps explicit settings and rejects other values", async (t) => {
 	const f = await switchingFixture(t, "claude-acp");
-	const old = { ...f.policy };
+	assert.deepEqual(defaultPolicy().context, { catchUp: "ask" });
+	const old: any = { ...f.policy };
 	delete old.context;
 	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(old));
-	assert.deepEqual(loadPolicy(f.profile).context, { catchUp: true });
+	assert.deepEqual(loadPolicy(f.profile).context, { catchUp: "ask" });
+	for (const catchUp of [true, false, "ask"]) {
+		writeFileSync(join(f.profile, "poly.json"), JSON.stringify({ ...old, context: { catchUp } }));
+		assert.deepEqual(loadPolicy(f.profile).context, { catchUp });
+	}
 	writeFileSync(
 		join(f.profile, "poly.json"),
 		JSON.stringify({ ...old, context: { catchUp: "yes" } }),
 	);
-	assert.throws(() => loadPolicy(f.profile), /context.catchUp must be boolean/);
+	assert.throws(() => loadPolicy(f.profile), /context.catchUp must be true, false or "ask"/);
+});
+
+async function askingFixture(t: TestContext) {
+	const f = await switchingFixture(t, "claude-acp");
+	writeFileSync(
+		join(f.profile, "poly.json"),
+		JSON.stringify({ ...f.policy, context: { catchUp: "ask" } }),
+	);
+	return f;
+}
+const CATCH_UP_QUESTION = "Share earlier turns with Claude Code?";
+const lastPrompt = (f: Awaited<ReturnType<typeof switchingFixture>>) =>
+	f.requests.findLast((r) => r.method === "session/prompt")!.params.prompt[0].text;
+
+test("ACP catch-up asks once per runtime and sends only typed text when declined", async (t) => {
+	const f = await askingFixture(t);
+	f.codex("EARLIER_REQUEST", "Earlier answer");
+	await f.discover();
+	f.setApproval(false);
+	assert.equal((await f.send("Typed prompt"))?.stopReason, "stop");
+	assert.equal(lastPrompt(f), "Typed prompt");
+	assert.deepEqual(f.confirmations, [CATCH_UP_QUESTION]);
+	f.setApproval(true);
+	f.codex("LATER_REQUEST", "Later answer");
+	await f.send("Second prompt");
+	assert.equal(lastPrompt(f), "Second prompt");
+	assert.deepEqual(f.confirmations, [CATCH_UP_QUESTION], "a recorded choice is not asked again");
+});
+
+test("ACP catch-up shares after an opt-in and stops after it is withdrawn", async (t) => {
+	const f = await askingFixture(t);
+	f.codex("EARLIER_REQUEST", "Earlier answer");
+	await f.discover();
+	await f.send("Typed prompt");
+	assert.match(lastPrompt(f), /EARLIER_REQUEST/);
+	f.codex("LATER_REQUEST", "Later answer");
+	await f.commands.get("poly-catch-up").handler("off", f.context);
+	assert.ok(f.notices.includes("Catch-up to Claude Code is off in this branch."));
+	await f.send("After withdrawal");
+	assert.equal(lastPrompt(f), "After withdrawal");
+	await f.commands.get("poly-catch-up").handler("", f.context);
+	assert.match(f.notices.at(-1)!, /Catch-up to Claude Code is off in this branch/);
+});
+
+test("ACP catch-up does not ask before a first prompt with no earlier turns", async (t) => {
+	const f = await askingFixture(t);
+	await f.discover();
+	await f.send("First prompt");
+	assert.equal(lastPrompt(f), "First prompt");
+	assert.deepEqual(f.confirmations, []);
+});
+
+test("ACP catch-up without a UI sends only the typed text and records no choice", async (t) => {
+	const f = await askingFixture(t);
+	f.codex("EARLIER_REQUEST", "Earlier answer");
+	await f.discover();
+	f.context.hasUI = false;
+	assert.equal((await f.send("Generated prompt", "rpc"))?.stopReason, "stop");
+	assert.equal(lastPrompt(f), "Generated prompt");
+	assert.deepEqual(f.confirmations, []);
+	assert.ok(
+		!f.branch
+			.getBranch()
+			.some((entry) => entry.type === "custom" && entry.customType === "poly-catch-up"),
+	);
+});
+
+test("an explicit catch-up setting applies to every runtime without asking", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	f.codex("EARLIER_REQUEST", "Earlier answer");
+	await f.discover();
+	await f.send("Typed prompt");
+	assert.match(lastPrompt(f), /EARLIER_REQUEST/);
+	assert.deepEqual(f.confirmations, []);
+	await f.commands.get("poly-catch-up").handler("off", f.context);
+	assert.match(f.notices.at(-1)!, /context.catchUp is true in poly.json/);
 });
 
 for (const [name, providerId] of [
@@ -824,9 +1090,13 @@ for (const variant of [
 			assert.ok(existsSync(result), "A settled turn must write its delegate answer");
 			assert.equal(readFileSync(result, "utf8"), "Final answer\nSecond block");
 			assert.equal(statSync(result).mode & 0o777, 0o600);
-			f.assistant("openai-codex", "Replacement answer");
+			f.assistant("openai-codex", "Later answer typed in the child pane");
 			await f.fire("agent_settled");
-			assert.equal(readFileSync(result, "utf8"), "Replacement answer");
+			assert.equal(
+				readFileSync(result, "utf8"),
+				"Final answer\nSecond block",
+				"Later turns cannot replace the submitted task's answer",
+			);
 		} else if (variant === "symlink") assert.equal(readFileSync(outside, "utf8"), "unchanged");
 		else if (variant === "symlink-directory")
 			assert.deepEqual(
@@ -1371,6 +1641,7 @@ console.log(JSON.stringify({result:{agent:{agent:args[2]==='w9:p4'?'other':'pi',
 			resultPath,
 			parent: "w1:p1",
 			startedAt: new Date().toISOString(),
+			server: createHash("sha256").update(process.env.HERDR_SOCKET_PATH!).digest("hex"),
 			...extra,
 		};
 		writeFileSync(join(directory, "record.json"), JSON.stringify(data));
@@ -1406,6 +1677,8 @@ test("parent quit skips finished, old, other-parent and non-Poly delegates", asy
 	f.record({ startedAt: "2000-01-01T00:00:00Z" });
 	f.record();
 	f.record({ startedAt: undefined });
+	f.record({ server: "0".repeat(64) });
+	f.record({ server: undefined });
 	await f.fire("session_shutdown", { reason: "quit" });
 	assert.deepEqual(f.calls(), [["agent", "get", "w9:p4"]]);
 	assert.equal(

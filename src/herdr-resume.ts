@@ -93,36 +93,123 @@ export function delegateResultFromLaunch(env: NodeJS.ProcessEnv = process.env): 
 		: undefined;
 }
 
+export type DelegateOutcome = {
+	status: "failed" | "canceled" | "incomplete";
+	reason: "error" | "aborted" | "length" | "toolUse" | "no-answer" | "empty";
+};
+
+/** The outcome file sits beside result.txt and reports a settled turn that produced no answer. */
+export function delegateOutcomePath(result: string): string {
+	return join(dirname(result), "outcome.json");
+}
+
+export function readDelegateOutcome(file: string): DelegateOutcome | undefined {
+	try {
+		const value = JSON.parse(readFileSync(file, "utf8"));
+		const statuses = ["failed", "canceled", "incomplete"];
+		const reasons = ["error", "aborted", "length", "toolUse", "no-answer", "empty"];
+		if (statuses.includes(value?.status) && reasons.includes(value?.reason))
+			return { status: value.status, reason: value.reason };
+	} catch {
+		/* A missing or unreadable outcome is not a settled failure. */
+	}
+}
+
+type BranchEntry = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>[number];
+
+/**
+ * The delegate's answer is the latest assistant text, only when that turn ended normally. A run
+ * that was aborted or whose retry was canceled is canceled, although its last message says "error".
+ */
+export function settledDelegateTurn(
+	branch: BranchEntry[],
+	aborted = false,
+): { answer: string } | DelegateOutcome | undefined {
+	const turn = lastDelegateTurn(branch);
+	if (turn && !("answer" in turn) && (aborted || retryCanceled(branch)))
+		return { status: "canceled", reason: "aborted" };
+	return turn;
+}
+
+/**
+ * Before Pi waits to retry a failed attempt, it omits that attempt from model context. A retry
+ * that ran replaces it as the last message, and Pi omits nothing when retries run out, so an omitted
+ * last message means the retry was canceled. Escape calls abortRetry(), which leaves
+ * agent_settled.aborted false.
+ */
+function retryCanceled(branch: BranchEntry[]): boolean {
+	const last = branch.findLast((entry) => entry.type === "message");
+	return branch.some(
+		(entry) =>
+			entry.type === "context_edit" && entry.replacement === null && entry.targetId === last?.id,
+	);
+}
+
+function lastDelegateTurn(branch: BranchEntry[]): { answer: string } | DelegateOutcome | undefined {
+	const last = branch.findLast((entry) => entry.type === "message");
+	if (last?.type !== "message") return;
+	const message = last.message;
+	if (message.role !== "assistant") return { status: "incomplete", reason: "no-answer" };
+	if (message.stopReason === "error") return { status: "failed", reason: "error" };
+	if (message.stopReason === "aborted") return { status: "canceled", reason: "aborted" };
+	if (message.stopReason === "length" || message.stopReason === "toolUse")
+		return { status: "incomplete", reason: message.stopReason };
+	const answer = message.content
+		.filter((block) => block.type === "text")
+		.map((block) => block.text)
+		.join("\n");
+	return answer.trim() ? { answer } : { status: "incomplete", reason: "empty" };
+}
+
+function writeDelegateFile(profile: string, file: string, text: string): void {
+	const temporary = join(dirname(file), `.result-${randomUUID()}.tmp`);
+	try {
+		writeFileSync(temporary, text, { mode: 0o600, flag: "wx" });
+		checkedDelegatePath(profile, file);
+		renameSync(temporary, file);
+	} finally {
+		rmSync(temporary, { force: true });
+	}
+}
+
+/**
+ * The first successful answer belongs to the submitted task; later turns in the child pane do not
+ * replace it. Until then, each settled turn without an answer records why, so wait can stop early.
+ */
 export function registerDelegateResult(pi: ExtensionAPI, profile: string): void {
 	const requested = delegateResultFromLaunch();
 	if (!requested) return;
-	pi.on("agent_settled", async (_event, context) => {
-		let temporary: string | undefined;
+	const paths = () => {
+		const result = checkedDelegatePath(profile, requested);
+		return { result, outcome: checkedDelegatePath(profile, delegateOutcomePath(result)) };
+	};
+	pi.on("agent_start", (_event, context) => {
 		try {
-			const file = checkedDelegatePath(profile, requested);
-			const last = context.sessionManager.getBranch().findLast((entry) => entry.type === "message");
-			if (
-				last?.type !== "message" ||
-				last.message.role !== "assistant" ||
-				last.message.stopReason !== "stop"
-			)
-				return;
-			const text = last.message.content
-				.filter((block) => block.type === "text")
-				.map((block) => block.text)
-				.join("\n");
-			if (!text.trim()) return;
-			temporary = join(dirname(file), `.result-${randomUUID()}.tmp`);
-			writeFileSync(temporary, text, { mode: 0o600, flag: "wx" });
-			checkedDelegatePath(profile, requested);
-			renameSync(temporary, file);
+			const { result, outcome } = paths();
+			// A new attempt is running, so an earlier failure no longer describes the task.
+			if (!existsSync(result)) rmSync(outcome, { force: true });
+		} catch {
+			context.ui.notify(
+				"Delegate outcome could not be reset in its approved directory.",
+				"warning",
+			);
+		}
+	});
+	pi.on("agent_settled", async (event, context) => {
+		try {
+			const { result, outcome } = paths();
+			if (existsSync(result)) return;
+			const settled = settledDelegateTurn(context.sessionManager.getBranch(), event.aborted);
+			if (!settled) return;
+			if ("answer" in settled) {
+				writeDelegateFile(profile, result, settled.answer);
+				rmSync(outcome, { force: true });
+			} else writeDelegateFile(profile, outcome, JSON.stringify(settled) + "\n");
 		} catch {
 			context.ui.notify(
 				"Delegate answer could not be written to its approved result file.",
 				"warning",
 			);
-		} finally {
-			if (temporary) rmSync(temporary, { force: true });
 		}
 	});
 }
@@ -154,25 +241,36 @@ export function permissionLevel(provider: string, mode?: string): PermissionLeve
 	return MODE_LEVELS.get(provider)?.get(mode || "") ?? "ask";
 }
 
-// Pane IDs are local to a Herdr server; the socket hash prevents cross-server collisions.
+/** Pane IDs are local to a Herdr server, so the socket path's hash identifies the server. */
+export function herdrServerId(socket = process.env.HERDR_SOCKET_PATH): string {
+	return createHash("sha256")
+		.update(socket || "")
+		.digest("hex");
+}
+
 function paneStatePath(profile: string, pane: string): string {
 	if (!/^w[0-9]+:p[0-9]+$/.test(pane)) throw new Error("Invalid parent pane identity");
 	return checkedDelegatePath(
 		profile,
-		join(
-			profile,
-			"delegates",
-			`pane-${createHash("sha256")
-				.update(process.env.HERDR_SOCKET_PATH || "")
-				.digest("hex")}-${pane.replace(":", "-")}.json`,
-		),
+		join(profile, "delegates", `pane-${herdrServerId()}-${pane.replace(":", "-")}.json`),
 	);
 }
 
-export function parentPermissionLevel(profile: string, pane: string): PermissionLevel {
+/**
+ * A caller outside Poly has no pane state and keeps the "full" startup ceiling. A managed Poly
+ * parent always publishes its state, so missing state there means the write failed.
+ */
+export function parentPermissionLevel(
+	profile: string,
+	pane: string,
+	managedParent = false,
+): PermissionLevel {
 	try {
 		const file = paneStatePath(profile, pane);
-		if (!existsSync(file)) return "full";
+		if (!existsSync(file)) {
+			if (managedParent) throw new Error("Missing managed parent state");
+			return "full";
+		}
 		const state = JSON.parse(readFileSync(file, "utf8"));
 		if (
 			!Number.isSafeInteger(state.pid) ||
@@ -280,7 +378,15 @@ export type DelegateRecord = {
 	model: string;
 	resultPath: string;
 	ceiling?: PermissionLevel;
+	/** Hash of the Herdr socket path; records from before v0.18.1 have none. */
+	server?: string;
 };
+
+/** "this" or "other" Herdr server, or "unknown" for a record without a server binding. */
+export function delegateServer(record: DelegateRecord): "this" | "other" | "unknown" {
+	if (!record.server) return "unknown";
+	return record.server === herdrServerId() ? "this" : "other";
+}
 
 export async function herdr(args: string[], startup = false, timeout = 5000): Promise<any> {
 	try {
@@ -356,6 +462,11 @@ function validateDelegateMetadata(record: DelegateRecord): void {
 		(typeof record.startedAt !== "string" || !Number.isFinite(Date.parse(record.startedAt)))
 	)
 		throw new Error("Invalid start time");
+	if (
+		record.server !== undefined &&
+		(typeof record.server !== "string" || !/^[0-9a-f]{64}$/.test(record.server))
+	)
+		throw new Error("Invalid server");
 }
 
 export function delegateRecords(profile: string): DelegateRecord[] {
@@ -385,6 +496,16 @@ export async function cancelDelegate(profile: string, id: string, timeout = 5000
 	if (finished()) {
 		return reportFinished();
 	}
+	// A pane ID names a pane only on its own server; never close one that may be someone else's.
+	const server = delegateServer(record);
+	if (server === "unknown")
+		throw new DelegateError(
+			`Delegate ${id} has no Herdr server binding, so pane ${record.pane} may belong to another server. Close it in Herdr yourself; nothing was canceled.`,
+		);
+	if (server === "other")
+		throw new DelegateError(
+			`Delegate ${id} belongs to another Herdr server; cancel it from a pane on that server. Nothing was canceled.`,
+		);
 	const agent = (await herdr(["agent", "get", record.pane], false, timeout))?.agent;
 	if (!["pi", "poly"].includes(agent?.agent))
 		throw new DelegateError(
@@ -410,7 +531,10 @@ export function registerDelegateCleanup(pi: ExtensionAPI, profile: string): void
 		if (event.reason !== "quit") return;
 		try {
 			const children = delegateRecords(profile).filter(
-				(record) => record.parent === pane && Date.parse(record.startedAt || "") > started,
+				(record) =>
+					record.parent === pane &&
+					delegateServer(record) === "this" &&
+					Date.parse(record.startedAt || "") > started,
 			);
 			const outcomes = await Promise.allSettled(
 				children.map((record) => cancelDelegate(profile, record.id, 500)),

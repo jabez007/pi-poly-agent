@@ -1,5 +1,24 @@
 # Roadmap
 
+## v0.18.1
+
+A delegated turn that ends without an answer, through an error, cancellation, a length or turn limit, a refusal or an empty reply, now writes `outcome.json` beside the record.
+`poly delegate wait` reports it and exits with code 3 instead of waiting for its timeout, and `list` shows the outcome.
+The first successful answer is kept; later turns in the child pane no longer replace `result.txt`.
+Claude ACP refusals and turn-request limits are errors instead of successful stops.
+
+Handoffs and ACP native-session bindings follow `/tree` navigation.
+After navigation to another branch, an ACP runtime refuses the next prompt until you choose a fresh native session or keep the saved one, so turns from the branch you left are not mixed in.
+An invalid saved handoff is skipped with a notice instead of hiding earlier valid ones.
+
+New profiles set `context.catchUp` to `"ask"`: Poly asks once per branch and runtime before sending earlier turns, and `/poly-catch-up on|off` changes the choice.
+Existing profiles keep their configured value.
+
+Delegate records store a hash of their Herdr server.
+`cancel` and quit cleanup act only on records from the current server; `cancel` refuses older records without a server binding.
+A Poly parent whose pane permission state is missing no longer delegates under the `full` ceiling.
+CI installs the packed package globally and in a project, and upgrades a kept profile from the published release.
+
 ## v0.18.0
 
 The [ecosystem integration record](ecosystem-orchestration.md) describes optional pi-subagents composition, runtime capability metadata, read-only Codex execution, workflow examples, and qualification limits.

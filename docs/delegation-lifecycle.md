@@ -16,21 +16,26 @@ It waits for Poly readiness before submitting one unchanged task argument.
 A blocked startup or failed pane command submits no task. Retained records and the pane permit inspection.
 `list` reports record identity, parent, start time, result presence, and the observed Herdr state.
 `wait` treats the atomically written `result.txt` as completion, rather than an idle pane.
+A settled turn without an answer writes `outcome.json`, and `wait` reports it with exit code 3 instead of waiting for the timeout.
 These behaviors are covered by [CLI tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/poly-bin.test.ts).
 
 Result capture now requires the latest conversation message to be an assistant response with `stopReason: "stop"` and nonempty text.
 Errors, aborts, tool-use intermediates, truncated responses, empty output, and an earlier answer followed by a pending user request do not publish a new answer.
+ACP refusals and turn request limits end the Pi turn as errors rather than normal stops.
+The first answer is kept; later turns typed into the child pane do not replace it.
 [Completion regression tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/delegate-completion.test.ts) failed on the old implementation and pass with this rule.
 The file contains assistant text only, not thinking or tool-output bodies. A successful turn does not prove task acceptance or review approval.
 
-Cancellation validates that the recorded pane still runs Pi or Poly before closing it.
+Cancellation requires a record from the current Herdr server, then validates that the recorded pane still runs Pi or Poly before closing it.
+Records without a server binding stay listed but are never closed by Poly.
 It leaves finished panes open, preserves records and worktrees, and refuses a pane now owned by another agent.
 Parent `/quit` attempts bounded cancellation of that parent's recent unfinished children.
 Reloads, session switches, and turn aborts preserve interactive children.
 Forced termination may skip cleanup. See [Herdr guidance](herdr.md).
 
-Legacy records remain readable. There is no durable failure state or resumable submission queue for standalone delegates.
-If a native turn fails without producing an answer, `wait` reaches its retryable timeout and reports the observed pane state.
+Legacy records remain readable. There is no resumable submission queue for standalone delegates.
+If a child's turn settles without an answer, it writes `outcome.json`, and `wait` reports the status and reason and exits with code 3.
+If the child never settles, for example because its Pi process was killed, `wait` reaches its retryable timeout, reports the observed pane state and exits with code 2.
 A missing pane is not successful completion. Inspect the pane or record and explicitly retry or start a new child.
 There is no standalone concurrency cap. Use pi-subagents' configured concurrency and spawn budgets for workflow fanout.
 

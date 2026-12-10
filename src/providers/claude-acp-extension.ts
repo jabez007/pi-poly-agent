@@ -20,6 +20,7 @@ import {
 import {
 	AcpRuntimeError,
 	AcpSession,
+	AcpStartupCanceled,
 	officialAcpFactory,
 	GOOGLE_ACP_RUNTIME,
 	configuredAcpRuntime,
@@ -30,6 +31,7 @@ import { CLAUDE_ACP_RUNTIME } from "./claude-acp.ts";
 import { CODEX_ACP_RUNTIME } from "./codex-acp.ts";
 import { directPrompts } from "./direct-input.ts";
 import { acpStream } from "./stream.ts";
+import { catchUpAllowed } from "../catch-up.ts";
 
 export function registerClaudeAcp(
 	pi: ExtensionAPI,
@@ -84,6 +86,36 @@ export function registerCodexAcp(
 	registerAcp(pi, profile, CODEX_ACP_RUNTIME, input, factory);
 }
 
+/** User-facing names, session binding types and provider metadata of the built-in ACP runtimes. */
+const BUILTIN_ACP = {
+	[CLAUDE_ACP_PROVIDER]: {
+		name: "Claude Code",
+		activation: "claude",
+		binding: "poly-claude-acp-binding",
+		title: "Claude Code via ACP",
+		url: "acp://claude-code",
+	},
+	[ACP_PROVIDER]: {
+		name: "Antigravity",
+		activation: "google",
+		binding: "poly-acp-binding",
+		title: "Google Gemini via official ACP",
+		url: "acp://official-runtime",
+	},
+	[CODEX_ACP_PROVIDER]: {
+		name: "Codex",
+		activation: "codex",
+		binding: "poly-codex-acp-binding",
+		title: "Codex via ACP",
+		url: "acp://codex",
+	},
+} as const;
+
+/** The runtime name Poly shows for an ACP provider, such as "Claude Code" or a configured agent ID. */
+export function acpRuntimeName(provider: string): string {
+	return BUILTIN_ACP[provider as keyof typeof BUILTIN_ACP]?.name ?? provider.replace(/^acp-/, "");
+}
+
 // Native runtimes share Pi's prompt tracking and saved-binding path.
 function registerAcp(
 	pi: ExtensionAPI,
@@ -94,29 +126,6 @@ function registerAcp(
 	agentId?: string,
 ) {
 	const provider = runtime.provider;
-	const definition = {
-		[CLAUDE_ACP_PROVIDER]: {
-			name: "Claude Code",
-			activation: "claude",
-			binding: "poly-claude-acp-binding",
-			title: "Claude Code via ACP",
-			url: "acp://claude-code",
-		},
-		[ACP_PROVIDER]: {
-			name: "Antigravity",
-			activation: "google",
-			binding: "poly-acp-binding",
-			title: "Google Gemini via official ACP",
-			url: "acp://official-runtime",
-		},
-		[CODEX_ACP_PROVIDER]: {
-			name: "Codex",
-			activation: "codex",
-			binding: "poly-codex-acp-binding",
-			title: "Codex via ACP",
-			url: "acp://codex",
-		},
-	} as const;
 	const {
 		name,
 		activation,
@@ -131,10 +140,14 @@ function registerAcp(
 				title: `${agentId} via ACP`,
 				url: `acp://local/${agentId}`,
 			}
-		: definition[provider as keyof typeof definition];
+		: BUILTIN_ACP[provider as keyof typeof BUILTIN_ACP];
 	let session: AcpSession | undefined;
 	let context: ExtensionContext | undefined;
 	let binding: { sessionId: string; cwd: string } | undefined;
+	// Set after tree navigation while a saved native conversation exists on the new branch.
+	let diverged = false;
+	// Decided while preparing each prompt, then used once by the stream that sends it.
+	let shareHistory = false;
 	let models = rememberedAcpModels(profile, provider);
 	const placeholder = [{ id: "activation-required", name: `${name} ACP [off or undiscovered]` }];
 	const check = (ctx: ExtensionContext) =>
@@ -156,9 +169,11 @@ function registerAcp(
 			assertInvocationEnvironment(provider, options);
 			assertRequest(provider, loadPolicy(profile), true);
 			const prompt = input.consume(provider);
+			const enabled = shareHistory;
+			shareHistory = false;
 			if (!session) throw new Error(`Run /${runtime.discoveryCommand} first`);
 			return acpStream(session, model, transcript, options, prompt, {
-				enabled: loadPolicy(profile).context?.catchUp,
+				enabled,
 				report: (message) => context?.ui.notify(message, "info"),
 			});
 		},
@@ -209,27 +224,44 @@ function registerAcp(
 	): Promise<RememberedAcpModel[] | undefined> {
 		context = ctx;
 		if (!allowed(ctx)) return;
+		let current: AcpSession | undefined;
 		try {
 			if (!allowed(ctx)) return;
 			session?.close();
 			binding ??= savedBinding(ctx, bindingType);
-			session = createSession(ctx);
-			models = await session.discover(fresh);
+			current = session = createSession(ctx);
+			const found = await current.discover(fresh);
+			// Tree navigation or a newer start replaced this session; leave their state alone.
+			if (session !== current) return;
+			models = found;
 			if (!models.length) throw new Error("No models discovered");
+			// Only a started session settles the branch choice; a failed start must keep refusing prompts.
+			diverged = false;
 			pi.registerProvider(provider, configure(models));
 			if (!rememberAcpModels(profile, provider, models))
 				ctx.ui.notify("Models discovered but could not be remembered in this profile.", "warning");
 			return models;
 		} catch (error) {
-			session?.close();
-			session = undefined;
-			ctx.ui.notify(
-				error instanceof AcpRuntimeError
-					? error.message
-					: "ACP startup failed. Prompt not sent. Check poly.json, the runtime path and native login.",
-				"error",
-			);
+			startFailed(ctx, error, current);
 		}
+	}
+
+	function startFailed(ctx: ExtensionContext, error: unknown, current: AcpSession | undefined) {
+		if (error instanceof AcpStartupCanceled || (current && session !== current)) {
+			ctx.ui.notify(
+				`Stopped starting ${name} because the session changed. Nothing was sent.`,
+				"info",
+			);
+			return;
+		}
+		session?.close();
+		session = undefined;
+		ctx.ui.notify(
+			error instanceof AcpRuntimeError
+				? error.message
+				: "ACP startup failed. Prompt not sent. Check poly.json, the runtime path and native login.",
+			"error",
+		);
 	}
 
 	function selected(id: string | undefined, ctx: ExtensionContext): boolean {
@@ -244,10 +276,34 @@ function registerAcp(
 	input.prepare(provider, (ctx) => {
 		context = ctx;
 		if (!allowed(ctx)) return false;
+		if (diverged) {
+			const command = `/${runtime.discoveryCommand}`;
+			ctx.ui.notify(
+				`The branch changed, and ${name}'s native conversation may include turns from the branch you left. Run ${command} new for a fresh native session, or ${command} to keep the saved one. Prompt not sent.`,
+				"warning",
+			);
+			return false;
+		}
 		const id = ctx.model?.id;
-		if (session?.initialized) return selected(id, ctx);
-		return start(ctx).then((found) => !!found && selected(id, ctx));
+		if (session?.initialized) return decideCatchUp(ctx, selected(id, ctx));
+		return start(ctx).then((found) => decideCatchUp(ctx, !!found && selected(id, ctx)));
 	});
+
+	/** Runs after the session is ready, so a refused startup never asks about sharing. */
+	function decideCatchUp(ctx: ExtensionContext, ready: boolean): boolean | Promise<boolean> {
+		shareHistory = false;
+		if (!ready) return false;
+		const setting = loadPolicy(profile).context?.catchUp ?? "ask";
+		const share = catchUpAllowed(pi, ctx, provider, name, setting);
+		if (typeof share === "boolean") {
+			shareHistory = share;
+			return true;
+		}
+		return share.then((value) => {
+			shareHistory = value;
+			return true;
+		});
+	}
 	if (!agentId)
 		pi.registerCommand(runtime.discoveryCommand, {
 			description: `Explicitly start ${name} ACP and discover its models`,
@@ -264,6 +320,15 @@ function registerAcp(
 		for (const entry of ctx.sessionManager.getBranch())
 			if (entry.type === "custom" && entry.customType === bindingType)
 				binding = entry.data as typeof binding;
+	});
+	// The native runtime cannot rewind, so the old conversation must not silently continue here.
+	pi.on("session_tree", (event, ctx) => {
+		if (event.newLeafId === event.oldLeafId) return;
+		context = ctx;
+		session?.close();
+		session = undefined;
+		binding = savedBinding(ctx, bindingType);
+		diverged = !!binding;
 	});
 	pi.on("session_shutdown", () => session?.close());
 	return { check, session: () => session, start };

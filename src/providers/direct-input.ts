@@ -33,6 +33,7 @@ export function directPrompts(pi: ExtensionAPI) {
 	pi.on("agent_settled", clear);
 	pi.on("model_select", clear);
 	pi.on("session_start", clear);
+	pi.on("session_tree", clear);
 	pi.on("session_shutdown", clear);
 	const require = (provider: string): string => {
 		if (pending?.provider !== provider)

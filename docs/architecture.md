@@ -114,11 +114,12 @@ Only this command sends terminal input; [`src/herdr.ts`](../src/herdr.ts) remain
 Records live in `<profile>/delegates/<id>/record.json`, with settled answers in `result.txt`.
 [`src/herdr-resume.ts`](../src/herdr-resume.ts) shares path validation and registers result capture on `agent_settled`.
 The launcher passes the absolute result path as `PI_POLY_DELEGATE_RESULT`, alongside its existing parent-PID provenance.
-Result capture selects the last assistant message and joins its text blocks without thinking or tool calls.
+Result capture writes the first answer: the latest message after a settled turn, when it is an assistant message that stopped normally with nonempty text, joined from its text blocks without thinking or tool calls.
+A settled turn without an answer writes `outcome.json` with a `failed`, `canceled` or `incomplete` status.
 The resume command drops the result flag, so restored panes do not write delegate answers.
-`wait` observes the result file rather than Herdr idle state.
+`wait` observes the result and outcome files rather than Herdr idle state, and exits with code 3 on an outcome.
 `list` reads safe records, including older records without parent or start-time fields, and reports unavailable Herdr states per record.
-`cancel` verifies the recorded pane runs `pi` or `poly`, then closes it unless a result already exists.
+`cancel` refuses records from another Herdr server or without a server hash, verifies the recorded pane runs `pi` or `poly`, then closes it unless a result already exists.
 It does not remove the worktree, delegate record or answer file.
 Parent quit attempts cancellation through the shared validated-record logic in `src/herdr-resume.ts`.
 It selects unfinished children of this pane started after the Pi process began.

@@ -28,7 +28,7 @@ Edit `poly.json` in your profile, `~/.poly/agent/poly.json` by default:
 	"acpAgents": {},
 	"kimiApiKey": false,
 	"zaiCodingPlan": false,
-	"context": { "catchUp": true },
+	"context": { "catchUp": "ask" },
 	"execution": { "codexReadOnly": false },
 	"memory": { "enabled": false, "sharedWings": [], "contextBudget": 12000 }
 }
@@ -83,7 +83,17 @@ The discovery commands remain available, including their `new` argument for expl
 If `session/load` fails or is unavailable, Poly reports the relevant discovery command with `new`.
 Pi history and saved handoffs remain available.
 
-By default, ACP catch-up sends earlier turns in the current Pi branch to Claude, Codex or Gemini as part of your prompt, and you can turn it off with `context.catchUp: false`.
+ACP catch-up adds earlier turns in the current Pi branch to your prompt for Claude, Codex, Gemini or a configured agent.
+`context.catchUp` decides when it runs:
+
+- `"ask"`, the default for new profiles and for profiles without `context.catchUp`, asks before the first prompt to each runtime on a branch that already has turns, even if that runtime saw them already. Poly records the answer for that runtime on that branch and does not ask again there. Closing the dialog records No. Without a UI, Poly can't ask. It applies a choice already recorded for that runtime on the branch, and otherwise sends only your text and records nothing.
+- `true` sends catch-up to every ACP runtime without asking.
+- `false` never sends it.
+
+Profiles created from v0.8.0 through v0.18.0 have `"catchUp": true` in `poly.json`; change it to `"ask"` to choose for each runtime.
+An older profile without the setting sent catch-up before v0.18.1 and now asks.
+With `"ask"`, `/poly-catch-up` shows the choice for the current runtime, and `/poly-catch-up on` or `/poly-catch-up off` changes it.
+A choice does not erase what a native runtime already received.
 The labelled history block is limited to 16,000 UTF-8 bytes, including labels and omission counts.
 It includes user and assistant text and tool-call names.
 It excludes system prompts, thinking, images, tool output bodies and Poly custom entries.
@@ -125,6 +135,14 @@ That text can enter the next ACP model's bounded catch-up when catch-up is enabl
 Metadata-only navigation needs no review.
 Native Pi models keep Pi's branch summarizer.
 The Claude bridge refuses summarized navigation; it can navigate without a summary.
+
+After any `/tree` navigation, `/handoff-use` and `/memory-save` use the handoff saved on the new branch, and a prompt accepted before navigation is discarded.
+A native ACP runtime cannot rewind its conversation, so Poly closes the live ACP session.
+If the new branch has no saved ACP binding, the next prompt starts a fresh native session, and catch-up, when enabled, sends the new branch's history.
+If the new branch has a saved binding, that native conversation may include turns from the branch you left.
+The next prompt is not sent until you run the discovery command with `new` for a fresh native session, or without it to keep the saved conversation.
+If that command fails to start the runtime, prompts stay refused until a later run succeeds.
+Navigating with `/tree` while that command is still starting the runtime stops the start without saving the abandoned session's binding or sending a prompt; run the command again on the new branch.
 
 The Pi thinking selector is not mapped to ACP reasoning effort; the native runtime keeps its own reasoning configuration.
 
