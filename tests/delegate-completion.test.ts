@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { registerDelegateResult } from "../src/herdr-resume.ts";
 
 function completionFixture(t: TestContext) {
@@ -42,6 +43,7 @@ function completionFixture(t: TestContext) {
 	const user = (text: string) =>
 		branch.push({ type: "message", message: { role: "user", content: text } });
 	return {
+		branch,
 		result,
 		outcome,
 		assistant,
@@ -77,16 +79,42 @@ for (const reason of [...Object.keys(OUTCOMES), "stop"]) {
 	});
 }
 
-test("delegate completion records a cancel during retry backoff as canceled", async (t) => {
+test("delegate completion records an aborted run without an answer as canceled", async (t) => {
 	const f = completionFixture(t);
 	f.user("Task");
-	// Pi keeps the failed attempt in the branch when Escape cancels the retry that would replace it.
+	// Pi's abort() also cancels a pending retry, which leaves the failed attempt last.
 	f.assistant("", "error");
 	await f.settle(true);
 	assert.deepEqual(f.readOutcome(), OUTCOMES.aborted);
 	f.assistant("Answer", "stop");
 	await f.settle(true);
 	assert.equal(readFileSync(f.result, "utf8"), "Answer", "an answer is kept even when aborted");
+});
+
+/** The entries Pi 1.7.0 writes before it waits to retry: the failed attempt, then its omission. */
+function retryBackoffBranch(omitted: boolean) {
+	const session = SessionManager.inMemory("/tmp");
+	session.appendMessage({ role: "user", content: "Task", timestamp: 0 } as any);
+	const failed = session.appendMessage({
+		role: "assistant",
+		stopReason: "error",
+		content: [{ type: "text", text: "" }],
+	} as any);
+	if (omitted) session.appendContextEdit(failed, null);
+	return session.getBranch();
+}
+
+test("delegate completion records Escape during retry backoff as canceled", async (t) => {
+	// Escape calls abortRetry(), which settles with aborted: false.
+	for (const [omitted, expected] of [
+		[true, OUTCOMES.aborted],
+		[false, OUTCOMES.error],
+	] as const) {
+		const f = completionFixture(t);
+		f.branch.push(...retryBackoffBranch(omitted));
+		await f.settle(false);
+		assert.deepEqual(f.readOutcome(), expected);
+	}
 });
 
 test("delegate completion keeps the first successful answer for the submitted task", async (t) => {

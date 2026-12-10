@@ -119,16 +119,30 @@ type BranchEntry = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>[n
 
 /**
  * The delegate's answer is the latest assistant text, only when that turn ended normally. A run
- * that settled because it was aborted is canceled, whatever message it left: Pi keeps the failed
- * attempt in the branch when Escape cancels a retry, and that message says "error".
+ * that was aborted or whose retry was canceled is canceled, although its last message says "error".
  */
 export function settledDelegateTurn(
 	branch: BranchEntry[],
 	aborted = false,
 ): { answer: string } | DelegateOutcome | undefined {
 	const turn = lastDelegateTurn(branch);
-	if (turn && aborted && !("answer" in turn)) return { status: "canceled", reason: "aborted" };
+	if (turn && !("answer" in turn) && (aborted || retryCanceled(branch)))
+		return { status: "canceled", reason: "aborted" };
 	return turn;
+}
+
+/**
+ * Before Pi waits to retry a failed attempt, it omits that attempt from model context. A retry
+ * that ran replaces it as the last message, and Pi omits nothing when retries run out, so an omitted
+ * last message means the retry was canceled. Escape calls abortRetry(), which leaves
+ * agent_settled.aborted false.
+ */
+function retryCanceled(branch: BranchEntry[]): boolean {
+	const last = branch.findLast((entry) => entry.type === "message");
+	return branch.some(
+		(entry) =>
+			entry.type === "context_edit" && entry.replacement === null && entry.targetId === last?.id,
+	);
 }
 
 function lastDelegateTurn(branch: BranchEntry[]): { answer: string } | DelegateOutcome | undefined {
