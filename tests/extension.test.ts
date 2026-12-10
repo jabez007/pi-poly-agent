@@ -328,6 +328,29 @@ test("ACP refuses to continue a native conversation that followed the branch you
 	assert.equal(count("session/new"), 2);
 });
 
+test("a failed fresh ACP start keeps refusing the native conversation from the branch you left", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	await f.discover();
+	assert.equal((await f.send("First prompt"))?.stopReason, "stop");
+	const fork = f.branch.getLeafId()!;
+	assert.equal((await f.send("Second prompt"))?.stopReason, "stop");
+	await navigate(f, fork);
+	const count = (method: string) => f.requests.filter((r) => r.method === method).length;
+	const before = { load: count("session/load"), prompt: count("session/prompt") };
+	f.failNext("session/new");
+	await f.discover("new");
+	assert.equal(await f.send("Prompt on the earlier branch"), undefined);
+	assert.equal(count("session/load"), before.load, "the saved native conversation is not reopened");
+	assert.equal(
+		count("session/prompt"),
+		before.prompt,
+		"no prompt reaches the stale native session",
+	);
+	assert.match(f.notices.at(-1)!, /^The branch changed, and Claude Code's native conversation/);
+	await f.discover("new");
+	assert.equal((await f.send("Prompt on the earlier branch"))?.stopReason, "stop");
+});
+
 test("ACP starts a fresh native session after navigating to before it existed", async (t) => {
 	const f = await switchingFixture(t, "claude-acp");
 	f.codex("Pi-only turn", "Pi-only answer");

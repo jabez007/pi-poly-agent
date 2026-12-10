@@ -225,12 +225,13 @@ function registerAcp(
 		if (!allowed(ctx)) return;
 		try {
 			if (!allowed(ctx)) return;
-			diverged = false;
 			session?.close();
 			binding ??= savedBinding(ctx, bindingType);
 			session = createSession(ctx);
 			models = await session.discover(fresh);
 			if (!models.length) throw new Error("No models discovered");
+			// Only a started session settles the branch choice; a failed start must keep refusing prompts.
+			diverged = false;
 			pi.registerProvider(provider, configure(models));
 			if (!rememberAcpModels(profile, provider, models))
 				ctx.ui.notify("Models discovered but could not be remembered in this profile.", "warning");
