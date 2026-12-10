@@ -86,11 +86,12 @@ Pi history and saved handoffs remain available.
 ACP catch-up adds earlier turns in the current Pi branch to your prompt for Claude, Codex, Gemini or a configured agent.
 `context.catchUp` decides when it runs:
 
-- `"ask"`, the default for new profiles, asks before the first prompt to each runtime that follows earlier turns in the branch. Poly records the answer in the session for that runtime on that branch and does not ask again there. Without a UI, Poly can't ask. It applies a choice already recorded for that runtime on the branch, and otherwise sends only your text and records nothing.
+- `"ask"`, the default for new profiles and for profiles without `context.catchUp`, asks before the first prompt to each runtime that follows earlier turns in the branch. Poly records the answer in the session for that runtime on that branch and does not ask again there. Without a UI, Poly can't ask. It applies a choice already recorded for that runtime on the branch, and otherwise sends only your text and records nothing.
 - `true` sends catch-up to every ACP runtime without asking.
 - `false` never sends it.
 
-Profiles created before v0.18.1 have `"catchUp": true` in `poly.json`; change it to `"ask"` to choose for each runtime.
+Profiles created from v0.8.0 through v0.18.0 have `"catchUp": true` in `poly.json`; change it to `"ask"` to choose for each runtime.
+An older profile without the setting sent catch-up before v0.18.1 and now asks.
 With `"ask"`, `/poly-catch-up` shows the choice for the current runtime, and `/poly-catch-up on` or `/poly-catch-up off` changes it.
 A choice does not erase what a native runtime already received.
 The labelled history block is limited to 16,000 UTF-8 bytes, including labels and omission counts.
