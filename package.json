@@ -49,7 +49,8 @@
 		"lint": "eslint src scripts tests",
 		"docs:check": "node --import tsx scripts/check-docs.ts",
 		"format:check": "prettier --check .",
-		"check": "npm run typecheck && npm run lint && npm run format:check && npm test"
+		"check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+		"check:package": "sh scripts/check-package.sh"
 	},
 	"dependencies": {
 		"@agentclientprotocol/claude-agent-acp": "0.112.0",
