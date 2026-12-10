@@ -135,7 +135,7 @@ The following limits remain explicit:
 - Claude subscription-backed execution was not qualified. Live Claude, Antigravity, Kimi, Z.AI, generic ACP, native background provider execution, and authenticated multi-model parallel workflows remain unverified in the recorded evaluation.
 - Cancellation, failure, approval denial, and recovery have deterministic coverage. Live cancellation, subscription failure recovery, and cold restart of the combined orchestrator need further qualification.
 - Full Herdr workspace and pane interaction, AstroNvim, and LazyGit interaction remain unverified.
-- Standalone delegates retain text results, retryable waits, and interactive ownership. They have no durable failure-state queue or standalone concurrency limiter.
+- Standalone delegates retain text results, outcome files for turns that end without an answer, retryable waits, and interactive ownership. They have no submission queue or standalone concurrency limiter.
 - Native child tool restrictions and trusted extensions are not OS sandboxes. Native runtime policy and configuration remain meaningful.
 - Managed writer worktrees, patch capture and integration, and live reviewer quality require supervised qualification before relying on those examples for production work.
 - No new live MemPalace check ran. Memory remains optional and conversation checkpoints are separate from source recovery.

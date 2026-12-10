@@ -33,8 +33,9 @@ Parent `/quit` attempts bounded cancellation of that parent's recent unfinished 
 Reloads, session switches, and turn aborts preserve interactive children.
 Forced termination may skip cleanup. See [Herdr guidance](herdr.md).
 
-Legacy records remain readable. There is no durable failure state or resumable submission queue for standalone delegates.
-If a native turn fails without producing an answer, `wait` reaches its retryable timeout and reports the observed pane state.
+Legacy records remain readable. There is no resumable submission queue for standalone delegates.
+If a child's turn settles without an answer, it writes `outcome.json`, and `wait` reports the status and reason and exits with code 3.
+If the child never settles, for example because its Pi process was killed, `wait` reaches its retryable timeout, reports the observed pane state and exits with code 2.
 A missing pane is not successful completion. Inspect the pane or record and explicitly retry or start a new child.
 There is no standalone concurrency cap. Use pi-subagents' configured concurrency and spawn budgets for workflow fanout.
 
