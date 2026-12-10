@@ -453,7 +453,11 @@ async function startDelegate(args: string[], profile: string, project: string): 
 	let ceiling: PermissionLevel;
 	try {
 		const callerProfile = process.env.PI_POLY_PROFILE || process.env.PI_CODING_AGENT_DIR || profile;
-		ceiling = parentPermissionLevel(callerProfile, process.env.HERDR_PANE_ID!);
+		ceiling = parentPermissionLevel(
+			callerProfile,
+			process.env.HERDR_PANE_ID!,
+			!!process.env.PI_POLY_LAUNCH,
+		);
 	} catch (error) {
 		throw new DelegateError((error as Error).message);
 	}

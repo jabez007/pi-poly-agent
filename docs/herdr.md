@@ -200,7 +200,9 @@ The parent pane fixes the delegate's startup ceiling when the command runs, incl
 Poly records the pane's Pi PID, provider and current level in `<profile>/delegates/pane-<socket-hash>-wN-pN.json`.
 The socket hash separates identical pane IDs on different Herdr servers.
 Choosing a different destination with `--profile` does not raise the caller's ceiling.
-A missing pane file means an outside caller with `full`; an unsafe or malformed file refuses delegation.
+A missing pane file means an outside caller with `full`, such as another agent's shell in a Herdr pane.
+When the caller runs inside a Poly launch, so `PI_POLY_LAUNCH` is set, a missing pane file means the parent could not save its state, and delegation is refused.
+An unsafe or malformed file also refuses delegation.
 
 | Parent level | Parent modes                                                                                | Claude child                          | Gemini child   | Codex ACP child   | Native child |
 | ------------ | ------------------------------------------------------------------------------------------- | ------------------------------------- | -------------- | ----------------- | ------------ |

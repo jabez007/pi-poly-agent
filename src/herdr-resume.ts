@@ -231,10 +231,21 @@ function paneStatePath(profile: string, pane: string): string {
 	);
 }
 
-export function parentPermissionLevel(profile: string, pane: string): PermissionLevel {
+/**
+ * A caller outside Poly has no pane state and keeps the "full" startup ceiling. A managed Poly
+ * parent always publishes its state, so missing state there means the write failed.
+ */
+export function parentPermissionLevel(
+	profile: string,
+	pane: string,
+	managedParent = false,
+): PermissionLevel {
 	try {
 		const file = paneStatePath(profile, pane);
-		if (!existsSync(file)) return "full";
+		if (!existsSync(file)) {
+			if (managedParent) throw new Error("Missing managed parent state");
+			return "full";
+		}
 		const state = JSON.parse(readFileSync(file, "utf8"));
 		if (
 			!Number.isSafeInteger(state.pid) ||

@@ -685,11 +685,13 @@ test("delegate starts a native target under an ask ceiling and records the paren
 	assert.deepEqual(f.calls().at(-1), ["agent", "prompt", record.pane, "say hello"]);
 });
 
-for (const kind of ["missing", "malformed", "symlink", "outside"]) {
+for (const kind of ["missing", "managed-missing", "malformed", "symlink", "outside"]) {
 	test(`delegate parent permission state ${kind} is handled before creating a pane`, async (t) => {
 		const f = await delegateFixture(t),
 			dir = join(f.profile, "delegates");
 		mkdirSync(dir);
+		// A managed Poly parent passes PI_POLY_LAUNCH to its tool calls; a plain shell does not.
+		if (kind === "managed-missing") f.env.PI_POLY_LAUNCH = "4242";
 		const file = parentStateFile(f.profile, f.env.HERDR_SOCKET_PATH!);
 		if (kind === "malformed")
 			writeFileSync(file, JSON.stringify({ pid: "wrong", provider: "claude-acp", level: "auto" }));
