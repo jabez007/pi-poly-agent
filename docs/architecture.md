@@ -119,7 +119,7 @@ A settled turn without an answer writes `outcome.json` with a `failed`, `cancele
 The resume command drops the result flag, so restored panes do not write delegate answers.
 `wait` observes the result and outcome files rather than Herdr idle state, and exits with code 3 on an outcome.
 `list` reads safe records, including older records without parent or start-time fields, and reports unavailable Herdr states per record.
-`cancel` verifies the recorded pane runs `pi` or `poly`, then closes it unless a result already exists.
+`cancel` refuses records from another Herdr server or without a server hash, verifies the recorded pane runs `pi` or `poly`, then closes it unless a result already exists.
 It does not remove the worktree, delegate record or answer file.
 Parent quit attempts cancellation through the shared validated-record logic in `src/herdr-resume.ts`.
 It selects unfinished children of this pane started after the Pi process began.

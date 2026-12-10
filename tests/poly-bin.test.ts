@@ -203,6 +203,9 @@ test("delegate split launches its own pane and passes the task as one unchanged 
 	assert.equal(statSync(dir).mode & 0o777, 0o700);
 	assert.equal(statSync(join(dir, "record.json")).mode & 0o777, 0o600);
 	assert.doesNotMatch(readFileSync(join(dir, "record.json"), "utf8"), /do-not-run/);
+	const record = JSON.parse(readFileSync(join(dir, "record.json"), "utf8"));
+	assert.equal(record.server, serverId(f.env.HERDR_SOCKET_PATH));
+	assert.doesNotMatch(JSON.stringify(record), /api\.sock/, "the record stores no socket path");
 });
 
 test("delegate accepts enabled Gemini, waits for results and refuses disabled Gemini and the bridge", async (t) => {
@@ -714,6 +717,11 @@ for (const kind of ["missing", "malformed", "symlink", "outside"]) {
 	});
 }
 
+const serverId = (socket: string | undefined) =>
+	createHash("sha256")
+		.update(socket || "")
+		.digest("hex");
+
 function fixtureRecord(
 	profile: string,
 	id: string,
@@ -746,6 +754,9 @@ test("delegate list includes finished, running and old records while skipping un
 		startedAt: "2026-12-02T12:01:00.000Z",
 	});
 	const old = fixtureRecord(f.profile, "33333333-3333-4333-8333-333333333333", "w2:p3");
+	const elsewhere = fixtureRecord(f.profile, "66666666-6666-4666-8666-666666666666", "w2:p2", {
+		server: serverId("/another/herdr.sock"),
+	});
 	fixtureRecord(f.profile, "44444444-4444-4444-8444-444444444444", "w2:p4", {
 		resultPath: "/outside/refused",
 	});
@@ -772,6 +783,7 @@ test("delegate list includes finished, running and old records while skipping un
 		result.stdout,
 		new RegExp(`${old.id}.*parent unknown.*started unknown.*result no.*unavailable`),
 	);
+	assert.match(result.stdout, new RegExp(`${elsewhere.id}.*result no \\| another Herdr server`));
 	assert.doesNotMatch(result.stdout, /44444444/);
 	assert.deepEqual(f.calls(), [
 		["agent", "get", "w2:p1"],
@@ -780,41 +792,60 @@ test("delegate list includes finished, running and old records while skipping un
 	]);
 });
 
-for (const scenario of ["running", "finished", "unknown", "different-agent"]) {
-	test(`delegate cancel ${scenario} acts only on an unfinished Poly pane`, async (t) => {
-		const f = await delegateFixture(t),
-			id = "55555555-5555-4555-8555-555555555555";
-		const record = fixtureRecord(f.profile, id, "w2:p1");
+const CANCEL_ID = "55555555-5555-4555-8555-555555555555";
+const GET = ["agent", "get", "w2:p1"];
+const CANCEL_SCENARIOS: Record<
+	string,
+	{ server?: string; code: number; output: RegExp; calls: string[][]; agent?: string }
+> = {
+	running: {
+		code: 0,
+		output: /canceled.*w2:p1/,
+		calls: [GET, ["pane", "close", "w2:p1"]],
+	},
+	finished: { code: 0, output: /already finished/, calls: [] },
+	unknown: { code: 1, output: /Delegate record is missing, unsafe or invalid/, calls: [] },
+	"different-agent": {
+		code: 1,
+		agent: "claude",
+		output: /no longer runs Poly; nothing was canceled/,
+		calls: [GET],
+	},
+	"other-server": {
+		server: "/another/herdr.sock",
+		code: 1,
+		output: new RegExp(
+			`^Delegate ${CANCEL_ID} belongs to another Herdr server; cancel it from a pane on that server\\. Nothing was canceled\\.$`,
+		),
+		calls: [],
+	},
+	legacy: {
+		server: "",
+		code: 1,
+		output: new RegExp(
+			`^Delegate ${CANCEL_ID} has no Herdr server binding, so pane w2:p1 may belong to another server\\. Close it in Herdr yourself; nothing was canceled\\.$`,
+		),
+		calls: [],
+	},
+};
+
+for (const [scenario, expected] of Object.entries(CANCEL_SCENARIOS)) {
+	test(`delegate cancel ${scenario} acts only on an unfinished Poly pane on this server`, async (t) => {
+		const f = await delegateFixture(t);
+		const server =
+			expected.server === undefined
+				? serverId(f.env.HERDR_SOCKET_PATH)
+				: expected.server && serverId(expected.server);
+		const record = fixtureRecord(f.profile, CANCEL_ID, "w2:p1", { server: server || undefined });
 		if (scenario === "finished") writeFileSync(record.resultPath, "finished");
 		if (scenario === "unknown") rmSync(dirname(record.resultPath), { recursive: true });
-		writeFileSync(
-			f.config,
-			JSON.stringify({ state: "working", agent: scenario === "different-agent" ? "claude" : "pi" }),
-		);
-		const result = await f.run(["cancel", id]);
-		if (scenario === "running") {
-			assert.equal(result.code, 0, result.stderr);
-			assert.match(result.stdout, /canceled.*w2:p1/);
-			assert.deepEqual(f.calls(), [
-				["agent", "get", "w2:p1"],
-				["pane", "close", "w2:p1"],
-			]);
-		} else if (scenario === "finished") {
-			assert.equal(result.code, 0, result.stderr);
-			assert.match(result.stdout, /already finished/);
-			assert.deepEqual(f.calls(), []);
-		} else {
-			assert.equal(result.code, 1);
-			assert.match(
-				result.stderr,
-				scenario === "unknown"
-					? /Delegate record is missing, unsafe or invalid/
-					: /no longer runs Poly; nothing was canceled/,
-			);
-			assert.deepEqual(f.calls(), scenario === "unknown" ? [] : [["agent", "get", "w2:p1"]]);
-		}
-		if (scenario !== "unknown")
-			assert.equal(existsSync(join(dirname(record.resultPath), "record.json")), true);
+		writeFileSync(f.config, JSON.stringify({ state: "working", agent: expected.agent ?? "pi" }));
+		const result = await f.run(["cancel", CANCEL_ID]);
+		assert.equal(result.code, expected.code, result.stderr);
+		assert.match((expected.code ? result.stderr : result.stdout).trim(), expected.output);
+		assert.deepEqual(f.calls(), expected.calls, "no Herdr request reaches an unrelated pane");
+		const kept = existsSync(join(dirname(record.resultPath), "record.json"));
+		assert.equal(kept, scenario !== "unknown");
 		if (scenario === "finished") assert.equal(readFileSync(record.resultPath, "utf8"), "finished");
 	});
 }

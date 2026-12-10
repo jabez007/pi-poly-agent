@@ -216,18 +216,18 @@ export function permissionLevel(provider: string, mode?: string): PermissionLeve
 	return MODE_LEVELS.get(provider)?.get(mode || "") ?? "ask";
 }
 
-// Pane IDs are local to a Herdr server; the socket hash prevents cross-server collisions.
+/** Pane IDs are local to a Herdr server, so the socket path's hash identifies the server. */
+export function herdrServerId(socket = process.env.HERDR_SOCKET_PATH): string {
+	return createHash("sha256")
+		.update(socket || "")
+		.digest("hex");
+}
+
 function paneStatePath(profile: string, pane: string): string {
 	if (!/^w[0-9]+:p[0-9]+$/.test(pane)) throw new Error("Invalid parent pane identity");
 	return checkedDelegatePath(
 		profile,
-		join(
-			profile,
-			"delegates",
-			`pane-${createHash("sha256")
-				.update(process.env.HERDR_SOCKET_PATH || "")
-				.digest("hex")}-${pane.replace(":", "-")}.json`,
-		),
+		join(profile, "delegates", `pane-${herdrServerId()}-${pane.replace(":", "-")}.json`),
 	);
 }
 
@@ -342,7 +342,15 @@ export type DelegateRecord = {
 	model: string;
 	resultPath: string;
 	ceiling?: PermissionLevel;
+	/** Hash of the Herdr socket path; records from before v0.18.1 have none. */
+	server?: string;
 };
+
+/** "this" or "other" Herdr server, or "unknown" for a record without a server binding. */
+export function delegateServer(record: DelegateRecord): "this" | "other" | "unknown" {
+	if (!record.server) return "unknown";
+	return record.server === herdrServerId() ? "this" : "other";
+}
 
 export async function herdr(args: string[], startup = false, timeout = 5000): Promise<any> {
 	try {
@@ -418,6 +426,11 @@ function validateDelegateMetadata(record: DelegateRecord): void {
 		(typeof record.startedAt !== "string" || !Number.isFinite(Date.parse(record.startedAt)))
 	)
 		throw new Error("Invalid start time");
+	if (
+		record.server !== undefined &&
+		(typeof record.server !== "string" || !/^[0-9a-f]{64}$/.test(record.server))
+	)
+		throw new Error("Invalid server");
 }
 
 export function delegateRecords(profile: string): DelegateRecord[] {
@@ -447,6 +460,16 @@ export async function cancelDelegate(profile: string, id: string, timeout = 5000
 	if (finished()) {
 		return reportFinished();
 	}
+	// A pane ID names a pane only on its own server; never close one that may be someone else's.
+	const server = delegateServer(record);
+	if (server === "unknown")
+		throw new DelegateError(
+			`Delegate ${id} has no Herdr server binding, so pane ${record.pane} may belong to another server. Close it in Herdr yourself; nothing was canceled.`,
+		);
+	if (server === "other")
+		throw new DelegateError(
+			`Delegate ${id} belongs to another Herdr server; cancel it from a pane on that server. Nothing was canceled.`,
+		);
 	const agent = (await herdr(["agent", "get", record.pane], false, timeout))?.agent;
 	if (!["pi", "poly"].includes(agent?.agent))
 		throw new DelegateError(
@@ -472,7 +495,10 @@ export function registerDelegateCleanup(pi: ExtensionAPI, profile: string): void
 		if (event.reason !== "quit") return;
 		try {
 			const children = delegateRecords(profile).filter(
-				(record) => record.parent === pane && Date.parse(record.startedAt || "") > started,
+				(record) =>
+					record.parent === pane &&
+					delegateServer(record) === "this" &&
+					Date.parse(record.startedAt || "") > started,
 			);
 			const outcomes = await Promise.allSettled(
 				children.map((record) => cancelDelegate(profile, record.id, 500)),

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { draftHandoff, handoffMarkdown } from "../src/handoff.ts";
 import assert from "node:assert/strict";
@@ -1586,6 +1587,7 @@ console.log(JSON.stringify({result:{agent:{agent:args[2]==='w9:p4'?'other':'pi',
 			resultPath,
 			parent: "w1:p1",
 			startedAt: new Date().toISOString(),
+			server: createHash("sha256").update(process.env.HERDR_SOCKET_PATH!).digest("hex"),
 			...extra,
 		};
 		writeFileSync(join(directory, "record.json"), JSON.stringify(data));
@@ -1621,6 +1623,8 @@ test("parent quit skips finished, old, other-parent and non-Poly delegates", asy
 	f.record({ startedAt: "2000-01-01T00:00:00Z" });
 	f.record();
 	f.record({ startedAt: undefined });
+	f.record({ server: "0".repeat(64) });
+	f.record({ server: undefined });
 	await f.fire("session_shutdown", { reason: "quit" });
 	assert.deepEqual(f.calls(), [["agent", "get", "w9:p4"]]);
 	assert.equal(

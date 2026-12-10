@@ -172,11 +172,14 @@ poly delegate cancel <unfinished-delegate-id>
 The first command prints an ID after submitting the task and does not wait for the answer.
 `list` shows validated records in the profile, including the parent pane, start time, result state (`yes`, `no`, or the outcome status) and Herdr state.
 Older records without parent or time show `unknown`; an unavailable Herdr state does not stop the list.
-`cancel` checks that the recorded pane runs `pi` or `poly`, then closes that unfinished pane with [`herdr pane close`](https://herdr.dev/tui/docs/cli-reference/#panes).
+Pane IDs are local to a Herdr server, so each new record stores a hash of the Herdr socket path that identifies its server.
+`list` reports a record from another server as `another Herdr server` instead of asking this server about a pane with the same ID.
+`cancel` refuses a record from another server, and a record from before v0.18.1 that has no server binding; close such a pane in Herdr yourself.
+For a record from this server, `cancel` checks that the recorded pane runs `pi` or `poly`, then closes that unfinished pane with [`herdr pane close`](https://herdr.dev/tui/docs/cli-reference/#panes).
 It keeps the record, any result file and the worktree.
 A delegate with an answer file is already finished and its pane stays open.
 Quitting Pi with `/quit`, Ctrl+D or its quit action attempts to close this process's unfinished children of the current pane.
-Only delegate records started after this Pi process began qualify; records, results and worktrees remain.
+Only delegate records from this Herdr server, started after this Pi process began, qualify; records, results and worktrees remain.
 Reloading, switching sessions and aborting a turn leave children running.
 A failed Herdr request prints a warning to stderr and does not prevent quitting.
 Herdr 0.9.5 [pane closure](https://github.com/herdrdev/herdr/blob/v0.9.5/src/pane.rs#L1702-L1808) escalates to a forced kill and can interrupt cleanup; use `/quit` when you want child cancellation.
@@ -253,6 +256,6 @@ Completion instead requires the answer file; an idle pane alone is not completio
 
 Delegate metadata is stored in `<profile>/delegates/<id>/record.json`, and the answer is stored in `result.txt` beside it.
 New directories use `0700`, and new files use `0600`.
-The record contains the ID, pane, model, result path, startup ceiling, parent pane and start time, without task text.
+The record contains the ID, pane, model, result path, startup ceiling, parent pane, start time and Herdr server hash, without task text or the socket path.
 The answer contains assistant text only, and later turns in the child pane do not replace it.
 Herdr worktree responses provide the new pane as `result.root_pane.pane_id` and checkout as `result.worktree.path`; see the [v0.9.5 response builder](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees/deferred.rs) and [checkout field](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees.rs).

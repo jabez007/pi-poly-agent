@@ -7,6 +7,8 @@ import {
 	cancelDelegate,
 	delegateOutcomePath,
 	readDelegateOutcome,
+	delegateServer,
+	herdrServerId,
 	type DelegateRecord,
 } from "../src/herdr-resume.ts";
 import { randomUUID } from "node:crypto";
@@ -436,6 +438,7 @@ function newDelegateRecord(
 		parent: process.env.HERDR_PANE_ID!,
 		startedAt: new Date().toISOString(),
 		resultPath: join(dir, "result.txt"),
+		server: herdrServerId(),
 	};
 	writeFileSync(join(dir, "record.json"), JSON.stringify(record) + "\n", {
 		mode: 0o600,
@@ -504,6 +507,8 @@ async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 }
 
 async function delegateState(record: DelegateRecord): Promise<string> {
+	// This server's pane with the same ID would report an unrelated agent.
+	if (delegateServer(record) === "other") return "another Herdr server";
 	try {
 		return String(
 			(await herdr(["agent", "get", record.pane]))?.agent?.agent_status || "unavailable",
@@ -561,12 +566,8 @@ async function waitDelegate(args: string[], profile: string): Promise<void> {
 		}
 		await delay(Math.min(100, Math.max(0, deadline - Date.now())));
 	} while (Date.now() < deadline);
-	let state = "unavailable";
-	try {
-		state = String((await herdr(["agent", "get", record.pane]))?.agent?.agent_status || "unknown");
-	} catch {
-		/* Result-file timeout remains retryable if Herdr is unavailable. */
-	}
+	// The timeout remains retryable even when Herdr is unavailable.
+	const state = await delegateState(record);
 	console.error(`${label}: timed out; state ${state}. Run wait again with this ID.`);
 	process.exitCode = 2;
 }
