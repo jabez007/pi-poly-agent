@@ -1,5 +1,11 @@
 # Roadmap
 
+## v0.18.0
+
+The [ecosystem integration record](ecosystem-orchestration.md) describes optional pi-subagents composition, runtime capability metadata, read-only Codex execution, workflow examples, and qualification limits.
+The [accepted decision](adr-001-optional-orchestration.md) retains Pi's package system and the upstream CLI runner rather than adding another scheduler.
+Existing native and interactive ACP paths remain available.
+
 ## v0.17.3
 
 Poly runs several models and runtimes in one Pi 1.7.0 session.

@@ -1,5 +1,7 @@
 # Security limits
 
+The [specialist execution policy guide](execution-policies.md) covers native child tools, unattended read-only execution, writer authorization, and policy differences between runtimes.
+
 ## Native runtime guards
 
 Claude, Codex ACP and Gemini are off by default.
@@ -31,6 +33,12 @@ Claude ACP session metadata disables bypass availability without changing native
 Permission requests that reach Poly show contextual details and offer only single-use decisions.
 Opaque requests are denied.
 The bridge uses Pi's tools; managed Pi tool calls require interactive approval.
+
+## Read-only tasks
+
+The separate [`poly exec` command](optional-orchestration.md#permission-and-runtime-limits) requires `execution.codexReadOnly: true` and enabled Codex.
+It always selects read-only mode, denies every ACP approval request, and treats a denied request as failed execution.
+It cannot restore a session or select a writer policy. Ordinary interactive tools retain the approval behavior above.
 
 ## Profile-configured ACP agents
 

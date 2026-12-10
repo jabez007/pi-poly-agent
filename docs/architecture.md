@@ -3,6 +3,10 @@
 Pi Poly Agent registers provider adapters and handoff commands in a native Pi session.
 It has no in-process worker scheduler or workflow engine.
 
+The [ecosystem integration record](ecosystem-orchestration.md) describes the source baseline, capability comparison, experiments, and integration decisions.
+The metadata-only [`poly runtimes` command](runtime-capabilities.md) describes supported execution paths without starting them.
+Optional orchestration composes the upstream CLI runner with [`poly exec`](optional-orchestration.md). [`src/one-shot.ts`](../src/one-shot.ts) reuses the ACP transport for explicitly enabled, fresh read-only Codex tasks. Pi-subagents owns its workflow and process monitoring, while Poly owns the ACP connection and billing guards.
+
 ```mermaid
 flowchart LR
     Herdr[Herdr terminal hosting] --> Pi[Pi interactive session]
@@ -15,6 +19,10 @@ flowchart LR
     ACP --> Local[Profile-configured local ACP agents]
     Pi --> Handoff[Reviewed context handoff]
     Handoff --> Memory[Optional MemPalace]
+    Pi --> Orchestration[Optional pi-subagents]
+    Orchestration --> Children[Native Pi specialist sessions]
+    Orchestration --> OneShot[poly exec read-only command]
+    OneShot -->|Codex only| ACP
 ```
 
 ## Ownership
@@ -97,6 +105,8 @@ The draft holds the last request, two recent assistant replies marked unverified
 See [provider configuration](providers.md), [native resources](pi-ecosystem.md), [security limits](security.md) and [migration](migration-v060.md).
 
 ## Herdr delegation
+
+The [delegation lifecycle guide](delegation-lifecycle.md) distinguishes Poly-owned interactive children from package-owned workflow runs and records their recovery limits.
 
 [`scripts/cli.ts`](../scripts/cli.ts) implements `poly delegate`, `poly delegate wait`, `poly delegate list` and `poly delegate cancel` using Herdr's native CLI.
 It creates a pane or worktree workspace, launches a supported-provider Poly child, waits for idle readiness and submits one task.

@@ -3,6 +3,8 @@
 The pinned Pi runtime is 1.7.0.
 Pi owns packages, extensions, skills, prompt templates, themes and custom providers.
 Poly does not load a separate orchestration package format.
+The [optional orchestration guide](optional-orchestration.md) covers the evaluated pi-subagents package and guarded cross-runtime advice.
+The [reference workflows](reference-workflows.md) compose optional role definitions, planning, review, debugging, and second opinions in the package's native format.
 
 Bootstrap creates the isolated `~/.poly/agent` profile, or the profile that `PI_POLY_PROFILE` or `--profile` names.
 The managed launcher sets `PI_CODING_AGENT_DIR` and `PI_POLY_PROFILE` to that profile.

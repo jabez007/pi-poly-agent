@@ -29,6 +29,7 @@ Edit `poly.json` in your profile, `~/.poly/agent/poly.json` by default:
 	"kimiApiKey": false,
 	"zaiCodingPlan": false,
 	"context": { "catchUp": true },
+	"execution": { "codexReadOnly": false },
 	"memory": { "enabled": false, "sharedWings": [], "contextBudget": 12000 }
 }
 ```

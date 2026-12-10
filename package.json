@@ -1,6 +1,6 @@
 {
 	"name": "@jabez007/pi-poly-agent",
-	"version": "0.17.3",
+	"version": "0.18.0",
 	"description": "Several models and runtimes in one Pi session, with reviewed context handoffs between them.",
 	"keywords": [
 		"pi",
@@ -29,7 +29,8 @@
 		"bin/",
 		"src/",
 		"scripts/cli.ts",
-		"docs/"
+		"docs/",
+		"examples/"
 	],
 	"engines": {
 		"node": ">=22.19.0"
