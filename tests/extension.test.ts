@@ -43,6 +43,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	const notices: string[] = [];
 	const confirmations: string[] = [];
 	const editors: string[] = [];
+	const editorTexts: string[] = [];
 	const modelId = provider === "claude-acp" ? "claude-fixture" : "gemini-fixture";
 	if (remembered)
 		writeFileSync(
@@ -122,6 +123,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 				return approval;
 			},
 			select: async () => undefined,
+			setEditorText: (text: string) => editorTexts.push(text),
 		},
 	};
 	const pi: any = {
@@ -196,6 +198,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		notices,
 		confirmations,
 		editors,
+		editorTexts,
 		handlers,
 		fire,
 		assistant,
@@ -244,6 +247,108 @@ for (const [stop, message] of [
 		f.setPromptStop("end_turn");
 		assert.equal((await f.send("Try again"))?.stopReason, "stop");
 	});
+
+function fixtureHandoff(f: Awaited<ReturnType<typeof switchingFixture>>, objective: string) {
+	return {
+		...draftHandoff(
+			f.branch.getBranch(),
+			{
+				session: f.branch.getSessionId(),
+				project: "pi_fixture",
+				revision: "a".repeat(40),
+				provider: "claude-acp",
+				createdAt: "2026-12-02T00:00:00Z",
+			},
+			"",
+		),
+		objective,
+	};
+}
+
+async function navigate(f: Awaited<ReturnType<typeof switchingFixture>>, leaf: string) {
+	const oldLeafId = f.branch.getLeafId();
+	f.branch.branch(leaf);
+	await f.fire("session_tree", { oldLeafId, newLeafId: leaf });
+}
+
+test("handoff-use after tree navigation uses the handoff saved on the new branch", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	f.codex("Earlier task", "Earlier answer");
+	const fork = f.branch.getLeafId()!;
+	f.branch.appendCustomEntry("poly-handoff", fixtureHandoff(f, "Objective on the branch you left"));
+	await f.reload();
+	await f.commands.get("handoff-use").handler("", f.context);
+	assert.match(f.editorTexts.at(-1)!, /branch you left/);
+	await navigate(f, fork);
+	f.editorTexts.length = 0;
+	await f.commands.get("handoff-use").handler("", f.context);
+	assert.deepEqual(f.editorTexts, [], "the abandoned branch's handoff stays on that branch");
+});
+
+test("a malformed saved handoff is skipped instead of stopping session start", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	f.codex("Earlier task", "Earlier answer");
+	f.branch.appendCustomEntry("poly-handoff", fixtureHandoff(f, "Valid earlier checkpoint"));
+	f.branch.appendCustomEntry("poly-handoff", { objective: "Malformed checkpoint" });
+	await f.reload();
+	assert.ok(
+		f.notices.includes(
+			"Skipped an invalid saved handoff in this branch. Earlier valid handoffs remain available.",
+		),
+	);
+	await f.commands.get("handoff-use").handler("", f.context);
+	assert.match(f.editorTexts.at(-1)!, /Valid earlier checkpoint/);
+	assert.doesNotMatch(f.editorTexts.at(-1)!, /Malformed/);
+});
+
+test("ACP refuses to continue a native conversation that followed the branch you left", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	await f.discover();
+	assert.equal((await f.send("First prompt"))?.stopReason, "stop");
+	const fork = f.branch.getLeafId()!;
+	assert.equal((await f.send("Second prompt"))?.stopReason, "stop");
+	await navigate(f, fork);
+	const count = (method: string) => f.requests.filter((r) => r.method === method).length;
+	const prompts = count("session/prompt");
+	assert.equal(await f.send("Prompt on the earlier branch"), undefined);
+	assert.equal(count("session/prompt"), prompts, "no prompt reaches the stale native session");
+	assert.ok(
+		f.notices.includes(
+			"The branch changed, and Claude Code's native conversation may include turns from the branch you left. Run /poly-claude-discover new for a fresh native session, or /poly-claude-discover to keep the saved one. Prompt not sent.",
+		),
+	);
+	await f.discover("new");
+	assert.equal((await f.send("Prompt on the earlier branch"))?.stopReason, "stop");
+	assert.equal(count("session/new"), 2);
+});
+
+test("ACP starts a fresh native session after navigating to before it existed", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	f.codex("Pi-only turn", "Pi-only answer");
+	const fork = f.branch.getLeafId()!;
+	await f.discover();
+	assert.equal((await f.send("Prompt on the branch you leave"))?.stopReason, "stop");
+	await navigate(f, fork);
+	assert.equal((await f.send("New direction"))?.stopReason, "stop");
+	const count = (method: string) => f.requests.filter((r) => r.method === method).length;
+	assert.equal(count("session/new"), 2);
+	assert.equal(count("session/load"), 0);
+	const sent = f.requests.findLast((r) => r.method === "session/prompt")!.params.prompt[0].text;
+	assert.doesNotMatch(sent, /branch you leave/);
+});
+
+test("tree navigation discards a prompt accepted before it", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	await f.discover();
+	await f.fire("input", { source: "interactive", text: "Accepted before navigation" });
+	await f.fire("session_tree", { oldLeafId: null, newLeafId: null });
+	const configured = f.providers.get("claude-acp");
+	const model = { ...configured.models[0], provider: "claude-acp", api: "claude-acp" };
+	assert.throws(
+		() => configured.streamSimple(model, normalizeContext({ messages: [] })),
+		/No new prompt is available/,
+	);
+});
 
 for (const provider of ["claude-acp", "codex-acp", "antigravity-acp"])
 	test(`${provider} compaction without a branch handoff cancels before opening a checkpoint dialog`, async (t) => {

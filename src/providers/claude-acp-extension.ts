@@ -135,6 +135,8 @@ function registerAcp(
 	let session: AcpSession | undefined;
 	let context: ExtensionContext | undefined;
 	let binding: { sessionId: string; cwd: string } | undefined;
+	// Set after tree navigation while a saved native conversation exists on the new branch.
+	let diverged = false;
 	let models = rememberedAcpModels(profile, provider);
 	const placeholder = [{ id: "activation-required", name: `${name} ACP [off or undiscovered]` }];
 	const check = (ctx: ExtensionContext) =>
@@ -211,6 +213,7 @@ function registerAcp(
 		if (!allowed(ctx)) return;
 		try {
 			if (!allowed(ctx)) return;
+			diverged = false;
 			session?.close();
 			binding ??= savedBinding(ctx, bindingType);
 			session = createSession(ctx);
@@ -244,6 +247,14 @@ function registerAcp(
 	input.prepare(provider, (ctx) => {
 		context = ctx;
 		if (!allowed(ctx)) return false;
+		if (diverged) {
+			const command = `/${runtime.discoveryCommand}`;
+			ctx.ui.notify(
+				`The branch changed, and ${name}'s native conversation may include turns from the branch you left. Run ${command} new for a fresh native session, or ${command} to keep the saved one. Prompt not sent.`,
+				"warning",
+			);
+			return false;
+		}
 		const id = ctx.model?.id;
 		if (session?.initialized) return selected(id, ctx);
 		return start(ctx).then((found) => !!found && selected(id, ctx));
@@ -264,6 +275,15 @@ function registerAcp(
 		for (const entry of ctx.sessionManager.getBranch())
 			if (entry.type === "custom" && entry.customType === bindingType)
 				binding = entry.data as typeof binding;
+	});
+	// The native runtime cannot rewind, so the old conversation must not silently continue here.
+	pi.on("session_tree", (event, ctx) => {
+		if (event.newLeafId === event.oldLeafId) return;
+		context = ctx;
+		session?.close();
+		session = undefined;
+		binding = savedBinding(ctx, bindingType);
+		diverged = !!binding;
 	});
 	pi.on("session_shutdown", () => session?.close());
 	return { check, session: () => session, start };

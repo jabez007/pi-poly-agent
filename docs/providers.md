@@ -126,6 +126,12 @@ Metadata-only navigation needs no review.
 Native Pi models keep Pi's branch summarizer.
 The Claude bridge refuses summarized navigation; it can navigate without a summary.
 
+After any `/tree` navigation, `/handoff-use` and `/memory-save` use the handoff saved on the new branch, and a prompt accepted before navigation is discarded.
+A native ACP runtime cannot rewind its conversation, so Poly closes the live ACP session.
+If the new branch has no saved ACP binding, the next prompt starts a fresh native session, and catch-up, when enabled, sends the new branch's history.
+If the new branch has a saved binding, that native conversation may include turns from the branch you left.
+The next prompt is not sent until you run the discovery command with `new` for a fresh native session, or without it to keep the saved conversation.
+
 The Pi thinking selector is not mapped to ACP reasoning effort; the native runtime keeps its own reasoning configuration.
 
 ## Profile-configured ACP agents

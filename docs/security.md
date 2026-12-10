@@ -104,6 +104,7 @@ The summary may repeat shared history because the handoff covers the whole sessi
 A branch containing only metadata needs no review.
 The Claude bridge refuses summarized navigation and still requires direct input for prompts.
 Navigation without a summary and native Pi branch summaries keep Pi's behavior.
+After navigation, Poly reloads the reviewed handoff from the new branch and does not send the next ACP prompt to a saved native conversation until you choose a fresh or saved session.
 
 Trusted native Pi extensions execute with the host process's privileges.
 Poly does not sandbox that code.

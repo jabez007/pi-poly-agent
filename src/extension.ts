@@ -124,21 +124,26 @@ export default async function polyExtension(
 		}
 	}
 
+	/** Handoff and checkpoint state belong to the active branch, so reload them when it changes. */
+	function restoreBranchState(context: ExtensionContext): void {
+		const restored = branchHandoffState(context.sessionManager.getBranch());
+		handoff = restored.handoff;
+		savedDigest = restored.savedDigest;
+		if (restored.skipped)
+			context.ui.notify(
+				"Skipped an invalid saved handoff in this branch. Earlier valid handoffs remain available.",
+				"warning",
+			);
+	}
+
 	pi.on("session_start", async (_event, context) => {
-		handoff = undefined;
-		savedDigest = "";
 		validateProjectSafetySettings(context.cwd);
 		ctx = context;
-		const entries = context.sessionManager.getBranch();
-		for (const entry of entries) {
-			if (entry.type === "custom" && entry.customType === "poly-handoff")
-				handoff = validateHandoff(entry.data);
-			if (entry.type === "custom" && entry.customType === "poly-checkpoint")
-				savedDigest = String(entry.data);
-		}
+		restoreBranchState(context);
 		context.ui.setStatus("poly", providerStatus(context.model?.provider || "no provider", policy));
 		await recall(context);
 	});
+	pi.on("session_tree", (_event, context) => restoreBranchState(context));
 	pi.on("model_select", async (_event, context) => {
 		context.ui.setStatus("poly", providerStatus(context.model?.provider || "no provider", policy));
 		await recall(context);
@@ -347,6 +352,27 @@ export default async function polyExtension(
 		await memoryTransport?.close();
 	});
 	registerClaudeAcp(pi, profile, claudeFactory, input);
+}
+
+function branchHandoffState(entries: SessionEntry[]): {
+	handoff?: Handoff;
+	savedDigest: string;
+	skipped: boolean;
+} {
+	let handoff: Handoff | undefined;
+	let savedDigest = "";
+	let skipped = false;
+	for (const entry of entries) {
+		if (entry.type !== "custom") continue;
+		if (entry.customType === "poly-checkpoint") savedDigest = String(entry.data);
+		if (entry.customType !== "poly-handoff") continue;
+		try {
+			handoff = validateHandoff(entry.data);
+		} catch {
+			skipped = true;
+		}
+	}
+	return { handoff, savedDigest, skipped };
 }
 
 function reviewedCompactionHandoff(
