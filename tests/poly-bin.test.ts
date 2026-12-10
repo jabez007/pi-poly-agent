@@ -762,6 +762,8 @@ test("delegate list includes finished, running and old records while skipping un
 	fixtureRecord(f.profile, "44444444-4444-4444-8444-444444444444", "w2:p4", {
 		resultPath: "/outside/refused",
 	});
+	const linked = fixtureRecord(f.profile, "77777777-7777-4777-8777-777777777777", "w2:p5");
+	fs.symlinkSync(done.resultPath, join(dirname(linked.resultPath), "outcome.json"));
 	writeFileSync(
 		f.config,
 		JSON.stringify({
@@ -786,7 +788,7 @@ test("delegate list includes finished, running and old records while skipping un
 		new RegExp(`${old.id}.*parent unknown.*started unknown.*result no.*unavailable`),
 	);
 	assert.match(result.stdout, new RegExp(`${elsewhere.id}.*result no \\| another Herdr server`));
-	assert.doesNotMatch(result.stdout, /44444444/);
+	assert.doesNotMatch(result.stdout, /44444444|77777777/);
 	assert.deepEqual(f.calls(), [
 		["agent", "get", "w2:p1"],
 		["agent", "get", "w2:p2"],

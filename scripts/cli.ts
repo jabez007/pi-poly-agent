@@ -531,7 +531,13 @@ function delegateResultState(profile: string, record: DelegateRecord): string {
 
 async function listDelegates(profile: string): Promise<void> {
 	for (const record of delegateRecords(profile)) {
-		const result = delegateResultState(profile, record);
+		let result: string;
+		try {
+			result = delegateResultState(profile, record);
+		} catch {
+			// Like an unsafe record, an unsafe result or outcome path hides only its own delegate.
+			continue;
+		}
 		const state = await delegateState(record);
 		console.log(
 			`Delegate ${record.id} | ${record.model} | ${record.pane} | parent ${record.parent || "unknown"} | started ${record.startedAt || "unknown"} | result ${result} | ${state}`,
