@@ -148,8 +148,11 @@ Herdr does not replace Poly's retired sandbox or independent-review integration 
 
 ## Delegate result capture
 
-`poly launch --delegate-result /absolute/profile/delegates/id/result.txt` writes the last assistant's text blocks after each settled turn.
-Later settled turns replace the file atomically with mode `0600`.
+`poly launch --delegate-result /absolute/profile/delegates/id/result.txt` writes the answer to the submitted task: the text blocks of the first settled turn that ends normally with nonempty text.
+It writes the file atomically with mode `0600`, and later turns typed into the child pane do not replace it.
+A settled turn without an answer writes `outcome.json` beside it instead: `failed` for an error, `canceled` for an abort, and `incomplete` for a length or tool-use stop, an empty reply or no reply.
+ACP refusals and turn request limits end the Pi turn as errors, so they also count as `failed`.
+When a new turn starts in the child before any answer exists, the extension removes `outcome.json`.
 The extension accepts this only from its launcher parent and refuses paths outside the profile's `delegates` directory or paths containing symlinks.
 Thinking and tool calls are not written.
 Non-launch Pi package commands clear any delegate-result marker inherited from their parent.
@@ -167,7 +170,7 @@ poly delegate cancel <unfinished-delegate-id>
 ```
 
 The first command prints an ID after submitting the task and does not wait for the answer.
-`list` shows validated records in the profile, including the parent pane, start time, answer availability and Herdr state.
+`list` shows validated records in the profile, including the parent pane, start time, result state (`yes`, `no`, or the outcome status) and Herdr state.
 Older records without parent or time show `unknown`; an unavailable Herdr state does not stop the list.
 `cancel` checks that the recorded pane runs `pi` or `poly`, then closes that unfinished pane with [`herdr pane close`](https://herdr.dev/tui/docs/cli-reference/#panes).
 It keeps the record, any result file and the worktree.
@@ -179,7 +182,9 @@ A failed Herdr request prints a warning to stderr and does not prevent quitting.
 Herdr 0.9.5 [pane closure](https://github.com/herdrdev/herdr/blob/v0.9.5/src/pane.rs#L1702-L1808) escalates to a forced kill and can interrupt cleanup; use `/quit` when you want child cancellation.
 A forced kill cannot run cleanup.
 Pi's graceful SIGTERM and SIGHUP handlers attempt quit cleanup, but cleanup must finish before another process forces termination.
-`wait` prints the ID, model and pane, followed by the last settled assistant answer.
+`wait` prints the ID, model and pane, followed by the answer.
+If the child's turn ended without an answer, `wait` reports the outcome status and reason and exits with code 3 without waiting for the timeout.
+If you continue the task in the child pane, run `wait` again with the same ID.
 Its default timeout is 540 seconds; a timeout reports the Herdr state, exits with code 2 and permits another `wait` with the same ID.
 An unsafe result path stops `wait` with the delegate ID and a refusal that does not reveal the target path.
 From Claude Code, request a [Bash timeout](https://code.claude.com/docs/en/env-vars) of `600000` ms for `wait`, or pass `--timeout` below the Bash timeout used by that call.
@@ -249,5 +254,5 @@ Completion instead requires the answer file; an idle pane alone is not completio
 Delegate metadata is stored in `<profile>/delegates/<id>/record.json`, and the answer is stored in `result.txt` beside it.
 New directories use `0700`, and new files use `0600`.
 The record contains the ID, pane, model, result path, startup ceiling, parent pane and start time, without task text.
-The answer contains assistant text only and is replaced after each later settled turn.
+The answer contains assistant text only, and later turns in the child pane do not replace it.
 Herdr worktree responses provide the new pane as `result.root_pane.pane_id` and checkout as `result.worktree.path`; see the [v0.9.5 response builder](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees/deferred.rs) and [checkout field](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees.rs).

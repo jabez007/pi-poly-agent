@@ -462,6 +462,45 @@ test("delegate wait timeout reports child state with exit code two and permits a
 	assert.equal((await f.run(["wait", id])).code, 0);
 });
 
+for (const [status, reason] of [
+	["failed", "error"],
+	["canceled", "aborted"],
+	["incomplete", "no-answer"],
+]) {
+	test(`delegate wait reports outcome ${status} with exit code three instead of waiting out the timeout`, async (t) => {
+		const f = await delegateFixture(t);
+		const started = await f.run(["--model", "openai-codex/fixture", "Task"]);
+		assert.equal(started.code, 0, started.stderr);
+		const id = started.stdout.trim();
+		const dir = join(f.profile, "delegates", id);
+		writeFileSync(join(dir, "outcome.json"), JSON.stringify({ status, reason }), { mode: 0o600 });
+		const began = Date.now();
+		const r = await f.run(["wait", id, "--timeout", "30"]);
+		assert.ok(Date.now() - began < 10000, "a settled failure returns without the full timeout");
+		assert.equal(r.code, 3);
+		assert.equal(r.stdout, "");
+		assert.equal(
+			r.stderr.trim(),
+			`Delegate ${id} | openai-codex/fixture | w2:p3: stopped without a successful answer (${status}: ${reason}). Inspect the pane; if you continue the task there, run wait again with this ID.`,
+		);
+		const listed = await f.run(["list"]);
+		assert.match(listed.stdout, new RegExp(`result ${status} \\| idle`));
+		writeFileSync(join(dir, "result.txt"), "Answer after a retry");
+		const answered = await f.run(["wait", id, "--timeout", "1"]);
+		assert.equal(answered.code, 0, answered.stderr);
+		assert.match(answered.stdout, /Answer after a retry/);
+	});
+}
+
+test("delegate wait ignores an unreadable outcome file and keeps waiting for a result", async (t) => {
+	const f = await delegateFixture(t);
+	const started = await f.run(["--model", "openai-codex/fixture", "Task"]);
+	const id = started.stdout.trim();
+	writeFileSync(join(f.profile, "delegates", id, "outcome.json"), '{"status":"done"}');
+	const r = await f.run(["wait", id, "--timeout", "0.05"]);
+	assert.equal(r.code, 2);
+});
+
 test("delegate help explains start, wait, native targets and completion", async (t) => {
 	const f = await delegateFixture(t);
 	const r = await f.run(["--help"]);

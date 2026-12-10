@@ -112,6 +112,8 @@ export function acpStream(
 				},
 			);
 			if (reason === "cancelled") throw new Error("Cancelled");
+			const unfinished = UNFINISHED_STOPS[reason];
+			if (unfinished) throw new AcpRuntimeError(unfinished);
 			endBlock();
 			message.stopReason = reason === "max_tokens" ? "length" : "stop";
 			stream.push({ type: "done", reason: message.stopReason, message });
@@ -129,6 +131,13 @@ export function acpStream(
 	})();
 	return stream;
 }
+
+/** ACP stop reasons that end a turn without an answer. Pi must not record them as a normal stop. */
+const UNFINISHED_STOPS: Record<string, string> = {
+	refusal: "The ACP runtime refused the request. No fallback attempted.",
+	max_turn_requests:
+		"The ACP runtime reached its turn request limit before finishing. No fallback attempted.",
+};
 
 type EarlierTurn = { text: string; providers: string[]; user?: string };
 

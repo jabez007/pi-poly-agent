@@ -93,36 +93,98 @@ export function delegateResultFromLaunch(env: NodeJS.ProcessEnv = process.env): 
 		: undefined;
 }
 
+export type DelegateOutcome = {
+	status: "failed" | "canceled" | "incomplete";
+	reason: "error" | "aborted" | "length" | "toolUse" | "no-answer" | "empty";
+};
+
+/** The outcome file sits beside result.txt and reports a settled turn that produced no answer. */
+export function delegateOutcomePath(result: string): string {
+	return join(dirname(result), "outcome.json");
+}
+
+export function readDelegateOutcome(file: string): DelegateOutcome | undefined {
+	try {
+		const value = JSON.parse(readFileSync(file, "utf8"));
+		const statuses = ["failed", "canceled", "incomplete"];
+		const reasons = ["error", "aborted", "length", "toolUse", "no-answer", "empty"];
+		if (statuses.includes(value?.status) && reasons.includes(value?.reason))
+			return { status: value.status, reason: value.reason };
+	} catch {
+		/* A missing or unreadable outcome is not a settled failure. */
+	}
+}
+
+type BranchEntry = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>[number];
+
+/** The delegate's answer is the latest assistant text, only when that turn ended normally. */
+export function settledDelegateTurn(
+	branch: BranchEntry[],
+): { answer: string } | DelegateOutcome | undefined {
+	const last = branch.findLast((entry) => entry.type === "message");
+	if (last?.type !== "message") return;
+	const message = last.message;
+	if (message.role !== "assistant") return { status: "incomplete", reason: "no-answer" };
+	if (message.stopReason === "error") return { status: "failed", reason: "error" };
+	if (message.stopReason === "aborted") return { status: "canceled", reason: "aborted" };
+	if (message.stopReason === "length" || message.stopReason === "toolUse")
+		return { status: "incomplete", reason: message.stopReason };
+	const answer = message.content
+		.filter((block) => block.type === "text")
+		.map((block) => block.text)
+		.join("\n");
+	return answer.trim() ? { answer } : { status: "incomplete", reason: "empty" };
+}
+
+function writeDelegateFile(profile: string, file: string, text: string): void {
+	const temporary = join(dirname(file), `.result-${randomUUID()}.tmp`);
+	try {
+		writeFileSync(temporary, text, { mode: 0o600, flag: "wx" });
+		checkedDelegatePath(profile, file);
+		renameSync(temporary, file);
+	} finally {
+		rmSync(temporary, { force: true });
+	}
+}
+
+/**
+ * The first successful answer belongs to the submitted task; later turns in the child pane do not
+ * replace it. Until then, each settled turn without an answer records why, so wait can stop early.
+ */
 export function registerDelegateResult(pi: ExtensionAPI, profile: string): void {
 	const requested = delegateResultFromLaunch();
 	if (!requested) return;
-	pi.on("agent_settled", async (_event, context) => {
-		let temporary: string | undefined;
+	const paths = () => {
+		const result = checkedDelegatePath(profile, requested);
+		return { result, outcome: checkedDelegatePath(profile, delegateOutcomePath(result)) };
+	};
+	pi.on("agent_start", (_event, context) => {
 		try {
-			const file = checkedDelegatePath(profile, requested);
-			const last = context.sessionManager.getBranch().findLast((entry) => entry.type === "message");
-			if (
-				last?.type !== "message" ||
-				last.message.role !== "assistant" ||
-				last.message.stopReason !== "stop"
-			)
-				return;
-			const text = last.message.content
-				.filter((block) => block.type === "text")
-				.map((block) => block.text)
-				.join("\n");
-			if (!text.trim()) return;
-			temporary = join(dirname(file), `.result-${randomUUID()}.tmp`);
-			writeFileSync(temporary, text, { mode: 0o600, flag: "wx" });
-			checkedDelegatePath(profile, requested);
-			renameSync(temporary, file);
+			const { result, outcome } = paths();
+			// A new attempt is running, so an earlier failure no longer describes the task.
+			if (!existsSync(result)) rmSync(outcome, { force: true });
+		} catch {
+			context.ui.notify(
+				"Delegate outcome could not be reset in its approved directory.",
+				"warning",
+			);
+		}
+	});
+	pi.on("agent_settled", async (_event, context) => {
+		try {
+			const { result, outcome } = paths();
+			if (existsSync(result)) return;
+			const settled = settledDelegateTurn(context.sessionManager.getBranch());
+			if (!settled) return;
+			if ("answer" in settled) {
+				writeDelegateFile(profile, result, settled.answer);
+				rmSync(outcome, { force: true });
+			} else writeDelegateFile(profile, outcome, JSON.stringify(settled) + "\n");
 		} catch {
 			context.ui.notify(
 				"Delegate answer could not be written to its approved result file.",
 				"warning",
 			);
-		} finally {
-			if (temporary) rmSync(temporary, { force: true });
 		}
 	});
 }

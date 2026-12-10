@@ -54,6 +54,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	let starts = 0;
 	let nativeId = "native-fixture";
 	let failMethod = "";
+	let promptStop = "end_turn";
 	let startupDelay: Promise<unknown> | undefined;
 	let callbacks: AcpHandlers;
 	const factory = async (h: AcpHandlers) => {
@@ -96,7 +97,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 							content: { type: "text", text: "Runtime reply" },
 						},
 					});
-				return { stopReason: "end_turn" };
+				return { stopReason: method === "session/prompt" ? promptStop : "end_turn" };
 			},
 			notify: async () => {},
 			close: () => {},
@@ -208,6 +209,9 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		failNext: (method: string) => {
 			failMethod = method;
 		},
+		setPromptStop: (value: string) => {
+			promptStop = value;
+		},
 		setApproval: (value: boolean) => {
 			approval = value;
 		},
@@ -224,6 +228,22 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		},
 	};
 }
+
+for (const [stop, message] of [
+	["refusal", /refused the request/],
+	["max_turn_requests", /turn request limit/],
+] as const)
+	test(`ACP ${stop} ends the Pi turn as an error, not a successful answer`, async (t) => {
+		const f = await switchingFixture(t, "claude-acp");
+		await f.discover();
+		f.setPromptStop(stop);
+		const result = await f.send("Do the task");
+		assert.equal(result?.stopReason, "error");
+		assert.match(result?.errorMessage || "", message);
+		assert.match(result?.errorMessage || "", /No fallback attempted/);
+		f.setPromptStop("end_turn");
+		assert.equal((await f.send("Try again"))?.stopReason, "stop");
+	});
 
 for (const provider of ["claude-acp", "codex-acp", "antigravity-acp"])
 	test(`${provider} compaction without a branch handoff cancels before opening a checkpoint dialog`, async (t) => {
@@ -824,9 +844,13 @@ for (const variant of [
 			assert.ok(existsSync(result), "A settled turn must write its delegate answer");
 			assert.equal(readFileSync(result, "utf8"), "Final answer\nSecond block");
 			assert.equal(statSync(result).mode & 0o777, 0o600);
-			f.assistant("openai-codex", "Replacement answer");
+			f.assistant("openai-codex", "Later answer typed in the child pane");
 			await f.fire("agent_settled");
-			assert.equal(readFileSync(result, "utf8"), "Replacement answer");
+			assert.equal(
+				readFileSync(result, "utf8"),
+				"Final answer\nSecond block",
+				"Later turns cannot replace the submitted task's answer",
+			);
 		} else if (variant === "symlink") assert.equal(readFileSync(outside, "utf8"), "unchanged");
 		else if (variant === "symlink-directory")
 			assert.deepEqual(
