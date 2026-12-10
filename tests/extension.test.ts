@@ -59,6 +59,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	let available = [{ id: modelId, name: "Fixture model" }];
 	let approval = true;
 	let starts = 0;
+	let closes = 0;
 	let nativeId = "native-fixture";
 	let failMethod = "";
 	let promptStop = "end_turn";
@@ -107,7 +108,9 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 				return { stopReason: method === "session/prompt" ? promptStop : "end_turn" };
 			},
 			notify: async () => {},
-			close: () => {},
+			close: () => {
+				closes++;
+			},
 		};
 	};
 	const context: any = {
@@ -212,6 +215,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		send,
 		discover,
 		starts: () => starts,
+		closes: () => closes,
 		setStartupDelay: (value: Promise<unknown>) => {
 			startupDelay = value;
 		},
@@ -349,6 +353,33 @@ test("a failed fresh ACP start keeps refusing the native conversation from the b
 	assert.match(f.notices.at(-1)!, /^The branch changed, and Claude Code's native conversation/);
 	await f.discover("new");
 	assert.equal((await f.send("Prompt on the earlier branch"))?.stopReason, "stop");
+});
+
+test("tree navigation during a pending ACP start discards that start", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	await f.discover();
+	assert.equal((await f.send("First prompt"))?.stopReason, "stop");
+	const fork = f.branch.getLeafId()!;
+	assert.equal((await f.send("Second prompt"))?.stopReason, "stop");
+	const tip = f.branch.getLeafId()!;
+	await navigate(f, fork);
+	let release!: (value: unknown) => void;
+	f.setStartupDelay(new Promise((resolve) => (release = resolve)));
+	const pending = f.discover();
+	await Promise.resolve();
+	await navigate(f, tip);
+	const bindings = () =>
+		f.branch
+			.getBranch()
+			.filter((e: any) => e.type === "custom" && e.customType === "poly-claude-acp-binding").length;
+	const before = { bindings: bindings(), requests: f.requests.length, closes: f.closes() };
+	release(undefined);
+	await pending;
+	assert.equal(f.requests.length, before.requests, "the stale start opens no native session");
+	assert.equal(bindings(), before.bindings, "the stale start saves no binding on the new branch");
+	assert.equal(f.closes(), before.closes + 1, "the stale runtime is closed");
+	assert.equal(await f.send("Prompt after navigating"), undefined);
+	assert.match(f.notices.at(-1)!, /^The branch changed, and Claude Code's native conversation/);
 });
 
 test("ACP starts a fresh native session after navigating to before it existed", async (t) => {

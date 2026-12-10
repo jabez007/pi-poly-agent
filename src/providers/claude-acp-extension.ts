@@ -20,6 +20,7 @@ import {
 import {
 	AcpRuntimeError,
 	AcpSession,
+	AcpStartupCanceled,
 	officialAcpFactory,
 	GOOGLE_ACP_RUNTIME,
 	configuredAcpRuntime,
@@ -223,12 +224,16 @@ function registerAcp(
 	): Promise<RememberedAcpModel[] | undefined> {
 		context = ctx;
 		if (!allowed(ctx)) return;
+		let current: AcpSession | undefined;
 		try {
 			if (!allowed(ctx)) return;
 			session?.close();
 			binding ??= savedBinding(ctx, bindingType);
-			session = createSession(ctx);
-			models = await session.discover(fresh);
+			current = session = createSession(ctx);
+			const found = await current.discover(fresh);
+			// Tree navigation or a newer start replaced this session; leave their state alone.
+			if (session !== current) return;
+			models = found;
 			if (!models.length) throw new Error("No models discovered");
 			// Only a started session settles the branch choice; a failed start must keep refusing prompts.
 			diverged = false;
@@ -237,15 +242,26 @@ function registerAcp(
 				ctx.ui.notify("Models discovered but could not be remembered in this profile.", "warning");
 			return models;
 		} catch (error) {
-			session?.close();
-			session = undefined;
-			ctx.ui.notify(
-				error instanceof AcpRuntimeError
-					? error.message
-					: "ACP startup failed. Prompt not sent. Check poly.json, the runtime path and native login.",
-				"error",
-			);
+			startFailed(ctx, error, current);
 		}
+	}
+
+	function startFailed(ctx: ExtensionContext, error: unknown, current: AcpSession | undefined) {
+		if (error instanceof AcpStartupCanceled || (current && session !== current)) {
+			ctx.ui.notify(
+				`Stopped starting ${name} because the session changed. Nothing was sent.`,
+				"info",
+			);
+			return;
+		}
+		session?.close();
+		session = undefined;
+		ctx.ui.notify(
+			error instanceof AcpRuntimeError
+				? error.message
+				: "ACP startup failed. Prompt not sent. Check poly.json, the runtime path and native login.",
+			"error",
+		);
 	}
 
 	function selected(id: string | undefined, ctx: ExtensionContext): boolean {

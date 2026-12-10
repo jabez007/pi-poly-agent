@@ -58,6 +58,8 @@ export interface AcpRuntime {
 }
 
 export class AcpRuntimeError extends Error {}
+/** The session was closed while it was starting, so its runtime and binding were discarded. */
+export class AcpStartupCanceled extends Error {}
 export function adapterCommand(name: string, executable: string, key: string) {
 	const version = DEPENDENCY_PINS[name];
 	const directory = dependencyDirectory(name);
@@ -263,6 +265,8 @@ export class AcpSession {
 	private session?: NewSessionResponse;
 	private active = false;
 	private nativeHistory = false;
+	/** Advanced by close(), so a startup that resumes after close() knows it was abandoned. */
+	private epoch = 0;
 	private aborted?: AbortSignal;
 	private update: (event: SessionNotification) => void = () => {};
 
@@ -299,19 +303,29 @@ export class AcpSession {
 	private async ensureSession(fresh: boolean): Promise<void> {
 		if (this.session) return;
 		const requested = this.runtime.initialMode === undefined ? "default" : this.runtime.initialMode;
+		const epoch = this.epoch;
 		try {
-			this.port = await this.factory({
+			const port = await this.factory({
 				update: (event) => this.receive(event),
 				permission: (request) =>
 					this.active && request.sessionId === this.session?.sessionId
 						? permissionDecision(request, this.choose, this.aborted)
 						: Promise.resolve({ outcome: { outcome: "cancelled" } }),
 			});
+			// close() found no port to close while the runtime was starting; close it here instead.
+			if (epoch !== this.epoch) {
+				port.close();
+				throw new AcpStartupCanceled("ACP startup canceled");
+			}
+			this.port = port;
 			this.session = await this.openSession(fresh);
 			await this.applyInitialMode(requested);
+			// A binding saved after close() would land on whichever branch is now active.
+			if (epoch !== this.epoch) throw new AcpStartupCanceled("ACP startup canceled");
 			this.recovery?.save({ sessionId: this.session!.sessionId, cwd: this.cwd });
 		} catch (error) {
 			this.close();
+			if (error instanceof AcpStartupCanceled) throw error;
 			const label = typeof requested === "string" ? "mode" : "modes";
 			const message =
 				requested === null
@@ -463,6 +477,7 @@ export class AcpSession {
 	}
 
 	close(): void {
+		this.epoch++;
 		this.port?.close();
 		this.port = undefined;
 		this.session = undefined;
