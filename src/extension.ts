@@ -19,11 +19,13 @@ import {
 	registerClaudeAcp,
 	registerConfiguredAcp,
 	initialAcpMode,
+	acpRuntimeName,
 	registerGoogleAcp,
 	registerCodexAcp,
 } from "./providers/claude-acp-extension.ts";
 import { CLAUDE_ACP_PROVIDER, CODEX_ACP_PROVIDER, claudeMode, NATIVE_PROVIDERS } from "./policy.ts";
 import { directPrompts } from "./providers/direct-input.ts";
+import { registerCatchUpCommand } from "./catch-up.ts";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import {
 	sessionEntryToContextMessages,
@@ -99,6 +101,7 @@ export default async function polyExtension(
 	registerGoogleAcp(pi, profile, acpFactory, input);
 	registerCodexAcp(pi, profile, undefined, input);
 	registerConfiguredAcp(pi, profile, acpFactory, input);
+	registerCatchUpCommand(pi, profile, acpRuntimeName);
 
 	async function recall(
 		context: ExtensionContext,

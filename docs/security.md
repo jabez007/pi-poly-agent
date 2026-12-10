@@ -60,10 +60,12 @@ It is refused as a delegate target.
 
 The Claude bridge requires Pi's interactive input source and a terminal UI.
 ACP runtimes accept generated or interactive text and consume each fresh input once.
-Default catch-up prepends a bounded selection of earlier user and assistant text and tool names from the current Pi branch.
+ACP catch-up prepends a bounded selection of earlier user and assistant text and tool names from the current Pi branch.
+With the default `context.catchUp: "ask"`, Poly asks before the first prompt to each runtime that follows earlier turns, so a new destination receives earlier text only after you agree.
 It excludes system prompts, thinking, images and tool output bodies.
 Pi converts `!` commands and their output, and extension conversation messages, into user text, so catch-up includes them; Pi excludes `!!` commands.
-For ACP, set `context.catchUp` to `false` to send only your submitted text.
+For ACP, set `context.catchUp` to `false` to send only your submitted text, or use `/poly-catch-up off` for the current runtime.
+Profiles created before v0.18.1 keep `"catchUp": true` until you change it.
 Remembered model listing does not start a runtime.
 Enabled Claude ACP, Codex ACP and Gemini accept generated input and start without startup confirmation.
 Interactive Codex starts in `read-only`.

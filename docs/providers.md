@@ -28,7 +28,7 @@ Edit `poly.json` in your profile, `~/.poly/agent/poly.json` by default:
 	"acpAgents": {},
 	"kimiApiKey": false,
 	"zaiCodingPlan": false,
-	"context": { "catchUp": true },
+	"context": { "catchUp": "ask" },
 	"execution": { "codexReadOnly": false },
 	"memory": { "enabled": false, "sharedWings": [], "contextBudget": 12000 }
 }
@@ -83,7 +83,16 @@ The discovery commands remain available, including their `new` argument for expl
 If `session/load` fails or is unavailable, Poly reports the relevant discovery command with `new`.
 Pi history and saved handoffs remain available.
 
-By default, ACP catch-up sends earlier turns in the current Pi branch to Claude, Codex or Gemini as part of your prompt, and you can turn it off with `context.catchUp: false`.
+ACP catch-up adds earlier turns in the current Pi branch to your prompt for Claude, Codex, Gemini or a configured agent.
+`context.catchUp` decides when it runs:
+
+- `"ask"`, the default for new profiles, asks before the first prompt to each runtime that follows earlier turns in the branch. Poly records the answer in the session for that runtime on that branch and does not ask again there. Without a UI, Poly sends only your text and records nothing.
+- `true` sends catch-up to every ACP runtime without asking.
+- `false` never sends it.
+
+Profiles created before v0.18.1 have `"catchUp": true` in `poly.json`; change it to `"ask"` to choose for each runtime.
+With `"ask"`, `/poly-catch-up` shows the choice for the current runtime, and `/poly-catch-up on` or `/poly-catch-up off` changes it.
+A choice does not erase what a native runtime already received.
 The labelled history block is limited to 16,000 UTF-8 bytes, including labels and omission counts.
 It includes user and assistant text and tool-call names.
 It excludes system prompts, thinking, images, tool output bodies and Poly custom entries.

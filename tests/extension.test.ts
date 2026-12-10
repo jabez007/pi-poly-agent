@@ -27,7 +27,12 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const profile = join(root, "profile");
 	bootstrap(profile);
-	const policy = { ...defaultPolicy(), claude: { enabled: true }, google: { enabled: true } };
+	const policy = {
+		...defaultPolicy(),
+		claude: { enabled: true },
+		google: { enabled: true },
+		context: { catchUp: true },
+	};
 	writeFileSync(join(profile, "poly.json"), JSON.stringify(policy));
 	const previous = process.env.PI_POLY_PROFILE;
 	process.env.PI_POLY_PROFILE = profile;
@@ -543,17 +548,98 @@ for (const [name, providerId] of [
 	});
 }
 
-test("catch-up policy defaults for old profiles and rejects non-boolean settings", async (t) => {
+test("catch-up policy asks by default, keeps explicit settings and rejects other values", async (t) => {
 	const f = await switchingFixture(t, "claude-acp");
-	const old = { ...f.policy };
+	assert.deepEqual(defaultPolicy().context, { catchUp: "ask" });
+	const old: any = { ...f.policy };
 	delete old.context;
 	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(old));
-	assert.deepEqual(loadPolicy(f.profile).context, { catchUp: true });
+	assert.deepEqual(loadPolicy(f.profile).context, { catchUp: "ask" });
+	for (const catchUp of [true, false, "ask"]) {
+		writeFileSync(join(f.profile, "poly.json"), JSON.stringify({ ...old, context: { catchUp } }));
+		assert.deepEqual(loadPolicy(f.profile).context, { catchUp });
+	}
 	writeFileSync(
 		join(f.profile, "poly.json"),
 		JSON.stringify({ ...old, context: { catchUp: "yes" } }),
 	);
-	assert.throws(() => loadPolicy(f.profile), /context.catchUp must be boolean/);
+	assert.throws(() => loadPolicy(f.profile), /context.catchUp must be true, false or "ask"/);
+});
+
+async function askingFixture(t: TestContext) {
+	const f = await switchingFixture(t, "claude-acp");
+	writeFileSync(
+		join(f.profile, "poly.json"),
+		JSON.stringify({ ...f.policy, context: { catchUp: "ask" } }),
+	);
+	return f;
+}
+const CATCH_UP_QUESTION = "Share earlier turns with Claude Code?";
+const lastPrompt = (f: Awaited<ReturnType<typeof switchingFixture>>) =>
+	f.requests.findLast((r) => r.method === "session/prompt")!.params.prompt[0].text;
+
+test("ACP catch-up asks once per runtime and sends only typed text when declined", async (t) => {
+	const f = await askingFixture(t);
+	f.codex("EARLIER_REQUEST", "Earlier answer");
+	await f.discover();
+	f.setApproval(false);
+	assert.equal((await f.send("Typed prompt"))?.stopReason, "stop");
+	assert.equal(lastPrompt(f), "Typed prompt");
+	assert.deepEqual(f.confirmations, [CATCH_UP_QUESTION]);
+	f.setApproval(true);
+	f.codex("LATER_REQUEST", "Later answer");
+	await f.send("Second prompt");
+	assert.equal(lastPrompt(f), "Second prompt");
+	assert.deepEqual(f.confirmations, [CATCH_UP_QUESTION], "a recorded choice is not asked again");
+});
+
+test("ACP catch-up shares after an opt-in and stops after it is withdrawn", async (t) => {
+	const f = await askingFixture(t);
+	f.codex("EARLIER_REQUEST", "Earlier answer");
+	await f.discover();
+	await f.send("Typed prompt");
+	assert.match(lastPrompt(f), /EARLIER_REQUEST/);
+	f.codex("LATER_REQUEST", "Later answer");
+	await f.commands.get("poly-catch-up").handler("off", f.context);
+	assert.ok(f.notices.includes("Catch-up to Claude Code is off in this branch."));
+	await f.send("After withdrawal");
+	assert.equal(lastPrompt(f), "After withdrawal");
+	await f.commands.get("poly-catch-up").handler("", f.context);
+	assert.match(f.notices.at(-1)!, /Catch-up to Claude Code is off in this branch/);
+});
+
+test("ACP catch-up does not ask before a first prompt with no earlier turns", async (t) => {
+	const f = await askingFixture(t);
+	await f.discover();
+	await f.send("First prompt");
+	assert.equal(lastPrompt(f), "First prompt");
+	assert.deepEqual(f.confirmations, []);
+});
+
+test("ACP catch-up without a UI sends only the typed text and records no choice", async (t) => {
+	const f = await askingFixture(t);
+	f.codex("EARLIER_REQUEST", "Earlier answer");
+	await f.discover();
+	f.context.hasUI = false;
+	assert.equal((await f.send("Generated prompt", "rpc"))?.stopReason, "stop");
+	assert.equal(lastPrompt(f), "Generated prompt");
+	assert.deepEqual(f.confirmations, []);
+	assert.ok(
+		!f.branch
+			.getBranch()
+			.some((entry) => entry.type === "custom" && entry.customType === "poly-catch-up"),
+	);
+});
+
+test("an explicit catch-up setting applies to every runtime without asking", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	f.codex("EARLIER_REQUEST", "Earlier answer");
+	await f.discover();
+	await f.send("Typed prompt");
+	assert.match(lastPrompt(f), /EARLIER_REQUEST/);
+	assert.deepEqual(f.confirmations, []);
+	await f.commands.get("poly-catch-up").handler("off", f.context);
+	assert.match(f.notices.at(-1)!, /context.catchUp is true in poly.json/);
 });
 
 for (const [name, providerId] of [
