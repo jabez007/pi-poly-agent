@@ -86,7 +86,7 @@ Pi history and saved handoffs remain available.
 ACP catch-up adds earlier turns in the current Pi branch to your prompt for Claude, Codex, Gemini or a configured agent.
 `context.catchUp` decides when it runs:
 
-- `"ask"`, the default for new profiles and for profiles without `context.catchUp`, asks before the first prompt to each runtime that follows earlier turns in the branch. Poly records the answer in the session for that runtime on that branch and does not ask again there. Without a UI, Poly can't ask. It applies a choice already recorded for that runtime on the branch, and otherwise sends only your text and records nothing.
+- `"ask"`, the default for new profiles and for profiles without `context.catchUp`, asks before the first prompt to each runtime on a branch that already has turns, even if that runtime saw them already. Poly records the answer for that runtime on that branch and does not ask again there. Closing the dialog records No. Without a UI, Poly can't ask. It applies a choice already recorded for that runtime on the branch, and otherwise sends only your text and records nothing.
 - `true` sends catch-up to every ACP runtime without asking.
 - `false` never sends it.
 
