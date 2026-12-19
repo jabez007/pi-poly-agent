@@ -131,6 +131,7 @@ Old task files and Git worktrees are left on disk for manual inspection.
 
 Pi owns conversation history.
 MemPalace is optional project knowledge storage.
+Check [wing selection](providers.md#choose-a-mempalace-wing) before enabling repository names or shared reads. Two checkouts with the same normalized name can read and write the same wing.
 Reviewed handoffs preserve provenance and uncertainty.
 Known secret patterns are screened before checkpointing; this does not detect every confidential value.
 You review a handoff before saving it or submitting it to another model.

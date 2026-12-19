@@ -29,7 +29,13 @@ export interface Policy {
 	zaiCodingPlan: boolean;
 	context?: { catchUp: CatchUpSetting };
 	execution?: { codexReadOnly: boolean };
-	memory: { enabled: boolean; sharedWings: string[]; contextBudget?: number };
+	memory: {
+		enabled: boolean;
+		sharedWings: string[];
+		contextBudget?: number;
+		identity?: "hashed" | "repository";
+		projects?: Record<string, { wing: string; readHashed?: boolean }>;
+	};
 }
 
 export function defaultPolicy(): Policy {
@@ -152,17 +158,47 @@ function activation(value: Activation): Activation {
 		? { enabled: value.enabled }
 		: { enabled: value.enabled, path: value.path };
 }
+function projectWings({ identity, projects }: Policy["memory"]) {
+	if (identity !== undefined && !["hashed", "repository"].includes(identity))
+		throw new Error("Invalid memory identity");
+	if (projects !== undefined) {
+		if (!projects || typeof projects !== "object" || Array.isArray(projects))
+			throw new Error("Invalid memory projects");
+		for (const [hash, mapping] of Object.entries(projects)) {
+			if (!/^pi_[a-f0-9]{20}$/.test(hash) || !validWingMapping(mapping))
+				throw new Error("Invalid memory project mapping");
+		}
+	}
+	return {
+		...(identity === undefined ? {} : { identity }),
+		...(projects === undefined ? {} : { projects }),
+	};
+}
+
+function validWingName(value: unknown): boolean {
+	return typeof value === "string" && /^[a-z][a-z0-9_]{0,100}$/.test(value);
+}
+
+function validWingMapping(mapping: { wing: string; readHashed?: boolean }): boolean {
+	return (
+		!!mapping &&
+		validWingName(mapping.wing) &&
+		(mapping.readHashed === undefined || typeof mapping.readHashed === "boolean") &&
+		Object.keys(mapping).every((key) => key === "wing" || key === "readHashed")
+	);
+}
+
 function memoryPolicy(value: Policy["memory"]): Policy["memory"] {
 	if (typeof value?.enabled !== "boolean" || !Array.isArray(value.sharedWings))
 		throw new Error("Invalid memory policy");
-	if (!value.sharedWings.every((w) => typeof w === "string" && /^[a-z][a-z0-9_]{0,100}$/.test(w)))
-		throw new Error("Invalid shared memory wing");
+	if (!value.sharedWings.every(validWingName)) throw new Error("Invalid shared memory wing");
 	const budget = value.contextBudget;
 	if (budget !== undefined && (!Number.isInteger(budget) || budget < 256 || budget > 24000))
 		throw new Error("Memory context budget must be 256–24000 characters");
 	return {
 		enabled: value.enabled,
 		sharedWings: value.sharedWings,
+		...projectWings(value),
 		...(budget === undefined ? {} : { contextBudget: budget }),
 	};
 }

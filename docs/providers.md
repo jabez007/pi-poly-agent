@@ -152,6 +152,39 @@ Navigating with `/tree` while that command is still starting the runtime stops t
 
 The Pi thinking selector is not mapped to ACP reasoning effort; the native runtime keeps its own reasoning configuration.
 
+## Choose a MemPalace wing
+
+Run `/memory-project` to see the checkpoint wing, additional read wings, hashed ID and repository name.
+The preview works with memory disabled and makes no MemPalace requests.
+
+By default Poly hashes the absolute common Git directory, so linked worktrees share a wing.
+Set `memory.identity` to `"repository"` to use the primary checkout's directory name across a profile.
+Poly lowercases the name and replaces spaces and hyphens with underscores, so `pi-poly-agent` becomes `pi_poly_agent`.
+Outside Git, Poly uses the current directory. An empty normalized name falls back to the hash.
+Repositories with the same normalized name will share memory.
+
+To link just one project, keep the hashed default and replace the sample key below with its hashed ID from `/memory-project`.
+Merge this `memory` section into the profile's `poly.json`.
+
+```json
+{
+	"memory": {
+		"enabled": true,
+		"sharedWings": [],
+		"projects": {
+			"pi_0123456789abcdef0123": { "wing": "pi_poly_agent", "readHashed": true }
+		}
+	}
+}
+```
+
+An explicit mapping takes precedence over `identity`.
+Use a lowercase letter followed by up to 100 lowercase letters, digits or underscores for a mapped name.
+With `readHashed` enabled, only this project also searches its old hashed wing.
+In contrast, every project using the profile searches `sharedWings`.
+New saves go to the selected wing. Poly never copies or deletes old records.
+After `/reload`, check `/memory-project` and review `/handoff` again before saving to a different wing.
+
 ## Profile-configured ACP agents
 
 `acpAgents` in the Poly profile's `poly.json` configures local ACP commands.

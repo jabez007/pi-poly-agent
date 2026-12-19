@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { validatePolicy, defaultPolicy } from "../src/policy.ts";
+import { rmSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -116,4 +118,57 @@ test("existing MemPalace discovery is read only and never initializes a palace",
 	writeFileSync(join(home, "bin/mempalace-mcp"), "fixture executable");
 	mkdirSync(join(home, ".config/mempalace/palace"), { recursive: true });
 	assert.equal(discoverMemPalace(env)?.palace, join(home, ".config/mempalace/palace"));
+});
+
+test("repository identity shares the primary worktree name and isolates legacy reads", (t) => {
+	const parent = mkdtempSync(join(tmpdir(), "poly-wings-"));
+	t.after(() => rmSync(parent, { recursive: true, force: true }));
+	const main = join(parent, "Sample Project-Core");
+	const linked = join(parent, "another-name");
+	mkdirSync(main);
+	const git = (...args: string[]) =>
+		execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: main, stdio: "pipe" });
+	git("init");
+	git(
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=test@example.org",
+		"commit",
+		"--allow-empty",
+		"--no-gpg-sign",
+		"-m",
+		"initial",
+	);
+	git("worktree", "add", "--detach", linked);
+	const original = projectIdentity(main).wing;
+	const memory = { ...defaultPolicy().memory, identity: "repository" as const };
+	assert.match(original, /^pi_[a-f0-9]{20}$/);
+	assert.equal(projectIdentity(linked).wing, original);
+	assert.equal(projectIdentity(linked, memory).wing, "sample_project_core");
+	const mapped = {
+		...memory,
+		projects: { [original]: { wing: "existing", readHashed: true } },
+		sharedWings: ["existing", "common"],
+	};
+	assert.deepEqual(projectIdentity(linked, mapped).sharedWings, ["common", original]);
+	assert.equal(projectIdentity(main, mapped).wing, "existing");
+	assert.deepEqual(projectIdentity(parent, mapped).sharedWings, ["existing", "common"]);
+});
+
+test("memory policy rejects malformed identities and project mappings", () => {
+	const key = "pi_" + "1".repeat(20);
+	for (const fields of [
+		{ identity: "guess" },
+		{ projects: null },
+		{ projects: [] },
+		{ projects: { "*": { wing: "all" } } },
+		...[null, { wing: "../secret" }, { wing: "ok", readHashed: 1 }, { wing: "ok", typo: true }].map(
+			(value) => ({ projects: { [key]: value } }),
+		),
+	])
+		assert.throws(
+			() => validatePolicy({ version: 1, memory: { enabled: true, sharedWings: [], ...fields } }),
+			/memory/i,
+		);
 });

@@ -9,10 +9,10 @@ import {
 } from "./memory-context.ts";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { directOnlyProvider } from "./policy.ts";
+import { directOnlyProvider, type Policy } from "./policy.ts";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -114,12 +114,36 @@ function git(cwd: string, args: string[]): string {
 	}
 }
 
-export function projectIdentity(cwd: string): { root: string; wing: string; revision: string } {
+function repositoryName(root: string, gitRepository: boolean): string {
+	// Linked worktrees share the primary checkout's .git directory.
+	const path = gitRepository && basename(root) === ".git" ? dirname(root) : root;
+	const slug = basename(path)
+		.toLowerCase()
+		.replace(/[ -]/g, "_")
+		.replace(/[^\p{L}\p{N}_.']+/gu, "_")
+		.replace(/\.{2,}/g, ".");
+	return [...slug]
+		.slice(0, 120)
+		.join("")
+		.replace(/^[_.']+|[_.']+$/g, "");
+}
+
+export function projectIdentity(cwd: string, memory?: Policy["memory"]) {
 	const common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
 	const root = common === "unknown" ? realpathSync(cwd) : common;
+	const hashedWing = `pi_${createHash("sha256").update(root).digest("hex").slice(0, 20)}`;
+	const repositoryWing = repositoryName(root, common !== "unknown") || hashedWing;
+	const mapping = memory?.projects?.[hashedWing];
+	const wing = mapping?.wing ?? (memory?.identity === "repository" ? repositoryWing : hashedWing);
+	const shared = new Set(memory?.sharedWings);
+	if (mapping?.readHashed) shared.add(hashedWing);
+	shared.delete(wing);
 	return {
 		root,
-		wing: `pi_${createHash("sha256").update(root).digest("hex").slice(0, 20)}`,
+		wing,
+		hashedWing,
+		repositoryWing,
+		sharedWings: [...shared],
 		revision: git(cwd, ["rev-parse", "HEAD"]),
 	};
 }

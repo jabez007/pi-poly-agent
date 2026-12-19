@@ -24,6 +24,7 @@ import {
 	convertToLlm,
 	type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
+import { projectIdentity } from "../src/memory.ts";
 import extension from "../src/extension.ts";
 import { bootstrap, loadPolicy } from "../src/profile.ts";
 import { defaultPolicy } from "../src/policy.ts";
@@ -1151,9 +1152,11 @@ async function compactionFixture(t: TestContext, provider: string, layout = "fre
 	process.env.PATH = `${f.root}:${process.env.PATH}`;
 	process.env.MEMPALACE_CONFIG_DIR = config;
 	const saves: any[] = [];
+	const searches: string[] = [];
 	t.mock.method(McpClient.prototype, "connect", async () => {});
 	t.mock.method(McpClient.prototype, "close", async () => {});
 	t.mock.method(McpClient.prototype, "callTool", async (params: any) => {
+		if (params.name === "mempalace_search") searches.push(params.arguments.wing);
 		if (params.name === "mempalace_checkpoint") saves.push(params.arguments);
 		return { content: [{ type: "text", text: "[]" }] };
 	});
@@ -1162,7 +1165,7 @@ async function compactionFixture(t: TestContext, provider: string, layout = "fre
 		f.branch.getBranch(),
 		{
 			session: f.branch.getSessionId(),
-			project: "pi_fixture",
+			project: projectIdentity(f.root).wing,
 			revision: "a".repeat(40),
 			provider,
 			createdAt: "2026-12-02T00:00:00Z",
@@ -1201,7 +1204,7 @@ async function compactionFixture(t: TestContext, provider: string, layout = "fre
 			f.context,
 		);
 	t.after(() => f.fire("session_shutdown"));
-	return { ...f, saves, reviewed, firstKeptEntryId, compact };
+	return { ...f, saves, searches, reviewed, firstKeptEntryId, compact };
 }
 
 test("ACP compaction uses a reviewed handoff after the last replaced message", async (t) => {
@@ -2275,4 +2278,25 @@ test("poly-footer preserves extension statuses, follows models and disposes its 
 	await toggle("off");
 	assert.equal(footer, undefined);
 	assert.ok(disposed);
+});
+
+test("memory project preview and checkpoint migration keep legacy reads explicit", async (t) => {
+	const f = await compactionFixture(t, "claude-acp");
+	const hashed = projectIdentity(f.root).wing;
+	f.policy.memory.projects = { [hashed]: { wing: "my_project", readHashed: true } };
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
+	f.searches.length = 0;
+	await f.reload();
+	await f.commands.get("memory-project").handler("", f.context);
+	assert.match(f.notices.at(-1)!, /my_project/);
+	assert.deepEqual(f.searches, ["my_project", hashed]);
+	await f.commands.get("memory-save").handler("", f.context);
+	assert.deepEqual(await f.compact(), { cancel: true });
+	assert.equal(f.saves.length, 0);
+	f.context.ui.editor = async (_title: string, text: string) => text;
+	await f.commands.get("handoff").handler("", f.context);
+	await f.commands.get("memory-save").handler("", f.context);
+	assert.equal(f.saves.length, 1);
+	assert.ok(f.saves[0].items.every((item: any) => item.wing === "my_project"));
+	assert.equal(JSON.parse(f.saves[0].items.at(-1).content).provenance.project, "my_project");
 });
