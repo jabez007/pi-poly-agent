@@ -175,8 +175,15 @@ Non-launch Pi package commands clear any delegate-result marker inherited from t
 
 ## Hand a task to another model
 
-Ask Claude, for example: "Have Codex ACP inspect the failing test in another pane, then read its answer."
-Give it the desired Codex ACP model ID; the commands are:
+In a parent pane started with `poly launch`, use `/poly-delegate reviewer` to send a task directly from Pi.
+The optional role is a label. Include any role instructions in the task itself.
+Choose an available model, then enter a branch for a new Herdr worktree or leave the input blank to share your checkout.
+If this Pi branch has a reviewed `/handoff`, choose **Include reviewed handoff** to prefill the task editor or **Blank** to start without history.
+Edit the assignment, check the destination and startup ceiling, then confirm.
+Use `/poly-agents` to follow the task and prepare its answer in your editor.
+Check the evidence before sending it to the next model. Nothing automatically forwards the result.
+
+From the CLI, supply the target model ID. For example, use Codex ACP to investigate a failing test.
 
 ```bash
 poly delegate --model codex-acp/<model-id> "Inspect the failing test and report the cause without changing files."

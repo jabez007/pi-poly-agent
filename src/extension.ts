@@ -4,6 +4,7 @@ import {
 	registerDelegateCleanup,
 } from "./herdr-resume.ts";
 import { registerAgentView } from "./agent-view.ts";
+import { registerDelegateCommand } from "./delegate-command.ts";
 import { confirmPiTool, registerHerdr } from "./herdr.ts";
 import { doctor, formatDoctor } from "./doctor.ts";
 import {
@@ -71,6 +72,7 @@ export default async function polyExtension(
 	const policy = validateProfile(profile);
 	registerHerdr(pi);
 	registerAgentView(pi, profile);
+	registerDelegateCommand(pi, profile);
 	registerDelegateResult(pi, profile);
 	registerDelegateCleanup(pi, profile);
 	registerDelegatePermissions(pi, profile, initialAcpMode);

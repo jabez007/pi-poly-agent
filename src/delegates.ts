@@ -11,6 +11,8 @@ import {
 	type DelegateRecord,
 } from "./herdr-resume.ts";
 
+export const DELEGATE_ROLE = /^[a-z][a-z0-9-]{0,63}$/;
+
 interface HerdrAgent {
 	pane_id: string;
 	terminal_id: string;

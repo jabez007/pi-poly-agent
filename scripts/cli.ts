@@ -12,7 +12,7 @@ import {
 	herdrServerId,
 	type DelegateRecord,
 } from "../src/herdr-resume.ts";
-import { delegateState, delegateSummaries } from "../src/delegates.ts";
+import { DELEGATE_ROLE, delegateState, delegateSummaries } from "../src/delegates.ts";
 import { randomUUID } from "node:crypto";
 import {
 	DEPENDENCY_PINS as VERSIONS,
@@ -352,7 +352,7 @@ function delegateInput(args: string[]): {
 	const model = take("--model");
 	const branch = take("--worktree");
 	const role = take("--role");
-	if (role && !/^[a-z][a-z0-9-]{0,63}$/.test(role))
+	if (role && !DELEGATE_ROLE.test(role))
 		throw new DelegateError("Supply a short lowercase role label.");
 	if (!model || rest.length !== 1 || !rest[0].trim() || rest[0].startsWith("--"))
 		throw new DelegateError(

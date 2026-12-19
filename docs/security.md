@@ -151,6 +151,9 @@ Pane state and delegate ceilings are local policy, not an operating-system sandb
 A delegated child cannot use this command to start more children while its delegate-result environment marker is present.
 That marker is a recursion guard, not an operating-system sandbox.
 Tasks are passed to `herdr agent prompt` as one argument without a shell.
+The `/poly-delegate` editor accepts up to 65,536 bytes of plain text, rejects leading commands and checks for known secrets.
+It includes a reviewed handoff only when selected. Check for private text before confirming.
+Both the Poly and Herdr commands can expose task arguments to local process inspection. The child also saves its own Pi history.
 Launch arguments are shell-quoted for `herdr pane run`.
 No task is submitted while startup reports blocked.
 `poly delegate list` reads validated records and queries Herdr state without sending input.

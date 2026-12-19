@@ -200,6 +200,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		profile,
 		policy,
 		branch,
+		pi,
 		providers,
 		commands,
 		context,
@@ -1880,4 +1881,77 @@ test("catch-up review shows the exact outgoing text and refuses an unapproved tr
 	assert.equal(previews.length, 2);
 	assert.match(previews[1], /Prior answer/);
 	assert.equal(lastPrompt(f), previews[1]);
+});
+
+test("poly-delegate sends only the approved task and reviewed handoff to an eligible model", async (t) => {
+	const f = await quitFixture(t);
+	const command = f.commands.get("poly-delegate");
+	assert.ok(command);
+	const old = process.env.PI_POLY_LAUNCH;
+	t.after(() => {
+		if (old === undefined) delete process.env.PI_POLY_LAUNCH;
+		else process.env.PI_POLY_LAUNCH = old;
+	});
+	process.env.PI_POLY_LAUNCH = String(process.ppid);
+	f.branch.appendCustomEntry("poly-handoff", fixtureHandoff(f, "Reviewed objective"));
+	f.codex("private later turn", "private later answer");
+	const calls: string[][] = [];
+	f.pi.exec = async (exe: string, args: string[]) => {
+		assert.equal(exe, process.execPath);
+		calls.push(args);
+		return { code: 0, stdout: "11111111-1111-4111-8111-111111111111\n" };
+	};
+	f.context.modelRegistry = {
+		getAvailable: () => [
+			{ provider: "claude-bridge", id: "direct" },
+			{ provider: "acp-local", id: "custom" },
+			{ provider: "claude-acp", id: "activation-required" },
+			{ provider: "codex-acp", id: "disabled" },
+			{ provider: "kimi-coding", id: "fixture" },
+		],
+	};
+	const menus: string[][] = [];
+	f.context.ui.select = async (_: string, options: string[]) => {
+		menus.push(options);
+		return options.at(-1);
+	};
+	f.context.ui.input = async () => "review/one";
+	let submitted = "";
+	f.context.ui.editor = async (_: string, draft: string) => {
+		submitted = "Check $(whoami) & report\n" + draft;
+		return submitted;
+	};
+	f.setApproval(false);
+	await command.handler("reviewer", f.context);
+	assert.equal(calls.length, 0);
+	f.setApproval(true);
+	await command.handler("reviewer", f.context);
+	assert.deepEqual(menus[0], ["kimi-coding/fixture"]);
+	assert.equal(calls.length, 1);
+	assert.match(submitted, /Reviewed objective/);
+	assert.doesNotMatch(submitted, /private later/);
+	assert.deepEqual(calls[0].slice(1), [
+		"delegate",
+		"--profile",
+		f.profile,
+		"--project",
+		f.root,
+		"--model",
+		"kimi-coding/fixture",
+		"--role",
+		"reviewer",
+		"--worktree",
+		"review/one",
+		submitted,
+	]);
+	assert.ok(f.notices.some((n) => n.includes("11111111-1111-4111-8111-111111111111")));
+	await command.handler("invalid role", f.context);
+	f.context.ui.editor = async () => "password=private";
+	await command.handler("", f.context);
+	f.context.ui.editor = async () => "! touch file";
+	await command.handler("", f.context);
+	f.context.ui.editor = async () => "Another plain task";
+	delete process.env.PI_POLY_LAUNCH;
+	await command.handler("", f.context);
+	assert.equal(calls.length, 1);
 });

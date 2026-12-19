@@ -38,7 +38,7 @@ Configure [other local ACP agents](docs/providers.md#profile-configured-acp-agen
 See [provider settings](docs/providers.md), [native Pi resources](docs/pi-ecosystem.md), [Herdr setup](docs/herdr.md) and [migration to v0.6](docs/migration-v060.md).
 Use `poly launch` in a [Herdr pane](docs/herdr.md) for managed session restoration; Herdr handles terminal sessions and background helpers.
 
-[Hand a task to another model](docs/herdr.md#hand-a-task-to-another-model) with `poly delegate`, then read its answer with `poly delegate wait`.
+[Hand a task to another model](docs/herdr.md#hand-a-task-to-another-model) from Pi with `/poly-delegate reviewer` or from the shell with `poly delegate`. Read its answer with `poly delegate wait`.
 
 Use [`/poly-agents`](docs/herdr.md#inspect-and-focus-agents) to find blocked agents, focus their Herdr panes, cancel a delegate or prepare its answer for review.
 

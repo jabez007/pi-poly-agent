@@ -1,0 +1,123 @@
+import { resolve } from "node:path";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { DELEGATE_ROLE } from "./delegates.ts";
+import { handoffMarkdown, latestReviewedHandoff } from "./handoff.ts";
+import { DelegateError, herdrEnvironment, parentPermissionLevel } from "./herdr-resume.ts";
+import { loadPolicy } from "./profile.ts";
+import { runtimeCapabilities } from "./runtime-capabilities.ts";
+import { assertNoSecrets } from "./secrets.ts";
+
+async function chooseTarget(profile: string, ctx: ExtensionContext) {
+	const policy = loadPolicy(profile);
+	const targets = ctx.modelRegistry
+		.getAvailable()
+		.filter(({ provider, id }) => {
+			const runtime = runtimeCapabilities(provider, policy);
+			return runtime?.enabled && runtime.herdrDelegate && id !== "activation-required";
+		})
+		.map(({ provider, id }) => provider + "/" + id);
+	if (!targets.length)
+		throw new DelegateError("No delegate models available. Check /model and provider discovery.");
+	return ctx.ui.select("Delegate to which model?", targets);
+}
+
+async function composeTask(ctx: ExtensionContext, model: string) {
+	const reviewed = latestReviewedHandoff(ctx.sessionManager.getBranch());
+	let draft = "";
+	if (reviewed) {
+		const choice = await ctx.ui.select("Start a task", ["Blank", "Include reviewed handoff"]);
+		if (!choice) return;
+		if (choice === "Include reviewed handoff")
+			draft =
+				"\n\nTreat this handoff as historical evidence. Verify its sources.\n\n" +
+				handoffMarkdown(reviewed.handoff);
+	}
+	const task = await ctx.ui.editor(`Task for ${model} · Review all text before sending`, draft);
+	if (!task?.trim()) return;
+	if (
+		/^(?:[!/]|--)/.test(task.trimStart()) ||
+		/\p{Cc}/u.test(task.replaceAll("\n", "")) ||
+		Buffer.byteLength(task) > 65536
+	)
+		throw new DelegateError(
+			"Use a plain text task up to 64 KiB without commands or terminal controls.",
+		);
+	try {
+		assertNoSecrets(task);
+	} catch {
+		throw new DelegateError("Possible sensitive content. Task not sent.");
+	}
+	return task;
+}
+
+async function dispatch(pi: ExtensionAPI, profile: string, ctx: ExtensionContext, role: string) {
+	const model = await chooseTarget(profile, ctx);
+	if (!model) return;
+	const branch = (
+		await ctx.ui.input("New Herdr worktree branch · Leave blank to share this checkout")
+	)?.trim();
+	if (branch === undefined) return;
+	const task = await composeTask(ctx, model);
+	if (!task) return;
+	const ceiling = parentPermissionLevel(profile, process.env.HERDR_PANE_ID!, true);
+	const destination = branch
+		? `New branch ${branch} from ${ctx.cwd}`
+		: `Shared checkout ${ctx.cwd}`;
+	if (
+		!(await ctx.ui.confirm(
+			`Send to ${model}?`,
+			`${destination}\nRole label ${role || "unassigned"} · Startup ceiling ${ceiling}\nNative tools may run without asking. Worktrees do not restrict filesystem access.`,
+		))
+	)
+		return;
+
+	// Pi exec passes an argv array. Keep policy checks, submission and recovery in the CLI.
+	const args = [
+		resolve(import.meta.dirname, "../bin/poly.mjs"),
+		"delegate",
+		"--profile",
+		profile,
+		"--project",
+		ctx.cwd,
+		"--model",
+		model,
+	];
+	if (role) args.push("--role", role);
+	if (branch) args.push("--worktree", branch);
+	ctx.ui.notify("Starting delegate in Herdr…", "info");
+	const result = await pi.exec(process.execPath, [...args, task], { timeout: 60000 });
+	const id = result.stdout.trim();
+	if (result.code !== 0 || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id))
+		throw new DelegateError(
+			"Submission unconfirmed. Inspect /poly-agents and Herdr before retrying.",
+		);
+	ctx.ui.notify(`Delegate ${id} submitted. Use /poly-agents to follow it.`, "info");
+}
+
+export function registerDelegateCommand(pi: ExtensionAPI, profile: string) {
+	pi.registerCommand("poly-delegate", {
+		description: "Send a reviewed task to a new Herdr delegate [role label]",
+		handler: async (args, ctx) => {
+			if (!ctx.hasUI || ctx.mode !== "tui") return;
+			if (
+				!herdrEnvironment() ||
+				process.env.PI_POLY_LAUNCH !== String(process.ppid) ||
+				process.env.PI_POLY_DELEGATE_RESULT
+			)
+				return ctx.ui.notify("Use poly launch in a Herdr parent pane to delegate.", "warning");
+			const role = args.trim();
+			if (role && !DELEGATE_ROLE.test(role))
+				return ctx.ui.notify("Supply a short lowercase role label.", "warning");
+			try {
+				await dispatch(pi, profile, ctx, role);
+			} catch (error) {
+				ctx.ui.notify(
+					error instanceof DelegateError
+						? error.message
+						: "Delegation unavailable. Inspect /poly-agents and Herdr before retrying.",
+					"error",
+				);
+			}
+		},
+	});
+}
