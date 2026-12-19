@@ -15,6 +15,23 @@ Use `/subagents-doctor` and `/subagents-guide` inside Pi.
 Version 0.90.0 uses `subagents_enable` to activate delegation tools. The later main-branch README documents a different schema.
 See [the compatibility report](subagents-compatibility.md) before upgrading.
 
+## Inspect active children from Poly
+
+With pi-subagents loaded, run `/poly-agents` to see active children alongside delegates and Herdr panes.
+The package reports children for the current Pi session, even in `/poly-agents all`.
+Select a package row to put `/subagents-fleet` in an empty editor. Press Enter to open the package inspector.
+Poly leaves an existing draft intact.
+
+While the list is open or `/poly-agents watch` is active, Poly reads the version 1 fleet through the package's in-process `status` request.
+The list shows up to 16 agent and model names plus an overflow count.
+Watch reports the active child count separately from Poly delegates.
+An unsupported reply or a timeout after 750 ms shows as unavailable (`?` in watch).
+Use `/subagents-fleet` directly for details, output and controls.
+
+Poly ignores goals, raw status text, paths and run IDs.
+It sends no package control requests and reads no package files.
+Without the fleet command, Poly skips the request.
+
 ## Run a read-only Codex specialist
 
 Sign in through native `codex login` and verify the model through Poly's `/poly-codex-discover` and `/model`.

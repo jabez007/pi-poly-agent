@@ -1,3 +1,4 @@
+import { prepareFleet, subagentView } from "./subagent-view.ts";
 import { delegateChanges, formatChanges } from "./delegate-changes.ts";
 import { dispatch } from "./delegate-command.ts";
 import { resolve } from "node:path";
@@ -198,8 +199,8 @@ async function inspect(pi: ExtensionAPI, profile: string, row: Agent, ctx: Exten
 	return action === "Back";
 }
 
-async function snapshot(profile: string, ctx: ExtensionContext, all: boolean) {
-	const live = await liveAgents();
+async function snapshot(pi: ExtensionAPI, profile: string, ctx: ExtensionContext, all: boolean) {
+	const [live, fleet] = await Promise.all([liveAgents(), subagentView(pi)]);
 	const entries = (await delegateSummaries(profile, all ? undefined : ctx.cwd, live)).sort(
 		(a, b) =>
 			Number(b.state === "blocked") - Number(a.state === "blocked") ||
@@ -222,7 +223,7 @@ async function snapshot(profile: string, ctx: ExtensionContext, all: boolean) {
 	const panes = others.map(
 		(agent) => `${liveState(agent)} | Herdr | ${agent.agent} | ${agent.pane_id}`,
 	);
-	return { entries, others, labels, panes };
+	return { entries, others, labels, panes, fleet, options: [...labels, ...panes, ...fleet.labels] };
 }
 
 // Schedule after each read so a slow Herdr server cannot accumulate requests.
@@ -254,23 +255,33 @@ function alertState(row: Agent) {
 	if (row.state === "blocked") return "needs attention";
 }
 
-function reportCounts(ctx: ExtensionContext, rows: Agent[]) {
+function reportCounts(
+	ctx: ExtensionContext,
+	{ entries: rows, fleet }: Awaited<ReturnType<typeof snapshot>>,
+) {
 	const active = rows.filter((row) => row.result === "no" && row.recovery === "original");
 	const blocked = active.filter((row) => row.state === "blocked").length;
-	ctx.ui.setStatus("poly-agents", active.length + " active · " + blocked + " blocked");
+	const children = fleet.count === undefined ? "" : " · " + fleet.count + " pi-subagents";
+	ctx.ui.setStatus("poly-agents", active.length + " active · " + blocked + " blocked" + children);
 }
 
-async function watchProject(profile: string, ctx: ExtensionContext, signal: AbortSignal) {
-	const read = async () => (await snapshot(profile, ctx, false)).entries;
+async function watchProject(
+	pi: ExtensionAPI,
+	profile: string,
+	ctx: ExtensionContext,
+	signal: AbortSignal,
+) {
+	const read = () => snapshot(pi, profile, ctx, false);
 	const initial = await read();
-	let previous = new Map(initial.map((row) => [row.id, alertState(row)]));
+	let previous = new Map(initial.entries.map((row) => [row.id, alertState(row)]));
 	if (signal.aborted) return;
 	reportCounts(ctx, initial);
 	ctx.ui.notify("Watching project delegates. Use /poly-agents stop to stop notifications.", "info");
 	const stop = poll(async () => {
-		const rows = await read();
+		const current = await read();
+		const rows = current.entries;
 		if (signal.aborted) return;
-		reportCounts(ctx, rows);
+		reportCounts(ctx, current);
 		for (const row of rows) {
 			const state = alertState(row);
 			if (state && state !== previous.get(row.id))
@@ -292,9 +303,9 @@ async function watchProject(profile: string, ctx: ExtensionContext, signal: Abor
 }
 
 async function showAgents(pi: ExtensionAPI, profile: string, ctx: ExtensionContext, all: boolean) {
-	const { entries, others, labels, panes } = await snapshot(profile, ctx, all);
-	const before = JSON.stringify([...labels, ...panes]);
-	if (!entries.length && !others.length) {
+	const { entries, others, labels, panes, fleet, options } = await snapshot(pi, profile, ctx, all);
+	const before = JSON.stringify(options);
+	if (!options.length) {
 		ctx.ui.notify(
 			"No matching agents. Use /poly-agents all for other checkouts or /subagents-fleet for optional pi-subagents runs.",
 			"info",
@@ -303,18 +314,20 @@ async function showAgents(pi: ExtensionAPI, profile: string, ctx: ExtensionConte
 	}
 	const controller = new AbortController();
 	const stop = poll(async () => {
-		const next = await snapshot(profile, ctx, all);
-		if (JSON.stringify([...next.labels, ...next.panes]) !== before) controller.abort();
+		const next = await snapshot(pi, profile, ctx, all);
+		if (JSON.stringify(next.options) !== before) controller.abort();
 	}, ctx);
 	const choice = await ctx.ui
-		.select("Agents · Poly delegates and Herdr panes", [...labels, ...panes, "Refresh"], {
+		.select("Agents · select to inspect", [...options, "Refresh"], {
 			signal: controller.signal,
 		})
 		.finally(stop);
 	if (choice === "Refresh" || controller.signal.aborted) return true;
-	const index = choice === undefined ? -1 : labels.indexOf(choice);
+	if (choice === undefined) return;
+	if (fleet.labels.includes(choice)) return prepareFleet(ctx);
+	const index = labels.indexOf(choice);
 	if (index >= 0) return inspect(pi, profile, entries[index], ctx);
-	const target = others[panes.indexOf(choice ?? "")];
+	const target = others[panes.indexOf(choice)];
 	if (target) {
 		const current = (await herdr(["agent", "get", target.pane_id])).agent;
 		if (current?.terminal_id !== target.terminal_id || current.agent !== target.agent)
@@ -340,7 +353,7 @@ export function registerAgentView(pi: ExtensionAPI, profile: string) {
 					watcher?.abort();
 					if (action === "stop") return ctx.ui.notify("Agent notifications stopped.", "info");
 					watcher = new AbortController();
-					return await watchProject(profile, ctx, watcher.signal);
+					return await watchProject(pi, profile, ctx, watcher.signal);
 				}
 				if (action && action !== "all")
 					return ctx.ui.notify("Usage: /poly-agents [all|watch|stop]", "warning");

@@ -160,7 +160,7 @@ Native Pi tool approvals and ACP permission requests report `blocked` while the 
 - Select a Poly delegate to inspect the checkout and its Pi session path when available. Choose **Focus in Herdr** or run `poly delegate focus <id>`.
 - **Cancel delegate** asks before closing an unfinished pane. A confirmed closure of a new delegate records `canceled: pane-closed` for `wait`. New launches require a matching delegate ID and live Pi process in the pane state file. Poly also checks the terminal and session identities when recorded. If the original session changed, inspect the pane in Herdr.
 - **Prepare result in editor** places up to 65,536 bytes of unverified evidence in an empty editor. Larger results and suspected secrets stay out. Review the text and choose the receiving model before submitting it.
-- For package-owned background work, open `/subagents-fleet` in the optional pi-subagents extension. Poly never closes those jobs through the delegate menu.
+- Select an [optional pi-subagents child](optional-orchestration.md#inspect-active-children-from-poly) to prepare `/subagents-fleet` in an empty editor. The package owns inspection and control for these jobs.
 
 Herdr owns the terminal and its restoration. To reopen the saved conversation manually, use `poly launch --project <checkout> --session <session-path>` with the original profile.
 For a restricted specialist, also pass [the original tool list](specialists.md#tool-limits) when restoring manually.

@@ -2300,3 +2300,81 @@ test("memory project preview and checkpoint migration keep legacy reads explicit
 	assert.ok(f.saves[0].items.every((item: any) => item.wing === "my_project"));
 	assert.equal(JSON.parse(f.saves[0].items.at(-1).content).provenance.project, "my_project");
 });
+
+test("poly-agents reads only the optional session fleet and stages inspection without replacing drafts", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	const methods: string[] = [];
+	const menus: string[][] = [];
+	const statuses: unknown[] = [];
+	f.context.ui.setStatus = (_: string, value: string) => statuses.push(value);
+	f.context.ui.getEditorText = () => "current draft";
+	f.context.ui.select = async (_title: string, options: string[]) => {
+		menus.push(options);
+		return options.find((option) => option.includes("pi-subagents"));
+	};
+	let version = 1;
+	f.pi.events.on("subagents:rpc:v1:request", ({ requestId, method }: any) => {
+		methods.push(method);
+		f.pi.events.emit("subagents:rpc:v1:reply:" + requestId, {
+			version: 1,
+			requestId,
+			success: true,
+			data: {
+				text: "private summary",
+				asyncSnapshot: { runs: [{ id: "private id" }] },
+				fleet: {
+					version,
+					totalActive: 4,
+					omitted: 2,
+					entries: [
+						{ agent: "reviewer", model: "vendor/model", goal: "private goal", key: "private key" },
+						{ agent: "bad\u001b[0m", model: "sk-proj-private" },
+					],
+				},
+			},
+		});
+	});
+	const run = (arg = "") => f.commands.get("poly-agents").handler(arg, f.context);
+	await run();
+	assert.deepEqual(methods, []);
+	f.pi.getCommands = () => [{ source: "extension", name: "subagents-fleet" }];
+	await run();
+	assert.match(menus[0].join(" "), /pi-subagents.*reviewer.*vendor\/model/);
+	assert.match(menus[0].join(" "), /2 more/);
+	assert.doesNotMatch(menus[0].join(" "), /private|bad/);
+	assert.deepEqual(f.editorTexts, []);
+	f.context.ui.getEditorText = () => "";
+	await run("all");
+	assert.deepEqual(f.editorTexts, ["/subagents-fleet"]);
+	await run("watch");
+	assert.match(String(statuses.at(-1)), /4 pi-subagents/);
+	await run("stop");
+	version = 2;
+	await run();
+	assert.match(menus.at(-1)!.join(" "), /unavailable/);
+	assert.deepEqual(methods, ["status", "status", "status", "status"]);
+});
+
+test("unresponsive optional fleet leaves delegate inspection available and releases the reply listener", async (t) => {
+	const f = await quitFixture(t);
+	f.record({ project: f.root, role: "reviewer" });
+	f.pi.getCommands = () => [{ source: "extension", name: "subagents-fleet" }];
+	let removed = 0;
+	const listen = f.pi.events.on.bind(f.pi.events);
+	t.mock.method(f.pi.events, "on", (name: string, handler: any) => {
+		const off = listen(name, handler);
+		return () => {
+			removed++;
+			off();
+		};
+	});
+	let menu: string[] = [];
+	f.context.ui.select = async (_name: string, choices: string[]) => {
+		menu = choices;
+		return undefined;
+	};
+	await f.commands.get("poly-agents").handler("", f.context);
+	assert.match(menu.join(" "), /reviewer/);
+	assert.match(menu.join(" "), /status unavailable/);
+	assert.equal(removed, 1);
+});

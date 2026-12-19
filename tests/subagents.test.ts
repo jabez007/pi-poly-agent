@@ -70,7 +70,9 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 	const runner = join(root, "external.mjs");
 	writeFileSync(
 		runner,
-		'let text=""; for await (const chunk of process.stdin) text+=chunk; console.log("external stdin received: "+text);',
+		'import {existsSync} from "node:fs"; let text=""; for await (const chunk of process.stdin) text+=chunk; ' +
+			'for(let i=0;i<200 && !existsSync(new URL("./release",import.meta.url));i++) await new Promise(resolve=>setTimeout(resolve,50)); ' +
+			'console.log("external stdin received: "+text);',
 	);
 	writeFileSync(
 		join(profile, "agents", "fixture-cli.md"),
@@ -192,6 +194,26 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 	const id = (launched.details as any).asyncId;
 	const asyncDir = (launched.details as any).asyncDir;
 	assert.ok(id, JSON.stringify(launched));
+	const commandContext = session.extensionRunner.createCommandContext();
+	let menu: string[] = [];
+	try {
+		await session.extensionRunner.getCommand("poly-agents")!.handler("", {
+			...commandContext,
+			hasUI: true,
+			mode: "tui",
+			ui: {
+				...commandContext.ui,
+				select: async (_title, options) => {
+					menu = options;
+					return undefined;
+				},
+			},
+		});
+		assert.match(menu.join(" "), /pi-subagents.*fixture-cli/);
+		assert.doesNotMatch(menu.join(" "), /bounded external task/);
+	} finally {
+		writeFileSync(join(root, "release"), "");
+	}
 	const deadline = Date.now() + 20000;
 	let status = "";
 	while (!status.includes("Process terminal: observed")) {
