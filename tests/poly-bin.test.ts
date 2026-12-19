@@ -127,6 +127,7 @@ if(command==='agent get'&&c.byPane?.[a[2]]){const p=c.byPane[a[2]];if(p.fail)fai
 if(command==='agent get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found')fail('agent_not_found');}
 const polls=command==='agent get'?readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length:0;
 let result={};
+if(command==='agent list')result={agents:c.agents||[]};
 if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:c.pane||'w2:p3'}};
 if(a[0]==='worktree'&&a[1]==='create')result={root_pane:{pane_id:'w8:p4'},worktree:{path:c.checkout}};
 if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:c.agent||'pi',terminal_id:"t1",agent_session:c.paneState?undefined:{value:"/tmp/session.jsonl"},pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
@@ -1051,4 +1052,40 @@ test("a different active model prevents dispatch even without tool restrictions"
 	assert.equal(r.code, 1);
 	assert.match(r.stderr, /verify the delegate model/);
 	assert.ok(!f.calls().some((a) => a[1] === "prompt"));
+});
+
+test("recovery locates one restored session without transferring result or cancellation authority", async (t) => {
+	const f = await delegateFixture(t);
+	const server = serverId(f.env.HERDR_SOCKET_PATH);
+	const session = join(f.profile, "session.jsonl");
+	writeFileSync(session, "{}");
+	const record = fixtureRecord(f.profile, CANCEL_ID, "w2:p1", {
+		server,
+		submission: "submitted",
+		piSession: session,
+	});
+	const list = async () => JSON.parse((await f.run(["list", "--json"])).stdout).delegates[0];
+	assert.equal((await list()).recovery, "session-saved");
+	const publish = (pane_id: string) => {
+		writeFileSync(
+			join(f.profile, "delegates", "pane-" + server + "-" + pane_id.replace(":", "-") + ".json"),
+			JSON.stringify({ session, pid: process.pid }),
+		);
+		return { pane_id, terminal_id: "t1", agent: "pi", display_agent: "poly", agent_status: "idle" };
+	};
+	const restored = publish("w4:p5");
+	writeFileSync(f.config, JSON.stringify({ agents: [restored], paneState: true }));
+	const row = await list();
+	assert.equal(row.recovery, "restored");
+	assert.equal(row.restoredPane, "w4:p5");
+	assert.equal((await f.run(["recover", CANCEL_ID])).code, 0);
+	assert.deepEqual(f.calls().at(-1), ["agent", "focus", "w4:p5"]);
+	writeFileSync(
+		f.config,
+		JSON.stringify({ agents: [restored, publish("w5:p6")], paneState: true }),
+	);
+	assert.equal((await list()).recovery, "ambiguous");
+	assert.equal((await f.run(["recover", CANCEL_ID])).code, 1);
+	assert.equal(existsSync(record.resultPath), false);
+	assert.ok(!f.calls().some((a) => ["prompt", "close", "run"].includes(a[1])));
 });

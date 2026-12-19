@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { delegateSummaries, liveAgents, liveState } from "./delegates.ts";
+import { delegateSummaries, focusRestored, liveAgents, liveState } from "./delegates.ts";
 import {
 	herdr,
 	cancelDelegate,
@@ -20,6 +20,8 @@ function label(row: Agent) {
 		row.model,
 		row.pane,
 		row.submission,
+		row.recovery,
+		row.restoredPane,
 		"result " + row.result,
 		row.branch,
 		row.id,
@@ -48,8 +50,10 @@ function prepareAnswer(profile: string, row: Agent, ctx: ExtensionContext) {
 
 function agentActions(row: Agent) {
 	const actions = ["Back"];
+	if (row.restoredPane) actions.unshift("Focus restored conversation");
 	if (row.result === "yes") actions.unshift("Prepare result in editor");
 	if (
+		(!row.recovery || row.recovery === "original") &&
 		row.server === "this" &&
 		row.submission !== "unknown" &&
 		row.state !== "replaced" &&
@@ -95,6 +99,7 @@ async function inspect(profile: string, row: Agent, ctx: ExtensionContext) {
 		.join(" | ");
 	const action = await ctx.ui.select(detail || row.id, actions);
 	if (action === "Prepare result in editor") prepareAnswer(profile, row, ctx);
+	if (action === "Focus restored conversation") await focusRestored(profile, row.id);
 	if (action === "Focus in Herdr") await focusDelegate(profile, row.id);
 	if (
 		action === "Cancel delegate" &&

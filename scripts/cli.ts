@@ -15,7 +15,12 @@ import {
 	type DelegateRecord,
 } from "../src/herdr-resume.ts";
 import { specialistLaunch } from "../src/specialist-tools.ts";
-import { DELEGATE_ROLE, delegateState, delegateSummaries } from "../src/delegates.ts";
+import {
+	DELEGATE_ROLE,
+	delegateState,
+	delegateSummaries,
+	focusRestored,
+} from "../src/delegates.ts";
 import { randomUUID } from "node:crypto";
 import {
 	DEPENDENCY_PINS as VERSIONS,
@@ -306,6 +311,8 @@ A child turn that ends without an answer (error, cancel, limit or empty reply) e
 poly delegate list [--json]
 Lists submission, checkout, role, answer availability and live Herdr state. List and wait work offline.
 A role labels a record only. It does not load instructions or change permissions.
+poly delegate recover <id>
+Focus the unique restored Pi conversation without sending a task or changing ownership.
 poly delegate focus <id>
 Focus the original delegate pane through Herdr without sending input.
 poly delegate cancel <id>
@@ -329,13 +336,15 @@ async function delegateCommand(args: string[], profile: string, project: string)
 		await listDelegates(profile, args.slice(1));
 		return;
 	}
-	if (args[0] === "focus") {
-		if (args.length !== 2) throw new DelegateError("Usage: poly delegate focus <id>");
-		return focusDelegate(profile, args[1]);
-	}
-	if (args[0] === "cancel") {
-		if (args.length !== 2) throw new DelegateError("Usage: poly delegate cancel <id>");
-		console.log(await cancelDelegate(profile, args[1]));
+	const control = new Map<string, (profile: string, id: string) => Promise<string | void>>([
+		["recover", focusRestored],
+		["focus", focusDelegate],
+		["cancel", cancelDelegate],
+	]).get(args[0]);
+	if (control) {
+		if (args.length !== 2) throw new DelegateError("Usage: poly delegate " + args[0] + " <id>");
+		const message = await control(profile, args[1]);
+		if (message) console.log(message);
 		return;
 	}
 	if (args[0] === "wait") {
@@ -606,6 +615,10 @@ async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 	);
 }
 
+function recoveryLabel(row: { recovery?: string; restoredPane?: string }) {
+	return row.recovery ? " | " + [row.recovery, row.restoredPane].filter(Boolean).join(" ") : "";
+}
+
 async function listDelegates(profile: string, args: string[]) {
 	if (args.length && (args.length !== 1 || args[0] !== "--json"))
 		throw new DelegateError("Usage: poly delegate list [--json]");
@@ -616,7 +629,7 @@ async function listDelegates(profile: string, args: string[]) {
 	}
 	for (const r of delegates) {
 		console.log(
-			`Delegate ${r.id} | ${r.model} | ${r.pane} | parent ${r.parent || "unknown"} | started ${r.startedAt || "unknown"} | result ${r.result} | ${r.state} | ${r.submission} | ${r.specialist ? r.specialist.name + "@" + r.specialist.sha256.slice(0, 12) : r.role || "unassigned"} | ${r.checkout || "unknown"}`,
+			`Delegate ${r.id} | ${r.model} | ${r.pane} | parent ${r.parent || "unknown"} | started ${r.startedAt || "unknown"} | result ${r.result} | ${r.state} | ${r.submission} | ${r.specialist ? r.specialist.name + "@" + r.specialist.sha256.slice(0, 12) : r.role || "unassigned"} | ${r.checkout || "unknown"}${recoveryLabel(r)}`,
 		);
 	}
 }

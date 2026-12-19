@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import {
 	changedSession,
+	paneSession,
+	DelegateError,
 	checkedWaitPath,
 	delegateOutcomePath,
 	delegateRecords,
@@ -8,6 +10,7 @@ import {
 	herdr,
 	herdrEnvironment,
 	readDelegateOutcome,
+	readDelegate,
 	type DelegateRecord,
 } from "./herdr-resume.ts";
 
@@ -18,6 +21,8 @@ interface HerdrAgent {
 	terminal_id: string;
 	agent: string;
 	agent_status: string;
+	display_agent?: string;
+	agent_session?: { value?: string };
 	cwd?: string;
 }
 
@@ -103,17 +108,77 @@ function summary(profile: string, record: DelegateRecord) {
 	};
 }
 
+function restoredSession(profile: string, record: DelegateRecord, agent: HerdrAgent) {
+	if (!record.piSession || agent.display_agent !== "poly" || !["pi", "poly"].includes(agent.agent))
+		return false;
+	if (agent.agent_session?.value && agent.agent_session.value !== record.piSession) return false;
+	const state = paneSession(profile, agent.pane_id);
+	return state?.session === record.piSession && !state.delegate;
+}
+
+function reconcile(
+	profile: string,
+	record: DelegateRecord,
+	live: Map<string, HerdrAgent>,
+	state: string,
+) {
+	if (delegateServer(record) !== "this") return {};
+	const matches = [...live.values()].filter((agent) => restoredSession(profile, record, agent));
+	if (matches.length > 1) return { recovery: "ambiguous" };
+	if (matches.length === 1) return { recovery: "restored", restoredPane: matches[0].pane_id };
+	if (state !== "unavailable" && state !== "replaced") {
+		const current = paneSession(profile, record.pane);
+		if (current?.delegate === record.id && current.session === record.piSession)
+			return { recovery: "original" };
+	}
+	if (record.submission === "uncertain") return { recovery: "check-delivery" };
+	if (record.submission === "not-sent") return { recovery: "not-sent" };
+	return { recovery: existsSync(record.piSession!) ? "session-saved" : "disconnected" };
+}
+
+export async function focusRestored(profile: string, id: string) {
+	const record = readDelegate(profile, id);
+	if (!record.piSession || !herdrEnvironment() || delegateServer(record) !== "this")
+		throw new DelegateError("Use the original Herdr server.");
+	const live = await liveAgents();
+	const { restoredPane } = reconcile(profile, record, live, "unavailable");
+	if (!restoredPane) throw new DelegateError("No unique restored conversation. Inspect Herdr.");
+	const agent = (await herdr(["agent", "get", restoredPane]))?.agent;
+	if (
+		agent?.pane_id !== restoredPane ||
+		agent.terminal_id !== live.get(restoredPane)?.terminal_id ||
+		!restoredSession(profile, record, agent)
+	)
+		throw new DelegateError("The restored conversation changed. Refresh before focusing.");
+	await herdr(["agent", "focus", restoredPane]);
+}
+
+async function recoverySnapshot(records: DelegateRecord[]) {
+	if (herdrEnvironment() && records.some((r) => r.piSession)) return liveAgents();
+}
+
 export async function delegateSummaries(
 	profile: string,
 	project?: string,
 	live?: Map<string, HerdrAgent>,
 ) {
 	const records = delegateRecords(profile);
+	live ??= await recoverySnapshot(records);
 	const rows = [];
 	for (const record of records) {
 		if (project && record.project !== project && record.checkout !== project) continue;
 		try {
-			rows.push({ ...summary(profile, record), state: await delegateState(record, live) });
+			const details = summary(profile, record);
+
+			const state = await delegateState(record, live);
+			const recovery =
+				record.piSession && live ? reconcile(profile, record, live, state) : undefined;
+			rows.push({
+				...details,
+				state,
+				recovery: recovery?.recovery,
+				restoredPane: recovery?.restoredPane,
+			});
 		} catch {
 			// A replaced or unsafe outcome path invalidates only this row.
 		}

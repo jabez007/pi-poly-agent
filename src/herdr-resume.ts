@@ -381,7 +381,7 @@ export function registerDelegatePermissions(
 					pid: process.pid,
 					delegate: delegate || undefined,
 					...(delegate ? specialistState(pi, context) : {}),
-					session: delegate ? context.sessionManager.getSessionFile() : undefined,
+					session: context.sessionManager?.getSessionFile?.(),
 					provider,
 					level: permissionLevel(provider, modes.get(provider) ?? initialMode(provider)),
 				}) + "\n",
@@ -616,6 +616,24 @@ export function delegateRecords(profile: string): DelegateRecord[] {
 			});
 	} catch {
 		throw new DelegateError("Delegate records directory is unsafe or unreadable.");
+	}
+}
+
+/** A restored conversation has a fresh launcher without authority over the old result. */
+export function paneSession(profile: string, pane: string) {
+	try {
+		const state = JSON.parse(readFileSync(paneStatePath(profile, pane), "utf8"));
+		if (
+			!Number.isSafeInteger(state.pid) ||
+			state.pid <= 0 ||
+			typeof state.session !== "string" ||
+			!isAbsolute(state.session)
+		)
+			return;
+		process.kill(state.pid, 0);
+		return { session: state.session as string, delegate: state.delegate as string | undefined };
+	} catch {
+		return;
 	}
 }
 

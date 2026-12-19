@@ -78,3 +78,13 @@ Use either the orchestration package's worktree allocation or Poly's Herdr workt
 Review the diff and integrate through Git explicitly. Neither engine receives automatic merge or deletion authority.
 Worktrees separate changes. Native runtime permissions control execution.
 Use a reviewed handoff and an interactive child when the developer needs to continue directly with a specialist.
+
+## Find an interrupted assignment
+
+On the original Herdr server, check `poly delegate list --json` or open `/poly-agents`.
+For records with a Pi session, `recovery` identifies the original launcher, a restored conversation or an ambiguous match.
+Use **Focus restored conversation** or `poly delegate recover <id>` to open a unique live match.
+Poly checks the terminal and Pi session again before focusing. It never replays input or grants the restored process access to the original result.
+
+If no launcher matches, `session-saved` means the path still exists. Check for running agents before [restoring manually](herdr.md#restore-a-pane).
+A disconnected session may have no saved file. Inspect the checkout and verify delivery before starting a new assignment.
