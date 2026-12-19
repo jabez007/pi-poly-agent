@@ -116,3 +116,18 @@ test("specialist CLI lists safe metadata, shows explicit instructions and fails 
 	await assert.rejects(run("show", "../outside"), /not found/);
 	await assert.rejects(run("list", "--other"), /Usage/);
 });
+
+test("the example collection works as an independent profile without a package or provider", () => {
+	const catalog = specialistCatalog("examples/specialists");
+	assert.deepEqual(catalog.errors, []);
+	assert.deepEqual(
+		catalog.agents.map((agent) => agent.name),
+		["change-auditor", "source-mapper"],
+	);
+	assert.equal(catalog.agents[0].tools, undefined);
+	assert.deepEqual(catalog.agents[1].tools, ["read", "grep", "find", "ls"]);
+	for (const agent of catalog.agents) {
+		assert.equal(agent.model, undefined);
+		assert.deepEqual(agent.packageFields, []);
+	}
+});

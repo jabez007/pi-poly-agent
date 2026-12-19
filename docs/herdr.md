@@ -160,6 +160,7 @@ Native Pi tool approvals and ACP permission requests report `blocked` while the 
 - For package-owned background work, open `/subagents-fleet` in the optional pi-subagents extension. Poly never closes those jobs through the delegate menu.
 
 Herdr owns the terminal and its restoration. To reopen the saved conversation manually, use `poly launch --project <checkout> --session <session-path>` with the original profile.
+For a restricted specialist, also pass [the original tool list](specialists.md#tool-limits) when restoring manually.
 Restoring the conversation cannot resubmit work or write a new result for the old task.
 
 ## Delegate result capture
@@ -175,8 +176,8 @@ Non-launch Pi package commands clear any delegate-result marker inherited from t
 
 ## Hand a task to another model
 
-In a parent pane started with `poly launch`, use `/poly-delegate reviewer` to send a task directly from Pi.
-The optional role is a label. Include any role instructions in the task itself.
+In a parent pane started with `poly launch`, use `/poly-delegate` to choose a [profile specialist](specialists.md) or send a general task.
+For a label alone use `/poly-delegate reviewer`. This skips specialist selection and loads no instructions.
 Choose an available model, then enter a branch for a new Herdr worktree or leave the input blank to share your checkout.
 If this Pi branch has a reviewed `/handoff`, choose **Include reviewed handoff** to prefill the task editor or **Blank** to start without history.
 Edit the assignment, check the destination and startup ceiling, then confirm.

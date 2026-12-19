@@ -67,6 +67,54 @@ You can still retrieve results if the definition changes or disappears. The reco
 
 ## Interoperate with pi-subagents
 
-The [offline integration test](../tests/subagents.test.ts) uses the same profile file in Poly and the published pi-subagents 0.90.0 package. The package's foreground runner adds `contact_supervisor` to the declared `read, grep` tools in this fixture. A Poly-managed Herdr delegate requires the exact declared list.
+The [offline integration test](https://github.com/jabez007/pi-poly-agent/blob/5d3f8cd/tests/subagents.test.ts) uses the same profile file in Poly and the published pi-subagents 0.90.0 package. The package's foreground runner adds `contact_supervisor` to the declared `read, grep` tools in this fixture. A Poly-managed Herdr delegate requires the exact declared list.
 Use the package's own controls and capability checks for package jobs. Poly never invokes an external runner from frontmatter.
 For ACP, [review the context you share](providers.md) and use the native harness's permission settings.
+
+## Try the example collection
+
+From a checkout, inspect the [example profile](../examples/specialists/agents) without installing anything.
+
+```bash
+node bin/poly.mjs specialists list --profile ./examples/specialists
+node bin/poly.mjs specialists show change-auditor --profile ./examples/specialists
+node bin/poly.mjs specialists validate --profile ./examples/specialists
+```
+
+[Change auditor](../examples/specialists/agents/change-auditor.md) gives review instructions to a native Pi or ACP agent. Its request to leave files unchanged is guidance.
+[Source mapper](../examples/specialists/agents/source-mapper.md) requires four named Pi tools. Use a native Pi target for that specialist.
+
+To try both in an existing profile, review the files first. The following commands copy them without overwriting existing definitions.
+
+```bash
+profile="${PI_POLY_PROFILE:-$HOME/.poly/agent}"
+mkdir -p "$profile/agents"
+cp -n examples/specialists/agents/*.md "$profile/agents/"
+poly specialists validate --profile "$profile"
+```
+
+Inside Herdr, start `poly launch`, run `/poly-specialists` to check the installed roles and open `/poly-delegate` to assign a task. The catalog is read each time. Use Pi's `/reload` for changes to package resources.
+
+## Export an existing collection
+
+Keep your original definitions wherever you maintain them. Your installer can render a profile with only the roles the user chooses. No collection name or registration is required.
+
+1. Write one UTF-8 Markdown file per role into a staging profile's `agents/` directory. Use stable names such as `team-reviewer`. Avoid collisions with other collections and package built-ins.
+2. Map the source description and role instructions to the header and body. Use simple scalar fields and comma-separated tool names. Keep the body self-contained. Relative includes, shell substitutions and skill references do not trigger a second expansion.
+3. Translate required permissions only when the destination can enforce them. If a required capability has no equivalent, skip the role and explain why. Do not discard restrictions to make a role portable.
+4. Keep machine-specific models and authentication outside the shared collection. For example, merge the following preference into the user's `settings.json` with an available native model ID.
+
+```json
+{
+	"subagents": {
+		"agentOverrides": {
+			"source-mapper": { "model": "kimi-coding/kimi-for-coding" }
+		}
+	}
+}
+```
+
+5. Run `poly specialists validate --profile <staging-profile>`. Inspect `poly specialists list --json` for package-only fields. Install regular files into the selected profile, preserve files owned by the user or other collections, then validate the combined profile.
+6. Use [Pi resources](pi-ecosystem.md) for skills, prompts and extensions. Use [pi-subagents workflows](reference-workflows.md) for package-specific execution. A persona or a shared instruction file belongs to the harness that loads it.
+
+An exporter can support multiple harnesses by rendering separate outputs from the same source. Poly reads only the rendered profile files.

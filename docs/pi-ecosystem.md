@@ -42,9 +42,10 @@ poly launch --trust-native-resources
 Project resources still use native Pi's project-trust decision.
 Use Pi's `/reload` after changing resources.
 
-### Use Agents Grimoire with ACP
+### Use a personal or team collection
 
-Point Grimoire's Poly setup and `poly launch` at the same profile. Review the installed prompts and skills before use.
+Point your installer and `poly launch` at the same profile. A collection can supply [specialists](specialists.md#export-an-existing-collection), skills and prompt templates independently.
+Review the installed prompts and skills before use.
 For an interactive slash prompt such as `/commit` or `/skill:codebase-design`, Pi expands the resource.
 If the text changed, Poly previews the entire outgoing ACP prompt, including paths, arguments and any catch-up history.
 Submit it unchanged to send it. Editing it or pressing Escape cancels delivery.
