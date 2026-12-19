@@ -41,6 +41,17 @@ poly launch --trust-native-resources
 
 Project resources still use native Pi's project-trust decision.
 Use Pi's `/reload` after changing resources.
+
+### Use Agents Grimoire with ACP
+
+Point Grimoire's Poly setup and `poly launch` at the same profile. Review the installed prompts and skills before use.
+For an interactive slash prompt such as `/commit` or `/skill:codebase-design`, Pi expands the resource.
+If the text changed, Poly previews the entire outgoing ACP prompt, including paths, arguments and any catch-up history.
+Submit it unchanged to send it. Editing it or pressing Escape cancels delivery.
+The native runtime still owns its tools and permissions. A skill that assumes a particular Pi tool may need different instructions there.
+Poly does not copy Pi's system prompt, persona or installed extensions into an ACP agent.
+Claude bridge keeps its direct-input rule.
+
 `poly doctor` inspects installed resource metadata without importing extensions or starting providers.
 
 Native custom providers can be supplied through Pi's own extensions and model configuration.

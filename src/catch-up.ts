@@ -5,15 +5,22 @@ import { loadPolicy } from "./profile.ts";
 /** A session entry records one runtime's catch-up choice on the branch where it was made. */
 export const CATCH_UP_ENTRY = "poly-catch-up";
 
-export function recordedCatchUp(entries: SessionEntry[], provider: string): boolean | undefined {
+export type CatchUpChoice = boolean | "review";
+
+export function recordedCatchUp(
+	entries: SessionEntry[],
+	provider: string,
+): CatchUpChoice | undefined {
 	for (const entry of entries.toReversed()) {
 		if (entry.type !== "custom" || entry.customType !== CATCH_UP_ENTRY) continue;
 		const data = entry.data as { provider?: unknown; share?: unknown } | undefined;
-		if (data?.provider === provider && typeof data.share === "boolean") return data.share;
+		if (data?.provider === provider && (typeof data.share === "boolean" || data.share === "review"))
+			return data.share;
 	}
 }
 
-function choiceNotice(name: string, share: boolean): string {
+function choiceNotice(name: string, share: CatchUpChoice): string {
+	if (share === "review") return `Poly will preview outgoing prompts to ${name} in this branch.`;
 	return `Catch-up to ${name} is ${share ? "on" : "off"} in this branch.`;
 }
 
@@ -28,7 +35,7 @@ export function catchUpAllowed(
 	provider: string,
 	name: string,
 	setting: CatchUpSetting,
-): boolean | Promise<boolean> {
+): CatchUpChoice | Promise<boolean> {
 	if (setting !== "ask") return setting;
 	const entries = ctx.sessionManager.getBranch();
 	const recorded = recordedCatchUp(entries, provider);
@@ -48,8 +55,8 @@ async function askCatchUp(
 		share = await ctx.ui.confirm(
 			`Share earlier turns with ${name}?`,
 			"Yes adds up to 16 KB of earlier user and assistant text and tool names from this Pi branch to your prompt. " +
-				"It never sends thinking, images, tool arguments or tool output bodies. " +
-				"No sends only what you type. Change it later with /poly-catch-up on or off.",
+				"This includes ! commands, their output and extension messages. !! output, thinking and images are excluded. " +
+				"No sends only what you type. Use /poly-catch-up review to preview future transfers.",
 		);
 	} catch {
 		/* A closed dialog shares nothing. */
@@ -65,7 +72,8 @@ export function registerCatchUpCommand(
 	runtimeName: (provider: string) => string,
 ): void {
 	pi.registerCommand("poly-catch-up", {
-		description: "Show or set whether the current ACP runtime receives earlier turns: [on|off]",
+		description:
+			"Show or set whether the current ACP runtime receives earlier turns: [on|off|review]",
 		handler: async (args, ctx) => {
 			const provider = ctx.model?.provider || "";
 			const choice = args.trim();
@@ -82,13 +90,14 @@ export function registerCatchUpCommand(
 				return;
 			}
 			const name = runtimeName(provider);
-			if (choice === "on" || choice === "off") {
-				pi.appendEntry(CATCH_UP_ENTRY, { provider, share: choice === "on" });
-				ctx.ui.notify(choiceNotice(name, choice === "on"), "info");
+			if (["on", "off", "review"].includes(choice)) {
+				const share = choice === "review" ? choice : choice === "on";
+				pi.appendEntry(CATCH_UP_ENTRY, { provider, share });
+				ctx.ui.notify(choiceNotice(name, share), "info");
 				return;
 			}
 			if (choice) {
-				ctx.ui.notify("Usage: /poly-catch-up [on|off]", "error");
+				ctx.ui.notify("Usage: /poly-catch-up [on|off|review]", "error");
 				return;
 			}
 			const recorded = recordedCatchUp(ctx.sessionManager.getBranch(), provider);

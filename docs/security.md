@@ -64,7 +64,11 @@ ACP catch-up prepends a bounded selection of earlier user and assistant text and
 With the default `context.catchUp: "ask"`, Poly asks before the first prompt to each runtime that follows earlier turns, so a new destination receives earlier text only after you agree.
 It excludes system prompts, thinking, images and tool output bodies.
 Pi converts `!` commands and their output, and extension conversation messages, into user text, so catch-up includes them; Pi excludes `!!` commands.
-For ACP, set `context.catchUp` to `false` to send only your submitted text, or use `/poly-catch-up off` for the current runtime.
+For ACP, set `context.catchUp` to `false` to omit earlier turns, or use `/poly-catch-up off` for the current runtime.
+With the default policy, `/poly-catch-up review` previews each outgoing ACP prompt including eligible history.
+Review also applies to expanded interactive Pi skills and templates even with catch-up off.
+The preview covers the text Poly sends. Native agents may read their own settings, instructions and session history.
+Canceling delivery does not remove local Pi history.
 Profiles created before v0.18.1 keep `"catchUp": true` until you change it.
 Remembered model listing does not start a runtime.
 Enabled Claude ACP, Codex ACP and Gemini accept generated input and start without startup confirmation.

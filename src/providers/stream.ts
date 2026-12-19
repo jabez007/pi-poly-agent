@@ -19,12 +19,19 @@ export function acpStream(
 	catchUp: {
 		enabled?: boolean;
 		report?: (message: string) => void;
+		review?: (text: string) => Promise<boolean>;
 		activity?: (status: string | undefined) => void;
 	} = {},
 ) {
 	const stream = createAssistantMessageEventStream();
-	const reportActivity = catchUp.activity ?? (() => {});
 	const prepared = prepareCatchUp(session, model.provider, context, prompt, catchUp.enabled);
+	const approve = async () => {
+		if (!catchUp.review) return;
+		if (!(await catchUp.review(prepared.text)))
+			throw new AcpRuntimeError("Prompt review canceled or unavailable. Nothing sent to ACP.");
+		options?.signal?.throwIfAborted();
+	};
+	const reportActivity = catchUp.activity ?? (() => {});
 	const message: AssistantMessage = {
 		role: "assistant",
 		api: model.api,
@@ -97,6 +104,7 @@ export function acpStream(
 		try {
 			// Pi request hooks run for observability. They cannot rewrite the direct human prompt.
 			await options?.onPayload?.({ transport: "official-acp", model: model.id }, model);
+			await approve();
 			const reason = await session.prompt(
 				model.id,
 				prepared.text,

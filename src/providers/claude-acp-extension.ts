@@ -31,7 +31,7 @@ import { CLAUDE_ACP_RUNTIME } from "./claude-acp.ts";
 import { CODEX_ACP_RUNTIME } from "./codex-acp.ts";
 import { directPrompts } from "./direct-input.ts";
 import { acpStream } from "./stream.ts";
-import { catchUpAllowed } from "../catch-up.ts";
+import { catchUpAllowed, type CatchUpChoice } from "../catch-up.ts";
 
 export function registerClaudeAcp(
 	pi: ExtensionAPI,
@@ -116,6 +116,22 @@ export function acpRuntimeName(provider: string): string {
 	return BUILTIN_ACP[provider as keyof typeof BUILTIN_ACP]?.name ?? provider.replace(/^acp-/, "");
 }
 
+function promptReview(pi: ExtensionAPI, ctx: ExtensionContext | undefined, name: string) {
+	return async (text: string) => {
+		if (!ctx?.hasUI || ctx.mode !== "tui") return false;
+		pi.events.emit("herdr:blocked", { active: true, label: "ACP prompt review" });
+		try {
+			const reviewed = await ctx.ui.editor(
+				`Send to ${name}? Submit unchanged to approve. Escape or changes cancel.`,
+				text,
+			);
+			return reviewed === text;
+		} finally {
+			pi.events.emit("herdr:blocked", { active: false });
+		}
+	};
+}
+
 // Native runtimes share Pi's prompt tracking and saved-binding path.
 function registerAcp(
 	pi: ExtensionAPI,
@@ -148,7 +164,7 @@ function registerAcp(
 	const choiceType = `${bindingType}:pending-choice`;
 	let diverged = false;
 	// Decided while preparing each prompt, then used once by the stream that sends it.
-	let shareHistory = false;
+	let shareHistory: CatchUpChoice = false;
 	let models = rememberedAcpModels(profile, provider);
 	const placeholder = [{ id: "activation-required", name: `${name} ACP [off or undiscovered]` }];
 	const check = (ctx: ExtensionContext) =>
@@ -169,12 +185,17 @@ function registerAcp(
 		streamSimple: (model, transcript, options) => {
 			assertInvocationEnvironment(provider, options);
 			assertRequest(provider, loadPolicy(profile), true);
+			const expanded = input.expansion(provider);
 			const prompt = input.consume(provider);
 			const enabled = shareHistory;
 			shareHistory = false;
 			if (!session) throw new Error(`Run /${runtime.discoveryCommand} first`);
-			return acpStream(session, model, transcript, options, prompt, {
-				enabled,
+			return acpStream(session, model, transcript, options, expanded ?? prompt, {
+				enabled: !!enabled,
+				review:
+					expanded !== undefined || enabled === "review"
+						? promptReview(pi, context, name)
+						: undefined,
 				report: (message) => context?.ui.notify(message, "info"),
 				activity: (status) => context?.ui.setStatus?.("poly-acp-tool", status),
 			});
@@ -298,7 +319,7 @@ function registerAcp(
 		if (!ready) return false;
 		const setting = loadPolicy(profile).context?.catchUp ?? "ask";
 		const share = catchUpAllowed(pi, ctx, provider, name, setting);
-		if (typeof share === "boolean") {
+		if (typeof share !== "object") {
 			shareHistory = share;
 			return true;
 		}

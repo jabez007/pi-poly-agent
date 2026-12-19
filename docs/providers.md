@@ -93,6 +93,9 @@ ACP catch-up adds earlier turns in the current Pi branch to your prompt for Clau
 Profiles created from v0.8.0 through v0.18.0 have `"catchUp": true` in `poly.json`; change it to `"ask"` to choose for each runtime.
 An older profile without the setting sent catch-up before v0.18.1 and now asks.
 With `"ask"`, `/poly-catch-up` shows the choice for the current runtime, and `/poly-catch-up on` or `/poly-catch-up off` changes it.
+Use `/poly-catch-up review` to include eligible history and preview the complete outgoing text on every turn.
+Submit the preview unchanged to approve. Editing it, pressing Escape or running without a Pi TUI cancels delivery.
+Pi may still keep the canceled turn in local history. Check the next preview or switch catch-up off before continuing.
 A choice does not erase what a native runtime already received.
 The labelled history block is limited to 16,000 UTF-8 bytes, including labels and omission counts.
 It includes user and assistant text and tool-call names.

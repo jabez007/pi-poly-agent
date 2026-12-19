@@ -1862,3 +1862,22 @@ console.log(JSON.stringify({result:{agent,agents:[agent,{...agent,pane_id:"w3:p3
 		"agent list\nagent get w2:p2\nagent focus w2:p2\n",
 	);
 });
+
+test("catch-up review shows the exact outgoing text and refuses an unapproved transfer", async (t) => {
+	const f = await askingFixture(t);
+	f.codex("Prior task", "Prior answer");
+	await f.commands.get("poly-catch-up").handler("review", f.context);
+	await f.reload();
+	await f.discover();
+	const previews: string[] = [];
+	f.context.ui.editor = async (_title: string, text: string) => {
+		previews.push(text);
+		return previews.length === 1 ? undefined : text;
+	};
+	assert.equal((await f.send("Cancel this"))?.stopReason, "error");
+	assert.ok(!f.requests.some((r) => r.method === "session/prompt"));
+	assert.equal((await f.send("Accept this"))?.stopReason, "stop");
+	assert.equal(previews.length, 2);
+	assert.match(previews[1], /Prior answer/);
+	assert.equal(lastPrompt(f), previews[1]);
+});
