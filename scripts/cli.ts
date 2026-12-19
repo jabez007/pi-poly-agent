@@ -3,6 +3,7 @@ import {
 	herdr,
 	checkedWaitPath,
 	childSession,
+	verifySpecialistTools,
 	readDelegate,
 	saveSubmission,
 	cancelDelegate,
@@ -12,6 +13,7 @@ import {
 	herdrServerId,
 	type DelegateRecord,
 } from "../src/herdr-resume.ts";
+import { specialistLaunch } from "../src/specialist-tools.ts";
 import { DELEGATE_ROLE, delegateState, delegateSummaries } from "../src/delegates.ts";
 import { randomUUID } from "node:crypto";
 import {
@@ -78,6 +80,8 @@ export function validateDependencies(): void {
 }
 
 export function launchArguments(args: string[]): string[] {
+	const specialist = specialistLaunch(args);
+	args = specialist.args;
 	const result = args.indexOf("--delegate-result");
 	if (result >= 0) args = args.filter((_arg, index) => index !== result && index !== result + 1);
 	const accepted: string[] = [];
@@ -116,7 +120,7 @@ export function launchArguments(args: string[]): string[] {
 			"Managed launch accepts session, model and native resource flags. Enter prompts inside Pi; automation modes are disabled.",
 		);
 	}
-	return ["--offline", "-e", join(ROOT, "src/extension.ts"), ...accepted];
+	return ["--offline", "-e", join(ROOT, "src/extension.ts"), ...accepted, ...specialist.flags];
 }
 
 export function assertProjectConfiguration(cwd: string): void {
@@ -382,7 +386,7 @@ async function prepareDelegate(args: string[], profile: string) {
 			model: target,
 			role: specialist.name,
 			specialist,
-			task: specialistTask(specialist, task.task),
+			task: specialistTask(specialist, task.task, target),
 		};
 	} catch (error) {
 		if (error instanceof SpecialistError) throw new DelegateError(error.message);
@@ -530,11 +534,14 @@ async function startDelegate(args: string[], profile: string, project: string): 
 		"--delegate-result",
 		record.resultPath,
 	];
+	const tools = input.specialist?.tools;
+	if (tools) launch.push("--specialist-tools", tools.join(","));
 	if (resolve(profile) !== PROFILE) launch.push("--profile", profile);
 	// pane run types a shell command; agent prompt receives the task as a separate argv value.
 	const shell = launch.map((arg) => "'" + arg.replaceAll("'", "'\\''") + "'").join(" ");
 	await herdr(["pane", "run", record.pane, shell]);
 	await awaitDelegateIdle(record);
+	if (tools) verifySpecialistTools(profile, record, tools);
 	record.piSession = childSession(profile, record);
 	// After dispatch begins even a timeout can mean Herdr delivered the task.
 	saveSubmission(profile, record, "uncertain");

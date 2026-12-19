@@ -1006,3 +1006,28 @@ test("delegate agent resolves a model preference and submits the role as task te
 	assert.equal(JSON.parse(record).model, "openai-codex/fixture");
 	assert.doesNotMatch(record, /Check|Explain/);
 });
+
+test("delegate refuses incompatible specialist policy before dispatch and checks the native child", async (t) => {
+	const f = await delegateFixture(t);
+	mkdirSync(join(f.profile, "agents"));
+	const file = join(f.profile, "agents", "auditor.md");
+	const set = (fields: string) =>
+		writeFileSync(
+			file,
+			"---\nname: auditor\ndescription: Inspect changes\n" + fields + "\n---\nInspect evidence.",
+		);
+	const run = (target: string) => f.run(["--agent", "auditor", "--model", target, "Review."]);
+	set("tools: read, grep");
+	assert.match((await run("claude-acp/test")).stderr, /native Pi/);
+	set("runner:\n  type: external-cli\n  command: ignored");
+	assert.match((await run("openai-codex/fixture")).stderr, /pi-subagents/);
+	set("tools: unknown");
+	assert.equal((await run("openai-codex/fixture")).code, 1);
+	assert.deepEqual(f.calls(), []);
+	set("tools: read, grep");
+	const r = await run("openai-codex/fixture");
+	assert.equal(r.code, 1);
+	assert.match(r.stderr, /tool limits/);
+	assert.match(f.calls()[1][3], /--specialist-tools' 'read,grep'/);
+	assert.ok(!f.calls().some((a) => a[1] === "prompt"));
+});

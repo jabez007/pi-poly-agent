@@ -3,6 +3,7 @@ import {
 	registerDelegatePermissions,
 	registerDelegateCleanup,
 } from "./herdr-resume.ts";
+import { specialistTools } from "./specialist-tools.ts";
 import { registerSpecialists } from "./specialist-browser.ts";
 import { registerAgentView } from "./agent-view.ts";
 import { registerDelegateCommand } from "./delegate-command.ts";
@@ -79,6 +80,14 @@ export default async function polyExtension(
 	registerDelegateCleanup(pi, profile);
 	registerDelegatePermissions(pi, profile, initialAcpMode);
 	const memoryEnabled = policy.memory.enabled;
+	const limits = specialistTools();
+	if (limits)
+		pi.on("input", (_event, context) => {
+			if (NATIVE_PROVIDERS.some((name) => name === context.model?.provider))
+				return { action: "continue" };
+			context.ui.notify("This specialist requires a native Pi model.", "error");
+			return { action: "handled" };
+		});
 	const input = directPrompts(pi);
 	let ctx: ExtensionContext;
 	let memoryTransport: MemoryTransport | undefined;
@@ -158,6 +167,8 @@ export default async function polyExtension(
 		await recall(context);
 	});
 	pi.on("tool_call", async (event, context) => {
+		if (limits && !limits.includes(event.toolName))
+			return { block: true, reason: "Outside specialist tool limits" };
 		if (!context.hasUI || context.mode !== "tui")
 			return { block: true, reason: "Managed tools require interactive approval" };
 		try {

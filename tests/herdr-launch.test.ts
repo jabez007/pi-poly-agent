@@ -115,3 +115,16 @@ test("non-launch Pi starts clear an inherited delegate result marker", async (t)
 		"Native Pi starts must clear inherited delegate-result provenance",
 	);
 });
+
+test("specialist limits restrict native tools, disable MCP and survive Herdr restore", async () => {
+	const { launchArguments } = await import("../scripts/cli.ts");
+	const { launchResumeEnvironment, polyResumeCommand } = await import("../src/herdr-resume.ts");
+	const flags = ["--specialist-tools", "read,grep"];
+	const args = launchArguments(flags);
+	assert.deepEqual(args.slice(-3), ["--no-mcp", "--tools", "read,grep"]);
+	for (const value of ["*", "read,", "mcp__server", "read,read"])
+		assert.throws(() => launchArguments(["--specialist-tools", value]));
+	const env = launchResumeEnvironment(["launch", ...flags], "/profile");
+	env.PI_POLY_LAUNCH = String(process.ppid);
+	assert.deepEqual(polyResumeCommand("/project", "/session", env)?.slice(-2), flags);
+});

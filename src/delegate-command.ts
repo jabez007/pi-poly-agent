@@ -12,6 +12,7 @@ import {
 	SpecialistError,
 	type ProfileSpecialist,
 } from "./specialists.ts";
+import { specialistProblem } from "./specialist-tools.ts";
 import { assertNoSecrets } from "./secrets.ts";
 
 async function chooseSpecialist(profile: string, ctx: ExtensionContext) {
@@ -26,11 +27,14 @@ async function chooseSpecialist(profile: string, ctx: ExtensionContext) {
 }
 
 async function chooseTarget(profile: string, ctx: ExtensionContext, agent?: ProfileSpecialist) {
+	const problem = agent && specialistProblem(agent);
+	if (problem) throw new DelegateError(problem);
 	const policy = loadPolicy(profile);
 	const targets = ctx.modelRegistry
 		.getAvailable()
 		.filter(({ provider, id }) => {
 			const runtime = runtimeCapabilities(provider, policy);
+			if (agent && specialistProblem(agent, provider)) return false;
 			return runtime?.enabled && runtime.herdrDelegate && id !== "activation-required";
 		})
 		.map(({ provider, id }) => provider + "/" + id);
@@ -81,7 +85,7 @@ async function dispatch(pi: ExtensionAPI, profile: string, ctx: ExtensionContext
 	const task = await composeTask(ctx, model);
 	if (!task) return;
 	if (agent) {
-		const text = specialistTask(agent, task);
+		const text = specialistTask(agent, task, model);
 		const preview = await ctx.ui.editor(
 			"Review specialist assignment · Submit unchanged to continue",
 			text,
@@ -90,6 +94,13 @@ async function dispatch(pi: ExtensionAPI, profile: string, ctx: ExtensionContext
 	}
 	await submit(pi, profile, ctx, { role, model, agent, branch, task });
 }
+
+function describeTools(agent?: ProfileSpecialist) {
+	return agent?.tools
+		? "Allowed Pi tools: " + agent.tools.join(", ")
+		: "Native tools may run without asking";
+}
+
 async function submit(
 	pi: ExtensionAPI,
 	profile: string,
@@ -109,7 +120,7 @@ async function submit(
 	if (
 		!(await ctx.ui.confirm(
 			`Send to ${model}?`,
-			`${destination}\nRole ${agent?.name || role || "unassigned"} · Startup ceiling ${ceiling}\nNative tools may run without asking. Worktrees do not restrict filesystem access.`,
+			`${destination}\nRole ${agent?.name || role || "unassigned"} · Startup ceiling ${ceiling}\n${describeTools(agent)}. Worktrees do not restrict filesystem access.`,
 		))
 	)
 		return;

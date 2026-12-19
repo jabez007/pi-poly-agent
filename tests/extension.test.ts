@@ -2010,3 +2010,27 @@ test("poly-delegate previews a specialist, pins its definition and keeps instruc
 	assert.match(args[args.indexOf("--agent-digest") + 1], /^[a-f0-9]{64}$/);
 	assert.doesNotMatch(JSON.stringify(args), /Private instructions/);
 });
+
+test("limited specialist tools block disallowed calls before approval and refuse switching to ACP", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	const saved = {
+		PI_POLY_LAUNCH: process.env.PI_POLY_LAUNCH,
+		PI_POLY_SPECIALIST_TOOLS: process.env.PI_POLY_SPECIALIST_TOOLS,
+	};
+	t.after(() => {
+		for (const [key, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
+	process.env.PI_POLY_LAUNCH = String(process.ppid);
+	process.env.PI_POLY_SPECIALIST_TOOLS = "read,grep";
+	await f.reload();
+	assert.equal(await f.send("no external tools"), undefined);
+	assert.equal(f.starts(), 0);
+	const check = f.handlers.get("tool_call")![0];
+	assert.equal((await check({ toolName: "bash" }, f.context)).block, true);
+	assert.equal(f.confirmations.length, 0);
+	assert.equal(await check({ toolName: "read" }, f.context), undefined);
+	assert.equal(f.confirmations.length, 1);
+});

@@ -15,10 +15,12 @@ import { randomUUID, createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 
+import { specialistToolArgument, specialistTools } from "./specialist-tools.ts";
 import { PROFILE } from "./profile.ts";
 
 export const NO_POLY_LAUNCH = {
 	PI_POLY_LAUNCH: "",
+	PI_POLY_SPECIALIST_TOOLS: "",
 	PI_POLY_DELEGATE_RESULT: "",
 	PI_POLY_EXPLICIT_PROFILE: "",
 	PI_POLY_TRUST_NATIVE_RESOURCES: "",
@@ -27,6 +29,7 @@ export const NO_POLY_LAUNCH = {
 export function launchResumeEnvironment(input: string[], profile: string): NodeJS.ProcessEnv {
 	return {
 		PI_POLY_LAUNCH: String(process.pid),
+		PI_POLY_SPECIALIST_TOOLS: specialistToolArgument(input),
 		PI_POLY_DELEGATE_RESULT: delegateResultArgument(input, profile) || "",
 		// A profile from --profile or PI_POLY_PROFILE must survive restoration in a fresh shell.
 		PI_POLY_EXPLICIT_PROFILE: input.includes("--profile") || profile !== PROFILE ? profile : "",
@@ -60,6 +63,8 @@ export function polyResumeCommand(
 	const argv = ["poly", "launch", "--project", project, "--session", session];
 	if (env.PI_POLY_EXPLICIT_PROFILE) argv.push("--profile", env.PI_POLY_EXPLICIT_PROFILE);
 	if (env.PI_POLY_TRUST_NATIVE_RESOURCES === "1") argv.push("--trust-native-resources");
+	const tools = specialistTools(env);
+	if (tools) argv.push("--specialist-tools", tools.join(","));
 	if (!resumeProblem(argv)) return argv;
 }
 
@@ -305,6 +310,11 @@ export function delegateCeilingFromLaunch(): PermissionLevel | undefined {
 	}
 }
 
+function specialistState(pi: ExtensionAPI, ctx: ExtensionContext) {
+	if (!specialistTools()) return {};
+	return { model: ctx.model?.provider + "/" + ctx.model?.id, activeTools: pi.getActiveTools() };
+}
+
 export function registerDelegatePermissions(
 	pi: ExtensionAPI,
 	profile: string,
@@ -331,6 +341,7 @@ export function registerDelegatePermissions(
 				JSON.stringify({
 					pid: process.pid,
 					delegate: delegate || undefined,
+					...specialistState(pi, context),
 					session: delegate ? context.sessionManager.getSessionFile() : undefined,
 					provider,
 					level: permissionLevel(provider, modes.get(provider) ?? initialMode(provider)),
@@ -547,6 +558,25 @@ function delegatePaneState(profile: string, record: DelegateRecord) {
 		throw new DelegateError("The original delegate is unavailable.");
 	process.kill(state.pid, 0);
 	return state;
+}
+
+/** The pane must confirm the exact model and active tool set before receiving task text. */
+export function verifySpecialistTools(profile: string, record: DelegateRecord, tools: string[]) {
+	try {
+		const state = delegatePaneState(profile, record);
+		if (
+			state.model === record.model &&
+			Array.isArray(state.activeTools) &&
+			state.activeTools.length === tools.length &&
+			tools.every((name) => state.activeTools.includes(name))
+		)
+			return;
+	} catch {
+		// Missing state also means this may be an older launcher.
+	}
+	throw new DelegateError(
+		"Cannot verify specialist tool limits in the child pane. No task was sent.",
+	);
 }
 
 export function childSession(profile: string, record: DelegateRecord): string | undefined {

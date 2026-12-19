@@ -48,3 +48,12 @@ poly delegate --agent auditor --model kimi-coding/kimi-for-coding "Check the pro
 The CLI uses the definition without an interactive preview. An explicit model overrides the profile preference, then the file preference. Without any of these, the CLI requires `--model`.
 The instructions and assignment travel as one user prompt, up to 64 KiB combined. The destination keeps its own system instructions and permissions. Review sensitive content before sending. Local processes can see task arguments.
 Use `--role` or `/poly-delegate reviewer` for a label alone. Labels never load files.
+
+## Tool limits
+
+Add `tools: read, grep, find, ls` to the frontmatter to allow only those Pi tools. Poly accepts literal built-in names. Each allowed tool still requires interactive approval.
+Poly filters the model picker and rejects incompatible CLI requests before creating a pane. ACP owns its tools, so an ACP target can receive a portable specialist without a `tools` declaration. A read-only instruction alone cannot enforce read-only access.
+
+Managed launches use Pi's tool selection and disable MCP for restricted tasks. Poly checks the child model and active tools before submitting the task and blocks out-of-list calls. Herdr restore carries the tool list forward.
+For a manual relaunch of a restricted session include `--specialist-tools read,grep,find,ls` with the original list. A Pi session file alone does not enforce tool limits.
+Trusted extensions run as application code. Tool selection does not sandbox extensions, shell access or filesystem access.

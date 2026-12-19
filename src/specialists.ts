@@ -3,6 +3,7 @@ import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { assertSafeProfile, readConfiguration } from "./profile.ts";
 import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
+import { specialistProblem } from "./specialist-tools.ts";
 import { assertNoSecrets } from "./secrets.ts";
 
 export class SpecialistError extends Error {}
@@ -175,9 +176,9 @@ export function specialistDigest(agent: ProfileSpecialist) {
 	return createHash("sha256").update(JSON.stringify(agent)).digest("hex");
 }
 
-export function specialistTask(agent: ProfileSpecialist, task: string) {
-	if (agent.packageFields.length || agent.tools)
-		invalid("requires pi-subagents for its execution settings");
+export function specialistTask(agent: ProfileSpecialist, task: string, model: string) {
+	const problem = specialistProblem(agent, model.split("/")[0]);
+	if (problem) throw new SpecialistError(problem);
 	const text = ["Specialist: " + agent.name, agent.instructions, "Assignment", task].join("\n\n");
 	if (Buffer.byteLength(text) > MAX_BYTES || /\p{Cc}/u.test(text.replace(/[\n\t]/g, "")))
 		invalid("assignment exceeds 64 KiB or contains controls");
