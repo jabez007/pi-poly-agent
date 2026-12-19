@@ -127,7 +127,7 @@ if(command==='agent get'&&c.byPane?.[a[2]]){const p=c.byPane[a[2]];if(p.fail)fai
 if(command==='agent get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found')fail('agent_not_found');}
 const polls=command==='agent get'?readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length:0;
 let result={};
-if(command==='agent list')result={agents:c.agents||[]};
+if(command==='agent list')result={agents:c.agents||(c.state?[{agent:c.agent||'pi',terminal_id:"t1",agent_session:{value:"/tmp/session.jsonl"},pane_id:c.pane||"w2:p3",agent_status:c.state,display_agent:"poly"}]:[])};
 if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:c.pane||'w2:p3'}};
 if(a[0]==='worktree'&&a[1]==='create')result={root_pane:{pane_id:'w8:p4'},worktree:{path:c.checkout}};
 if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:c.agent||'pi',terminal_id:"t1",agent_session:c.paneState?undefined:{value:"/tmp/session.jsonl"},pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
