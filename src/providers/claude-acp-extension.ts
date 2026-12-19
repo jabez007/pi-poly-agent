@@ -200,6 +200,7 @@ function registerAcp(
 						? promptReview(pi, context, name)
 						: undefined,
 				report: (message) => context?.ui.notify(message, "info"),
+				usage: (usage) => pi.events?.emit("poly:acp-usage", { provider, usage }),
 				activity: (status) => context?.ui.setStatus?.("poly-acp-tool", status),
 			});
 		},

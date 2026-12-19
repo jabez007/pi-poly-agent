@@ -3,6 +3,7 @@ import {
 	registerDelegatePermissions,
 	registerDelegateCleanup,
 } from "./herdr-resume.ts";
+import { runtimeStatus } from "./runtime-status.ts";
 import { specialistTools } from "./specialist-tools.ts";
 import { registerSpecialists } from "./specialist-browser.ts";
 import { registerAgentView } from "./agent-view.ts";
@@ -72,6 +73,7 @@ export default async function polyExtension(
 			context.ui.notify(formatDoctor(await doctor(profile, context.cwd)), "info"),
 	});
 	const policy = validateProfile(profile);
+	const status = runtimeStatus(pi);
 	registerHerdr(pi);
 	registerAgentView(pi, profile);
 	registerSpecialists(pi, profile);
@@ -179,11 +181,19 @@ export default async function polyExtension(
 		return { block: true, reason: "Permission denied" };
 	});
 	pi.registerCommand("poly-status", {
-		description: "Show provider authentication paths and activation state",
+		description: "Show active runtime, permissions, usage and provider configuration",
 		handler: async (_args, context) => {
 			const current = loadPolicy(profile);
+			const active = status(context, current);
 			context.ui.notify(
 				[
+					[
+						active.model,
+						active.execution,
+						active.permissions,
+						active.usage,
+						active.authentication,
+					].join(" · "),
 					...[
 						...NATIVE_PROVIDERS,
 						CODEX_ACP_PROVIDER,

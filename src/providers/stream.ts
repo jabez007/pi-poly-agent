@@ -20,6 +20,11 @@ export function acpStream(
 		enabled?: boolean;
 		report?: (message: string) => void;
 		review?: (text: string) => Promise<boolean>;
+		usage?: (reading?: {
+			used: number;
+			size: number;
+			cost?: { amount: number; currency: string } | null;
+		}) => void;
 		activity?: (status: string | undefined) => void;
 	} = {},
 ) {
@@ -116,11 +121,14 @@ export function acpStream(
 						update.content.type === "text"
 					)
 						add(update.content.text, update.sessionUpdate === "agent_thought_chunk");
+					if (update.sessionUpdate === "usage_update")
+						catchUp.usage?.({ used: update.used, size: update.size, cost: update.cost });
 					// Activity must never become an answer, a handoff fact or a catch-up message.
 					if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update")
 						reportActivity(`ACP tool: ${update.status ?? "active"}`);
 				},
 				() => {
+					catchUp.usage?.();
 					if (prepared.notice) catchUp.report?.(prepared.notice);
 				},
 			);

@@ -32,3 +32,12 @@ Unknown custom providers have no Poly capability contract and remain owned by th
 Keep native runtime modes and provider-specific configuration visible to their callers.
 Do not infer equivalent permissions from an `auto` label or silently emulate missing operations.
 Use [the compatibility report](subagents-compatibility.md) for orchestration-specific limitations and [security limits](security.md) for permission details.
+
+## Inspect the active runtime
+
+Run `/poly-status` in Pi to see the selected model, execution loop, permission mode and context usage above the provider configuration.
+The authentication label describes the configured login path. Poly does not inspect account balances or infer subscription eligibility.
+
+For a Pi model the estimate comes from Pi. For ACP, the runtime supplies context and optional cumulative session cost through `usage_update`.
+Poly displays the reported unit and marks missing readings as unknown. A new request clears the previous reading.
+The model registration limits and zero-filled per-message counters required by Pi are compatibility values. They cannot establish remaining context or price for an ACP session.

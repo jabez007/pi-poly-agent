@@ -17,7 +17,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { SessionManager, convertToLlm, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+	createEventBus,
+	SessionManager,
+	convertToLlm,
+	type ExtensionAPI,
+} from "@earendil-works/pi-coding-agent";
 import extension from "../src/extension.ts";
 import { bootstrap, loadPolicy } from "../src/profile.ts";
 import { defaultPolicy } from "../src/policy.ts";
@@ -65,6 +70,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	let promptStop = "end_turn";
 	let startupDelay: Promise<unknown> | undefined;
 	let callbacks: AcpHandlers;
+	let usage: any;
 	const factory = async (h: AcpHandlers) => {
 		starts++;
 		if (startupDelay) await startupDelay;
@@ -97,6 +103,11 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 						],
 					};
 				}
+				if (method === "session/prompt" && usage)
+					callbacks.update({
+						sessionId: nativeId,
+						update: { sessionUpdate: "usage_update", ...usage },
+					});
 				if (method === "session/prompt")
 					callbacks.update({
 						sessionId: nativeId,
@@ -136,7 +147,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		},
 	};
 	const pi: any = {
-		events: { on: () => () => {}, emit: () => {} },
+		events: createEventBus(),
 		on: (name: string, handler: any) =>
 			handlers.set(name, [...(handlers.get(name) || []), handler]),
 		registerCommand: (name: string, value: any) => commands.set(name, value),
@@ -222,6 +233,9 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		},
 		failNext: (method: string) => {
 			failMethod = method;
+		},
+		setUsage: (value: any) => {
+			usage = value;
 		},
 		setPromptStop: (value: string) => {
 			promptStop = value;
@@ -2164,4 +2178,32 @@ test("poly-agents review submits only an edited and confirmed draft to the origi
 	assert.equal(calls[0][calls[0].indexOf("--project") + 1], source.checkout);
 	assert.deepEqual(calls[0].slice(-3), ["--review-of", source.id, "Check behavior only"]);
 	assert.doesNotMatch(JSON.stringify(calls), /Finished answer/);
+});
+
+test("poly-status distinguishes reported ACP context and session cost from Pi estimates", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	const status = async () => {
+		await f.commands.get("poly-status").handler("", f.context);
+		return f.notices.at(-1)!;
+	};
+	f.context.getContextUsage = () => ({ tokens: 90, contextWindow: 100, percent: 90 });
+	assert.match(await status(), /claude-acp\/claude-fixture.*ACP.*mode unknown/);
+	assert.match(await status(), /context unknown.*cost unknown/);
+	f.setUsage({ used: 18, size: 500, cost: { amount: 0.25, currency: "credits" } });
+	const message = await f.send("Hello");
+	assert.match(await status(), /mode default/);
+	assert.match(await status(), /context 18\/500.*session cost 0.25 credits/);
+	assert.equal(message?.usage.totalTokens, 0);
+	assert.doesNotMatch(JSON.stringify(message?.content), /credits/);
+	f.setUsage({ used: -1, size: 0, cost: { amount: 1, currency: "bad\nvalue" } });
+	await f.send("Again");
+	assert.match(await status(), /context unknown.*cost unknown/);
+	f.setUsage({ used: 0, size: 200 });
+	await f.send("Once more");
+	assert.match(await status(), /context 0\/200.*cost unknown/);
+	await f.fire("session_tree", { oldLeafId: "a", newLeafId: "b" });
+	assert.match(await status(), /mode unknown.*context unknown/);
+	f.context.model = { provider: "openai-codex", id: "fixture" };
+	await f.fire("model_select");
+	assert.match(await status(), /openai-codex\/fixture.*Pi.*approval.*estimated context 90\/100/);
 });
