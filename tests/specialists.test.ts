@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { parseSpecialist } from "../src/specialists.ts";
+import { parseSpecialist, specialistCatalog, resolveSpecialist } from "../src/specialists.ts";
 
 const role = (extra = "", name = "auditor") => `---
 name: ${name}
@@ -45,4 +47,53 @@ test("invalid specialist definitions fail without echoing private content", () =
 			() => parseSpecialist(input),
 			(error: Error) => /Specialist/.test(error.message) && !/private/.test(error.message),
 		);
+});
+
+function fixture() {
+	const profile = mkdtempSync(join(tmpdir(), "poly-library-"));
+	const dir = join(profile, "agents");
+	mkdirSync(dir);
+	const save = (file: string, text: string) => writeFileSync(join(dir, file), text);
+	return { profile, dir, save };
+}
+
+test("catalog isolates the active profile, diagnoses duplicates and never follows links", () => {
+	const f = fixture();
+	assert.deepEqual(specialistCatalog(f.profile), { agents: [], errors: [] });
+	f.save("a.md", role());
+	f.save("duplicate.md", role());
+	f.save("b.md", role("", "architect"));
+	f.save("bad.md", role() + "password=hidden");
+	f.save("thing.chain.md", "workflow");
+	f.save("x.txt", "ignored");
+	symlinkSync(join(f.dir, "b.md"), join(f.dir, "link.md"));
+	const view = specialistCatalog(f.profile);
+	assert.deepEqual(
+		view.agents.map((a) => a.name),
+		["architect"],
+	);
+	assert.equal(view.errors.length, 4);
+	assert.doesNotMatch(JSON.stringify(view), /password|hidden/);
+	assert.throws(() => resolveSpecialist(f.profile, "auditor"), /not found|ambiguous/);
+	assert.equal(resolveSpecialist(f.profile, "architect").file, "b.md");
+	const other = mkdtempSync(join(tmpdir(), "poly-other-"));
+	assert.equal(specialistCatalog(other).agents.length, 0);
+	symlinkSync(f.dir, join(other, "agents"));
+	assert.throws(() => specialistCatalog(other), /Specialist/);
+});
+
+test("profile model defaults stay local and cannot silently change tool policy", () => {
+	const f = fixture();
+	f.save("local.md", role("model: kimi-coding/file"));
+	const set = (entry: unknown) =>
+		writeFileSync(
+			join(f.profile, "settings.json"),
+			JSON.stringify({ subagents: { agentOverrides: { auditor: entry } } }),
+		);
+	set({ model: "openai-codex/override" });
+	assert.equal(resolveSpecialist(f.profile, "auditor").model, "openai-codex/override");
+	set({ tools: ["read"] });
+	assert.deepEqual(resolveSpecialist(f.profile, "auditor").packageFields, ["agentOverrides"]);
+	set({ model: 42 });
+	assert.equal(specialistCatalog(f.profile).errors.length, 1);
 });

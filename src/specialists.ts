@@ -1,7 +1,11 @@
+import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { assertSafeProfile, readConfiguration } from "./profile.ts";
 import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { assertNoSecrets } from "./secrets.ts";
 
 export class SpecialistError extends Error {}
+const filename = /^[\w.-]+\.md$/;
 const MAX_BYTES = 65536;
 const portableFields = new Set(["name", "description", "model", "tools"]);
 const packageFields = new Set([
@@ -77,3 +81,90 @@ export function parseSpecialist(text: string) {
 }
 
 export type Specialist = ReturnType<typeof parseSpecialist>;
+
+export type ProfileSpecialist = Specialist & { file: string };
+type Catalog = { agents: ProfileSpecialist[]; errors: string[] };
+
+function profileOverrides(profile: string) {
+	const file = join(profile, "settings.json");
+	if (!lstatSync(file, { throwIfNoEntry: false })) return {};
+	assertSafeProfile(file);
+	const settings = readConfiguration(file) as {
+		subagents?: { agentOverrides?: Record<string, unknown> };
+	};
+	const overrides = settings.subagents?.agentOverrides;
+	if (overrides === undefined) return {};
+	if (!overrides || typeof overrides !== "object" || Array.isArray(overrides))
+		invalid("overrides are malformed");
+	return overrides;
+}
+
+function readDefinition(
+	root: string,
+	file: string,
+	overrides: Record<string, unknown>,
+): ProfileSpecialist {
+	const path = join(root, file);
+	const stat = lstatSync(path);
+	if (!stat.isFile() || stat.size > MAX_BYTES) invalid("must be a regular file up to 64 KiB");
+	const text = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
+	const agent = parseSpecialist(text);
+	if (Object.hasOwn(overrides, agent.name)) {
+		const local = overrides[agent.name];
+		if (!local || typeof local !== "object" || Array.isArray(local))
+			invalid("override must be an object");
+		if ("model" in local) agent.model = checkModel(local.model);
+		if (Object.keys(local).some((key) => key !== "model"))
+			agent.packageFields.push("agentOverrides");
+	}
+	return { ...agent, file };
+}
+
+/** Only direct profile Markdown entries participate. No project, PATH or package lookup. */
+export function specialistCatalog(profile: string): Catalog {
+	const root = join(profile, "agents");
+	let files: string[];
+	let overrides: Record<string, unknown>;
+	try {
+		assertSafeProfile(root);
+		if (!lstatSync(root, { throwIfNoEntry: false })) return { agents: [], errors: [] };
+		files = readdirSync(root)
+			.filter((file) => file.endsWith(".md") && !file.endsWith(".chain.md"))
+			.sort();
+		overrides = profileOverrides(profile);
+	} catch {
+		return invalid("directory or profile settings are unsafe or unreadable");
+	}
+	const groups = new Map<string, ProfileSpecialist[]>();
+	const errors: string[] = [];
+	for (const file of files) {
+		try {
+			if (!filename.test(file))
+				invalid("filename must use letters, numbers, dots, underscores or hyphens");
+			const agent = readDefinition(root, file, overrides);
+			const group = groups.get(agent.name) ?? [];
+			group.push(agent);
+			groups.set(agent.name, group);
+		} catch (error) {
+			const label = filename.test(file) ? file : "<invalid filename>";
+			errors.push(
+				label +
+					": " +
+					(error instanceof SpecialistError ? error.message : "Cannot read specialist."),
+			);
+		}
+	}
+	const agents: ProfileSpecialist[] = [];
+	for (const group of groups.values()) {
+		if (group.length === 1) agents.push(group[0]);
+		else
+			for (const agent of group) errors.push(agent.file + ": duplicate specialist " + agent.name);
+	}
+	return { agents: agents.sort((a, b) => a.name.localeCompare(b.name)), errors };
+}
+
+export function resolveSpecialist(profile: string, name: string): ProfileSpecialist {
+	const found = specialistCatalog(profile).agents.find((agent) => agent.name === name);
+	if (!found) invalid("not found or ambiguous. Check the profile's agents directory");
+	return found;
+}

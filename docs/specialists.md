@@ -14,3 +14,11 @@ Cite evidence for each finding and identify any missing checks.
 Use a lowercase ASCII letter followed by letters, digits or hyphens for the name, up to 64 characters. Keep the description on one line and the file within 64 KiB.
 An optional `model` is a preferred `provider/model`. An optional `tools` line is a comma-separated list of distinct literal tool names.
 Poly recognizes package-specific requirements such as `runner`, `extensions` and `systemPromptMode` for inspection. Leave their execution to pi-subagents. Unknown fields fail validation.
+
+## Install definitions
+
+Put regular `.md` files directly in `<profile>/agents/`, normally `~/.poly/agent/agents/`. Use simple filenames such as `review.md`.
+Poly uses the frontmatter name. Duplicate names disable every conflicting definition. A broken file does not hide unrelated specialists.
+Poly skips chain files and subdirectories. It rejects links and reads no project agents. An empty or absent directory is fine.
+
+The active profile's `settings.json` can supply a model through [Pi subagent overrides](reference-workflows.md#configure-only-the-roles-you-need). This overrides the file's preference. Keep other overrides with the package runner that implements them.
