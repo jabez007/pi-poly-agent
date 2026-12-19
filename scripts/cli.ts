@@ -205,7 +205,7 @@ export async function main(input: string[]): Promise<void> {
 	if (reportConfiguration(command, policy)) return;
 	if (command !== "launch")
 		throw new Error(
-			"Commands: doctor, bootstrap, validate, runtimes, exec, launch, pi install/remove/list/config",
+			"Commands: doctor, bootstrap, validate, runtimes, specialists, exec, launch, pi install/remove/list/config",
 		);
 	assertProjectConfiguration(project);
 	if (!process.stdin.isTTY || !process.stdout.isTTY)
@@ -228,6 +228,9 @@ async function setupCommand(
 		console.log(
 			`Isolated profile ready at ${profile}. Next: run doctor, then launch. No login or provider requests were made.`,
 		);
+	} else if (command === "specialists") {
+		const { specialistCommand } = await import("../src/specialist-browser.ts");
+		specialistCommand(profile, args.slice(1));
 	} else if (command === "pi") await runNativePi(args.slice(1), profile, project);
 	else return false;
 	return true;

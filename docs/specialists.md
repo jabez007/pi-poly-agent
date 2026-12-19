@@ -22,3 +22,16 @@ Poly uses the frontmatter name. Duplicate names disable every conflicting defini
 Poly skips chain files and subdirectories. It rejects links and reads no project agents. An empty or absent directory is fine.
 
 The active profile's `settings.json` can supply a model through [Pi subagent overrides](reference-workflows.md#configure-only-the-roles-you-need). This overrides the file's preference. Keep other overrides with the package runner that implements them.
+
+## Inspect a profile
+
+```bash
+poly specialists list
+poly specialists list --json
+poly specialists show auditor
+poly specialists validate
+```
+
+These commands work offline without Herdr or pi-subagents. The version 1 JSON listing omits instruction bodies. Only `show` prints them.
+Validation exits nonzero for broken or conflicting definitions. A valid file may still require pi-subagents to run.
+In Pi use `/poly-specialists` or `/poly-specialists auditor` for a preview. Edits in this preview are discarded.

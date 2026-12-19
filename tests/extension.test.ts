@@ -1955,3 +1955,18 @@ test("poly-delegate sends only the approved task and reviewed handoff to an elig
 	await command.handler("", f.context);
 	assert.equal(calls.length, 1);
 });
+
+test("poly-specialists browses profile instructions without starting an agent", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	const dir = join(f.profile, "agents");
+	mkdirSync(dir);
+	writeFileSync(
+		join(dir, "example.md"),
+		"---\nname: example\ndescription: Test reviewer\n---\nInspect the diff.",
+	);
+	f.context.ui.select = async (_: string, options: string[]) => options[0];
+	await f.commands.get("poly-specialists").handler("", f.context);
+	assert.match(f.editors[0], /Inspect the diff/);
+	assert.equal(f.starts(), 0);
+	assert.deepEqual(f.editorTexts, []);
+});

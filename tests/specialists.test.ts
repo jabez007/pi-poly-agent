@@ -97,3 +97,22 @@ test("profile model defaults stay local and cannot silently change tool policy",
 	set({ model: 42 });
 	assert.equal(specialistCatalog(f.profile).errors.length, 1);
 });
+
+test("specialist CLI lists safe metadata, shows explicit instructions and fails validation offline", async (t) => {
+	const { main } = await import("../scripts/cli.ts");
+	const f = fixture();
+	f.save("a.md", role());
+	const lines: string[] = [];
+	t.mock.method(console, "log", (line: string) => lines.push(line));
+	const run = (...args: string[]) => main(["specialists", "--profile", f.profile, ...args]);
+	await run("list", "--json");
+	assert.equal(JSON.parse(lines[0]).agents[0].name, "auditor");
+	assert.doesNotMatch(lines[0], /Report the evidence/);
+	await run("show", "auditor");
+	assert.match(lines.at(-1)!, /Report the evidence/);
+	await run("validate");
+	f.save("bad.md", "secret content");
+	await assert.rejects(run("validate"), /bad.md/);
+	await assert.rejects(run("show", "../outside"), /not found/);
+	await assert.rejects(run("list", "--other"), /Usage/);
+});
