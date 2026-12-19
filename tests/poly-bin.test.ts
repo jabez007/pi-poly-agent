@@ -1089,3 +1089,37 @@ test("recovery locates one restored session without transferring result or cance
 	assert.equal(existsSync(record.resultPath), false);
 	assert.ok(!f.calls().some((a) => ["prompt", "close", "run"].includes(a[1])));
 });
+
+test("follow requires a confirmed answer and idle original pane and claims one successor", async (t) => {
+	const f = await delegateFixture(t);
+	const original = await f.run(["--model", "openai-codex/fixture", "Initial"]);
+	assert.equal(original.code, 0, original.stderr);
+	const id = original.stdout.trim();
+	const follow = (task = "Explain the decision") => f.run(["follow", id, task]);
+	assert.equal((await follow()).code, 1);
+	const path = join(f.profile, "delegates", id, "result.txt");
+	writeFileSync(path, "Initial response");
+	for (const task of ["!touch something", "/reload", "api_key=fixture"]) {
+		assert.equal((await follow(task)).code, 1);
+	}
+	writeFileSync(f.config, JSON.stringify({ state: "working" }));
+	assert.equal((await follow()).code, 1);
+	writeFileSync(f.config, JSON.stringify({ state: "idle" }));
+	const response = await follow();
+	assert.equal(response.code, 0, response.stderr);
+	assert.equal((await follow()).code, 1);
+	const successor = JSON.parse(
+		readFileSync(join(f.profile, "delegates", response.stdout.trim(), "record.json"), "utf8"),
+	);
+	assert.equal(successor.previous, id);
+	assert.equal(successor.launchId, id);
+	assert.equal(successor.submission, "submitted");
+	assert.equal(readFileSync(path, "utf8"), "Initial response");
+	assert.deepEqual(
+		f
+			.calls()
+			.filter((a) => a[1] === "prompt")
+			.map((a) => a[3]),
+		["Initial", "Explain the decision"],
+	);
+});

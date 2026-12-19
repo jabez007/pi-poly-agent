@@ -216,8 +216,9 @@ export function registerDelegateResult(pi: ExtensionAPI, profile: string): void 
 	const id = basename(dirname(requested));
 	// Direct --delegate-result paths predate assignment records.
 	const tracked = /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id);
-	const paths = () => {
-		const result = checkedDelegatePath(profile, requested);
+	if (tracked && requested !== join(profile, "delegates", id, "result.txt")) return;
+	const paths = (target = requested) => {
+		const result = checkedDelegatePath(profile, target!);
 		return { result, outcome: checkedDelegatePath(profile, delegateOutcomePath(result)) };
 	};
 	pi.on("agent_start", (_event, context) => {
@@ -234,13 +235,11 @@ export function registerDelegateResult(pi: ExtensionAPI, profile: string): void 
 	});
 	pi.on("agent_settled", async (event, context) => {
 		try {
-			const { result, outcome } = paths();
+			const record = tracked ? activeAssignment(profile, id) : undefined;
+			const { result, outcome } = paths(record?.resultPath);
 			if (existsSync(result)) return;
 			const branch = context.sessionManager.getBranch();
-			if (tracked) {
-				const record = readDelegate(profile, id);
-				if (record.resultPath !== result || !matchesAssignment(record, context, branch)) return;
-			}
+			if (record && !matchesAssignment(record, context, branch)) return;
 			const settled = settledDelegateTurn(branch, event.aborted);
 			if (!settled) return;
 			if ("answer" in settled) {
@@ -430,6 +429,8 @@ export type DelegateRecord = {
 	/** Pi supplies this before Herdr necessarily knows the session path. */
 	piSession?: string;
 	taskDigest?: string;
+	launchId?: string;
+	previous?: string;
 	project?: string;
 	checkout?: string;
 	branch?: string;
@@ -579,7 +580,15 @@ function readSpecialist(value: NonNullable<DelegateRecord["specialist"]>) {
 	return { name, file, sha256, tools };
 }
 
+function validateAssignmentLinks(record: DelegateRecord) {
+	for (const id of [record.launchId, record.previous]) {
+		if (id !== undefined && (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id)))
+			throw new Error("Invalid assignment link");
+	}
+}
+
 function validateDelegateMetadata(record: DelegateRecord): void {
+	validateAssignmentLinks(record);
 	validateSubmission(record);
 	if (record.ceiling !== undefined && !["ask", "edits", "auto", "full"].includes(record.ceiling))
 		throw new Error("Invalid ceiling");
@@ -639,7 +648,11 @@ export function paneSession(profile: string, pane: string) {
 
 function delegatePaneState(profile: string, record: DelegateRecord) {
 	const state = JSON.parse(readFileSync(paneStatePath(profile, record.pane), "utf8"));
-	if (state.delegate !== record.id || !Number.isSafeInteger(state.pid) || state.pid <= 0)
+	if (
+		state.delegate !== (record.launchId ?? record.id) ||
+		!Number.isSafeInteger(state.pid) ||
+		state.pid <= 0
+	)
 		throw new DelegateError("The original delegate is unavailable.");
 	process.kill(state.pid, 0);
 	return state;
@@ -702,6 +715,60 @@ function assertOwner(profile: string, record: DelegateRecord, agent: any): void 
 	} catch {
 		throw new DelegateError("Cannot verify the original Poly delegate. Inspect the pane in Herdr.");
 	}
+}
+
+export function nextAssignmentPath(profile: string, record: DelegateRecord) {
+	return checkedWaitPath(profile, join(dirname(record.resultPath), "next"), record.id);
+}
+
+// Only the last accepted link in this launch can still receive a result.
+function activeAssignment(profile: string, launch: string) {
+	let record = readDelegate(profile, launch);
+	const seen = new Set<string>();
+	while (existsSync(nextAssignmentPath(profile, record))) {
+		if (seen.has(record.id)) throw new Error("Circular assignment");
+		seen.add(record.id);
+		const next = readDelegate(profile, readFileSync(nextAssignmentPath(profile, record), "utf8"));
+		if (
+			next.launchId !== launch ||
+			next.previous !== record.id ||
+			next.piSession !== record.piSession
+		)
+			throw new Error("Invalid continuation");
+		record = next;
+	}
+	return record;
+}
+
+function latestAnswer(profile: string, record: DelegateRecord) {
+	return (
+		record.submission === "submitted" &&
+		record.taskDigest &&
+		existsSync(record.resultPath) &&
+		activeAssignment(profile, record.launchId ?? record.id).id === record.id
+	);
+}
+
+export async function verifyFollowUp(
+	profile: string,
+	record: DelegateRecord,
+	ceiling: PermissionLevel,
+) {
+	if (
+		delegateServer(record) !== "this" ||
+		record.parent !== process.env.HERDR_PANE_ID ||
+		!record.ceiling ||
+		LEVELS.indexOf(ceiling) < LEVELS.indexOf(record.ceiling)
+	)
+		throw new DelegateError("Follow up from the original parent with sufficient permissions.");
+	if (!latestAnswer(profile, record))
+		throw new DelegateError("Follow up only on the latest confirmed answer.");
+	const agent = (await herdr(["agent", "get", record.pane]))?.agent;
+	assertOwner(profile, record, agent);
+	if (agent.agent_status !== "idle" || verifiedChildSession(profile, record) !== record.piSession)
+		throw new DelegateError("The original session must be idle before a follow-up.");
+	const tools = record.specialist?.tools;
+	if (tools) verifySpecialistTools(profile, record, tools);
 }
 
 export async function focusDelegate(profile: string, id: string): Promise<void> {

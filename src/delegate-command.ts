@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { DELEGATE_ROLE } from "./delegates.ts";
+import { DELEGATE_ROLE, validateTask } from "./delegates.ts";
 import { handoffMarkdown, latestReviewedHandoff } from "./handoff.ts";
 import { DelegateError, herdrEnvironment, parentPermissionLevel } from "./herdr-resume.ts";
 import { loadPolicy } from "./profile.ts";
@@ -13,7 +13,6 @@ import {
 	type ProfileSpecialist,
 } from "./specialists.ts";
 import { specialistProblem } from "./specialist-tools.ts";
-import { assertNoSecrets } from "./secrets.ts";
 
 async function chooseSpecialist(profile: string, ctx: ExtensionContext) {
 	const { agents, errors } = specialistCatalog(profile);
@@ -57,19 +56,7 @@ async function composeTask(ctx: ExtensionContext, model: string) {
 	}
 	const task = await ctx.ui.editor(`Task for ${model} · Review all text before sending`, draft);
 	if (!task?.trim()) return;
-	if (
-		/^(?:[!/]|--)/.test(task.trimStart()) ||
-		/\p{Cc}/u.test(task.replaceAll("\n", "")) ||
-		Buffer.byteLength(task) > 65536
-	)
-		throw new DelegateError(
-			"Use a plain text task up to 64 KiB without commands or terminal controls.",
-		);
-	try {
-		assertNoSecrets(task);
-	} catch {
-		throw new DelegateError("Possible sensitive content. Task not sent.");
-	}
+	validateTask(task);
 	return task;
 }
 

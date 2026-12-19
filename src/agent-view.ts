@@ -1,6 +1,13 @@
+import { resolve } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { delegateSummaries, focusRestored, liveAgents, liveState } from "./delegates.ts";
+import {
+	validateTask,
+	delegateSummaries,
+	focusRestored,
+	liveAgents,
+	liveState,
+} from "./delegates.ts";
 import {
 	herdr,
 	cancelDelegate,
@@ -48,8 +55,51 @@ function prepareAnswer(profile: string, row: Agent, ctx: ExtensionContext) {
 	);
 }
 
+function canFollow(row: Agent) {
+	return (
+		row.recovery === "original" &&
+		row.parent === process.env.HERDR_PANE_ID &&
+		row.result === "yes" &&
+		!row.superseded &&
+		row.state === "idle" &&
+		row.submission === "submitted"
+	);
+}
+
+async function follow(pi: ExtensionAPI, profile: string, row: Agent, ctx: ExtensionContext) {
+	const text = await ctx.ui.editor("Follow up in " + row.model + " · " + row.pane, "");
+	if (!text?.trim()) return;
+	validateTask(text);
+	if (
+		!(await ctx.ui.confirm(
+			"Send to the existing conversation?",
+			label(row) + "\nEnsure the child editor is empty.",
+		))
+	)
+		return;
+	const result = await pi.exec(
+		process.execPath,
+		[
+			resolve(import.meta.dirname, "../bin/poly.mjs"),
+			"delegate",
+			"follow",
+			row.id,
+			"--profile",
+			profile,
+			text,
+		],
+		{ timeout: 15000 },
+	);
+	if (result.code !== 0)
+		throw new DelegateError(
+			"Follow-up unconfirmed. Check the pane and latest assignment before retrying.",
+		);
+	ctx.ui.notify("Follow-up submitted: " + result.stdout.trim(), "info");
+}
+
 function agentActions(row: Agent) {
 	const actions = ["Back"];
+	if (canFollow(row)) actions.unshift("Send follow-up");
 	if (row.restoredPane) actions.unshift("Focus restored conversation");
 	if (row.result === "yes") actions.unshift("Prepare result in editor");
 	if (
@@ -85,10 +135,11 @@ function specialistDetails(profile: string, row: Agent) {
 		.join(" · ");
 }
 
-async function inspect(profile: string, row: Agent, ctx: ExtensionContext) {
+async function inspect(pi: ExtensionAPI, profile: string, row: Agent, ctx: ExtensionContext) {
 	const actions = agentActions(row);
 	const detail = [
 		specialistDetails(profile, row),
+		row.previous && "follows " + row.previous,
 		row.checkout,
 		row.session,
 		row.reason,
@@ -98,6 +149,7 @@ async function inspect(profile: string, row: Agent, ctx: ExtensionContext) {
 		.filter(Boolean)
 		.join(" | ");
 	const action = await ctx.ui.select(detail || row.id, actions);
+	if (action === "Send follow-up") return follow(pi, profile, row, ctx);
 	if (action === "Prepare result in editor") prepareAnswer(profile, row, ctx);
 	if (action === "Focus restored conversation") await focusRestored(profile, row.id);
 	if (action === "Focus in Herdr") await focusDelegate(profile, row.id);
@@ -187,7 +239,7 @@ async function watchProject(profile: string, ctx: ExtensionContext, signal: Abor
 	signal.addEventListener("abort", stop, { once: true });
 }
 
-async function showAgents(profile: string, ctx: ExtensionContext, all: boolean) {
+async function showAgents(pi: ExtensionAPI, profile: string, ctx: ExtensionContext, all: boolean) {
 	const { entries, others, labels, panes } = await snapshot(profile, ctx, all);
 	const before = JSON.stringify([...labels, ...panes]);
 	if (!entries.length && !others.length) {
@@ -209,7 +261,7 @@ async function showAgents(profile: string, ctx: ExtensionContext, all: boolean) 
 		.finally(stop);
 	if (choice === "Refresh" || controller.signal.aborted) return true;
 	const index = choice === undefined ? -1 : labels.indexOf(choice);
-	if (index >= 0) return inspect(profile, entries[index], ctx);
+	if (index >= 0) return inspect(pi, profile, entries[index], ctx);
 	const target = others[panes.indexOf(choice ?? "")];
 	if (target) {
 		const current = (await herdr(["agent", "get", target.pane_id])).agent;
@@ -240,7 +292,7 @@ export function registerAgentView(pi: ExtensionAPI, profile: string) {
 				}
 				if (action && action !== "all")
 					return ctx.ui.notify("Usage: /poly-agents [all|watch|stop]", "warning");
-				while (await showAgents(profile, ctx, action === "all")) {
+				while (await showAgents(pi, profile, ctx, action === "all")) {
 					// Redraw only after a change, explicit refresh or Back.
 				}
 			} catch (error) {

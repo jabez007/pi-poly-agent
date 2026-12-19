@@ -2,6 +2,8 @@ import {
 	DelegateError,
 	herdr,
 	checkedWaitPath,
+	verifyFollowUp,
+	nextAssignmentPath,
 	verifiedChildSession,
 	delegateTaskDigest,
 	verifySpecialistTools,
@@ -17,6 +19,7 @@ import {
 import { specialistLaunch } from "../src/specialist-tools.ts";
 import {
 	DELEGATE_ROLE,
+	validateTask,
 	delegateState,
 	delegateSummaries,
 	focusRestored,
@@ -311,6 +314,8 @@ A child turn that ends without an answer (error, cancel, limit or empty reply) e
 poly delegate list [--json]
 Lists submission, checkout, role, answer availability and live Herdr state. List and wait work offline.
 A role labels a record only. It does not load instructions or change permissions.
+poly delegate follow <id> "<task>"
+Send a follow-up to the same idle session after its latest answer. Prints a new ID.
 poly delegate recover <id>
 Focus the unique restored Pi conversation without sending a task or changing ownership.
 poly delegate focus <id>
@@ -351,6 +356,7 @@ async function delegateCommand(args: string[], profile: string, project: string)
 		await waitDelegate(args.slice(1), profile);
 		return;
 	}
+	if (args[0] === "follow") return followDelegate(args, profile);
 	await startDelegate(args, profile, project);
 }
 
@@ -410,7 +416,7 @@ async function prepareDelegate(args: string[], profile: string) {
 }
 
 function validateDelegate(
-	input: Awaited<ReturnType<typeof prepareDelegate>>,
+	input: Pick<Awaited<ReturnType<typeof prepareDelegate>>, "model" | "branch">,
 	profile: string,
 	project: string,
 ): void {
@@ -562,11 +568,55 @@ async function startDelegate(args: string[], profile: string, project: string): 
 	await awaitDelegateIdle(record);
 	if (tools) verifySpecialistTools(profile, record, tools);
 	record.piSession = verifiedChildSession(profile, record);
-	record.taskDigest = delegateTaskDigest(record.id, input.task);
+	await submitAssignment(profile, record, input.task);
+}
+
+async function followDelegate(args: string[], profile: string) {
+	const task = args[2];
+	if (args.length !== 3 || !task.trim() || task.trimStart().startsWith("-"))
+		throw new DelegateError("Supply one plain text follow-up.");
+	validateTask(task);
+	const prior = readDelegate(profile, args[1]);
+	const caller = process.env.PI_POLY_PROFILE || process.env.PI_CODING_AGENT_DIR || profile;
+	const ceiling = parentPermissionLevel(
+		caller,
+		process.env.HERDR_PANE_ID!,
+		!!process.env.PI_POLY_LAUNCH,
+	);
+	const { model, project, checkout, branch, role, specialist, terminal, session, piSession } =
+		prior;
+	if (!checkout) throw new DelegateError("Missing original checkout.");
+	validateDelegate({ model, branch: undefined }, profile, checkout);
+	await verifyFollowUp(profile, prior, ceiling);
+	const next = newDelegateRecord(
+		profile,
+		prior.pane,
+		{ model, project, checkout, branch, role, specialist },
+		prior.ceiling!,
+	);
+	Object.assign(next, {
+		terminal,
+		session,
+		piSession,
+		launchId: prior.launchId ?? prior.id,
+		previous: prior.id,
+	});
+	saveSubmission(profile, next, "not-sent");
+	// Claim exactly one successor even if two operators act on the same snapshot.
+	try {
+		writeFileSync(nextAssignmentPath(profile, prior), next.id, { flag: "wx", mode: 0o600 });
+	} catch {
+		throw new DelegateError("Could not claim this follow-up. Inspect the latest assignment.");
+	}
+	await submitAssignment(profile, next, task);
+}
+
+async function submitAssignment(profile: string, record: DelegateRecord, task: string) {
+	record.taskDigest = delegateTaskDigest(record.id, task);
 	// After dispatch begins even a timeout can mean Herdr delivered the task.
 	saveSubmission(profile, record, "uncertain");
 	try {
-		await herdr(["agent", "prompt", record.pane, input.task]);
+		await herdr(["agent", "prompt", record.pane, task]);
 		saveSubmission(profile, record, "submitted");
 	} catch {
 		throw new DelegateError(

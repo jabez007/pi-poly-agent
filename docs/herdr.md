@@ -290,3 +290,14 @@ New directories use `0700`, and new files use `0600`.
 The record contains the ID, pane, model, result path, startup ceiling, parent pane, start time and Herdr server hash, without task text or the socket path.
 The answer contains assistant text only, and later turns in the child pane do not replace it.
 Herdr worktree responses provide the new pane as `result.root_pane.pane_id` and checkout as `result.worktree.path`; see the [v0.9.5 response builder](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees/deferred.rs) and [checkout field](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/worktrees.rs).
+
+## Follow up in the same conversation
+
+Once the original child has answered and is idle, make sure its editor is empty.
+From the same parent pane, select **Send follow-up** in `/poly-agents` or run `poly delegate follow <id> "Explain the remaining risks"`.
+The CLI prints a new ID. Use that ID with `wait` and for the next follow-up.
+The new record links to the previous assignment through `previous`. The original answer stays available.
+
+Poly rechecks the model, session, parent permissions and specialist tool limits.
+It accepts one successor per confirmed answer. It refuses a busy or restored pane and ambiguous delivery.
+If delivery fails, inspect the conversation before taking further action. Herdr owns the editor, so avoid typing in that pane during submission.

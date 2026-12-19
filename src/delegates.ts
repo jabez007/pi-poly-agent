@@ -1,6 +1,8 @@
+import { assertNoSecrets } from "./secrets.ts";
 import { existsSync } from "node:fs";
 import {
 	changedSession,
+	nextAssignmentPath,
 	paneSession,
 	DelegateError,
 	checkedWaitPath,
@@ -13,6 +15,22 @@ import {
 	readDelegate,
 	type DelegateRecord,
 } from "./herdr-resume.ts";
+
+export function validateTask(task: string) {
+	if (
+		/^(?:[!/]|--)/.test(task.trimStart()) ||
+		/\p{Cc}/u.test(task.replaceAll("\n", "")) ||
+		Buffer.byteLength(task) > 65536
+	)
+		throw new DelegateError(
+			"Use a plain text task up to 64 KiB without commands or terminal controls.",
+		);
+	try {
+		assertNoSecrets(task);
+	} catch {
+		throw new DelegateError("Possible sensitive content. Task not sent.");
+	}
+}
 
 export const DELEGATE_ROLE = /^[a-z][a-z0-9-]{0,63}$/;
 
@@ -100,6 +118,8 @@ function summary(profile: string, record: DelegateRecord) {
 		branch,
 		role,
 		specialist: record.specialist,
+		previous: record.previous,
+		superseded: existsSync(nextAssignmentPath(profile, record)),
 		submission: submission ?? "unknown",
 		result: answered ? "yes" : (outcome?.status ?? "no"),
 		reason: outcome?.reason,
@@ -128,11 +148,12 @@ function reconcile(
 	if (matches.length === 1) return { recovery: "restored", restoredPane: matches[0].pane_id };
 	if (state !== "unavailable" && state !== "replaced") {
 		const current = paneSession(profile, record.pane);
-		if (current?.delegate === record.id && current.session === record.piSession)
+		const id = record.launchId || record.id;
+		if (current && current.delegate === id && current.session === record.piSession)
 			return { recovery: "original" };
 	}
 	if (record.submission === "uncertain") return { recovery: "check-delivery" };
-	if (record.submission === "not-sent") return { recovery: "not-sent" };
+
 	return { recovery: existsSync(record.piSession!) ? "session-saved" : "disconnected" };
 }
 
