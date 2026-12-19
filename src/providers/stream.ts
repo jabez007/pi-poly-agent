@@ -16,9 +16,14 @@ export function acpStream(
 	context: TranscriptContext,
 	options: SimpleStreamOptions | undefined,
 	prompt: string,
-	catchUp: { enabled?: boolean; report?: (message: string) => void } = {},
+	catchUp: {
+		enabled?: boolean;
+		report?: (message: string) => void;
+		activity?: (status: string | undefined) => void;
+	} = {},
 ) {
 	const stream = createAssistantMessageEventStream();
+	const reportActivity = catchUp.activity ?? (() => {});
 	const prepared = prepareCatchUp(session, model.provider, context, prompt, catchUp.enabled);
 	const message: AssistantMessage = {
 		role: "assistant",
@@ -103,9 +108,9 @@ export function acpStream(
 						update.content.type === "text"
 					)
 						add(update.content.text, update.sessionUpdate === "agent_thought_chunk");
-					if (update.sessionUpdate === "tool_call") add(`\n[ACP tool: ${update.title}]\n`);
-					if (update.sessionUpdate === "tool_call_update" && update.status)
-						add(`\n[ACP tool ${update.status}]\n`);
+					// Activity must never become an answer, a handoff fact or a catch-up message.
+					if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update")
+						reportActivity(`ACP tool: ${update.status ?? "active"}`);
 				},
 				() => {
 					if (prepared.notice) catchUp.report?.(prepared.notice);
@@ -127,6 +132,7 @@ export function acpStream(
 			stream.push({ type: "error", reason: message.stopReason, error: message });
 		} finally {
 			stream.end();
+			reportActivity(undefined);
 		}
 	})();
 	return stream;

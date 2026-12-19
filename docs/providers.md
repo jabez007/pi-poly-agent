@@ -140,6 +140,8 @@ After any `/tree` navigation, `/handoff-use` and `/memory-save` use the handoff 
 A native ACP runtime cannot rewind its conversation, so Poly closes the live ACP session.
 If the new branch has no saved ACP binding, the next prompt starts a fresh native session, and catch-up, when enabled, sends the new branch's history.
 If the new branch has a saved binding, that native conversation may include turns from the branch you left.
+Poly saves the pending choice in the Pi branch. Reloading or reopening that branch still requires a successful discovery before the next prompt.
+ACP tool activity appears in the status line. Only assistant text contributes to a delegate answer.
 The next prompt is not sent until you run the discovery command with `new` for a fresh native session, or without it to keep the saved conversation.
 If that command fails to start the runtime, prompts stay refused until a later run succeeds.
 Navigating with `/tree` while that command is still starting the runtime stops the start without saving the abandoned session's binding or sending a prompt; run the command again on the new branch.

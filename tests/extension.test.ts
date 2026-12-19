@@ -1771,3 +1771,23 @@ test("ACP tree with only an empty branch summary opens the review editor", async
 	assert.deepEqual(f.saves, []);
 	assert.deepEqual(f.requests, []);
 });
+
+test("a branch choice survives reload until discovery succeeds", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	await f.discover();
+	await f.send("First");
+	const first = f.branch.getLeafId()!;
+	await f.send("Second");
+	await navigate(f, first);
+	await f.reload();
+	const before = f.requests.length;
+	assert.equal(await f.send("On earlier branch"), undefined);
+	assert.equal(f.requests.length, before);
+	f.failNext("session/new");
+	await f.discover("new");
+	await f.reload();
+	assert.equal(await f.send("Still pending"), undefined);
+	await f.discover();
+	await f.reload();
+	assert.equal((await f.send("Chosen session"))?.stopReason, "stop");
+});

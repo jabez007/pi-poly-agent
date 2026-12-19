@@ -163,3 +163,33 @@ test("delegate completion success removes an earlier unreadable outcome file", a
 	assert.equal(readFileSync(f.result, "utf8"), "Answer");
 	assert.ok(!existsSync(f.outcome), "a success removes any earlier outcome file");
 });
+
+test("ACP tool progress never supplies a delegate answer", async (t) => {
+	const f = completionFixture(t);
+	const { acpStream } = await import("../src/providers/stream.ts");
+	const session = {
+		prompt: async (_model: string, text: string, _signal: unknown, send: any) => {
+			send({ update: { sessionUpdate: "tool_call", title: "Read fixture" } });
+			send({ update: { sessionUpdate: "tool_call_update", status: "completed" } });
+			if (text === "retry")
+				send({
+					update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done" } },
+				});
+			return "end_turn";
+		},
+	};
+	for (const text of ["initial", "retry"]) {
+		f.user(text);
+		const message = await acpStream(
+			session as any,
+			{ provider: "claude-acp", id: "mock" } as any,
+			{ messages: [] } as any,
+			undefined,
+			text,
+		).result();
+		f.branch.push({ type: "message", message });
+		await f.settle();
+		if (text === "initial") assert.equal(existsSync(f.result), false);
+	}
+	assert.equal(readFileSync(f.result, "utf8"), "Done");
+});

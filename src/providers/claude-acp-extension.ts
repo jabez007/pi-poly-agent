@@ -145,6 +145,7 @@ function registerAcp(
 	let context: ExtensionContext | undefined;
 	let binding: { sessionId: string; cwd: string } | undefined;
 	// Set after tree navigation while a saved native conversation exists on the new branch.
+	const choiceType = `${bindingType}:pending-choice`;
 	let diverged = false;
 	// Decided while preparing each prompt, then used once by the stream that sends it.
 	let shareHistory = false;
@@ -175,6 +176,7 @@ function registerAcp(
 			return acpStream(session, model, transcript, options, prompt, {
 				enabled,
 				report: (message) => context?.ui.notify(message, "info"),
+				activity: (status) => context?.ui.setStatus?.("poly-acp-tool", status),
 			});
 		},
 	});
@@ -236,8 +238,9 @@ function registerAcp(
 			models = found;
 			if (!models.length) throw new Error("No models discovered");
 			// Only a started session settles the branch choice; a failed start must keep refusing prompts.
-			diverged = false;
 			pi.registerProvider(provider, configure(models));
+			if (diverged) pi.appendEntry(choiceType, false);
+			diverged = false;
 			if (!rememberAcpModels(profile, provider, models))
 				ctx.ui.notify("Models discovered but could not be remembered in this profile.", "warning");
 			return models;
@@ -316,10 +319,11 @@ function registerAcp(
 		context = ctx;
 		session?.close();
 		session = undefined;
-		binding = undefined;
-		for (const entry of ctx.sessionManager.getBranch())
-			if (entry.type === "custom" && entry.customType === bindingType)
-				binding = entry.data as typeof binding;
+		binding = savedBinding(ctx, bindingType);
+		const choice = ctx.sessionManager
+			.getBranch()
+			.findLast((entry) => entry.type === "custom" && entry.customType === choiceType);
+		diverged = choice?.type === "custom" && choice.data === true;
 	});
 	// The native runtime cannot rewind, so the old conversation must not silently continue here.
 	pi.on("session_tree", (event, ctx) => {
@@ -329,6 +333,7 @@ function registerAcp(
 		session = undefined;
 		binding = savedBinding(ctx, bindingType);
 		diverged = !!binding;
+		if (diverged) pi.appendEntry(choiceType, true);
 	});
 	pi.on("session_shutdown", () => session?.close());
 	return { check, session: () => session, start };
