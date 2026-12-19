@@ -88,3 +88,17 @@ Poly checks the terminal and Pi session again before focusing. It never replays 
 
 If no launcher matches, `session-saved` means the path still exists. Check for running agents before [restoring manually](herdr.md#restore-a-pane).
 A disconnected session may have no saved file. Inspect the checkout and verify delivery before starting a new assignment.
+
+## Link assignments and request a review
+
+Add `--parent <id>` to a new delegate to link related work in the same project.
+Use `--review-of <id>` for a new conversation in an answered assignment's checkout.
+The CLI sends only the task you supply. It does not copy the previous answer.
+Both options record the source ID and relationship in `assignment` in the JSON listing.
+The original parent pane remains responsible for the delegate it launched.
+
+In a managed Herdr parent, choose **Delegate a review** on an answer in `/poly-agents`.
+Select a specialist or general agent, choose the model and edit the proposed review request.
+The draft includes the starting revision when available and marks the answer as unverified evidence.
+Remove sensitive content before confirming. The review uses the live checkout, so pause other writers.
+A request to avoid edits cannot enforce read-only access. Check the selected runtime's tools and permissions.

@@ -2126,3 +2126,42 @@ test("poly-agents watch reports a new answer once without exposing text and stop
 	await f.fire("session_shutdown", { reason: "reload" });
 	assert.equal(timers.size, 0);
 });
+
+test("poly-agents review submits only an edited and confirmed draft to the original checkout", async (t) => {
+	const f = await quitFixture(t);
+	const old = process.env.PI_POLY_LAUNCH;
+	process.env.PI_POLY_LAUNCH = String(process.ppid);
+	t.after(() => {
+		if (old === undefined) delete process.env.PI_POLY_LAUNCH;
+		else process.env.PI_POLY_LAUNCH = old;
+	});
+	const source = f.record(
+		{ project: f.root, checkout: join(f.root, "tree"), baseRevision: "a".repeat(40) },
+		true,
+	);
+	const calls: string[][] = [];
+	f.pi.exec = async (_: string, args: string[]) => {
+		calls.push(args);
+		return { code: 0, stdout: source.id };
+	};
+	f.context.modelRegistry = { getAvailable: () => [{ provider: "kimi-coding", id: "fixture" }] };
+	f.context.ui.select = async (_: string, options: string[]) =>
+		options.find((x) => x === "Delegate a review") ?? options[0];
+	let preview = "";
+	f.context.ui.editor = async (_: string, draft: string) => {
+		preview = draft;
+		return "Check behavior only";
+	};
+	const command = f.commands.get("poly-agents");
+	f.setApproval(false);
+	await command.handler("", f.context);
+	assert.equal(calls.length, 0);
+	assert.match(preview, /Finished answer/);
+	assert.match(preview, /a{40}/);
+	f.setApproval(true);
+	await command.handler("", f.context);
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0][calls[0].indexOf("--project") + 1], source.checkout);
+	assert.deepEqual(calls[0].slice(-3), ["--review-of", source.id, "Check behavior only"]);
+	assert.doesNotMatch(JSON.stringify(calls), /Finished answer/);
+});

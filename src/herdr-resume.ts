@@ -431,6 +431,7 @@ export type DelegateRecord = {
 	taskDigest?: string;
 	launchId?: string;
 	previous?: string;
+	assignment?: { id: string; kind: "child" | "review" };
 	project?: string;
 	checkout?: string;
 	baseRevision?: string;
@@ -582,7 +583,21 @@ function readSpecialist(value: NonNullable<DelegateRecord["specialist"]>) {
 	return { name, file, sha256, tools };
 }
 
+function validateParent(record: DelegateRecord) {
+	if (record.assignment === undefined) return;
+	const { id, kind } = record.assignment;
+	if (
+		typeof id !== "string" ||
+		!/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id) ||
+		id === record.id ||
+		!["child", "review"].includes(kind)
+	)
+		throw new Error("Invalid parent assignment");
+	record.assignment = { id, kind };
+}
+
 function validateAssignmentLinks(record: DelegateRecord) {
+	validateParent(record);
 	if (
 		record.baseRevision !== undefined &&
 		(typeof record.baseRevision !== "string" ||

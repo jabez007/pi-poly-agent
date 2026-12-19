@@ -119,6 +119,7 @@ function summary(profile: string, record: DelegateRecord) {
 		role,
 		specialist: record.specialist,
 		previous: record.previous,
+		assignment: record.assignment,
 		baseRevision: record.baseRevision,
 		dirtyAtStart: record.dirtyAtStart,
 		superseded: existsSync(nextAssignmentPath(profile, record)),

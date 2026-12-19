@@ -301,6 +301,7 @@ async function spawnPi(
 
 const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] [--role <label>] "<task>"
 poly delegate --agent <name> [--model <provider/model>] [--worktree <branch>] "<task>"
+Use --parent <id> for a related assignment or --review-of <id> to review an answered assignment in its checkout. Neither flag copies text.
 An agent loads profile instructions. An explicit model overrides the profile preference.
 Creates a new Herdr pane, launches Poly and sends the task after native Pi is idle.
 Targets: openai-codex, kimi-coding, zai, codex-acp, antigravity-acp, claude-acp; their existing policy checks apply.
@@ -385,13 +386,15 @@ function delegateInput(args: string[]) {
 	const role = take("--role");
 	const agent = take("--agent");
 	const digest = take("--agent-digest");
+	const parent = take("--parent");
+	const review = take("--review-of");
 	if (role && !DELEGATE_ROLE.test(role))
 		throw new DelegateError("Supply a short lowercase role label.");
 	if ((!model && !agent) || rest.length !== 1 || !rest[0].trim() || rest[0].startsWith("--"))
 		throw new DelegateError(
 			'Usage: poly delegate --model <provider/model> [--worktree <branch>] [--role <label>] "<task>"',
 		);
-	return { model, branch, role, agent, digest, task: rest[0] };
+	return { model, branch, role, agent, digest, parent, review, task: rest[0] };
 }
 
 async function prepareDelegate(args: string[], profile: string) {
@@ -513,6 +516,7 @@ function newDelegateRecord(
 		| "specialist"
 		| "baseRevision"
 		| "dirtyAtStart"
+		| "assignment"
 	>,
 	ceiling: PermissionLevel,
 ): DelegateRecord {
@@ -539,9 +543,33 @@ function newDelegateRecord(
 	return record;
 }
 
+function relatedTask(
+	profile: string,
+	project: string,
+	input: Pick<ReturnType<typeof delegateInput>, "parent" | "review" | "branch">,
+) {
+	const { parent, review, branch } = input;
+	const id = parent ?? review;
+	if (!id) return { project, checkout: project, assignment: undefined };
+	if (review && [parent, branch].some(Boolean))
+		throw new DelegateError("A review uses the original checkout. Omit --parent and --worktree.");
+	const source = readDelegate(profile, id);
+	if (!source.project || !source.checkout || ![source.checkout, source.project].includes(project))
+		throw new DelegateError("Select the original project or checkout.");
+	if (review && !existsSync(source.resultPath))
+		throw new DelegateError("A review requires a completed answer.");
+	return {
+		project: source.project,
+		checkout: review ? source.checkout : project,
+		assignment: { id, kind: review ? ("review" as const) : ("child" as const) },
+	};
+}
+
 async function startDelegate(args: string[], profile: string, project: string): Promise<void> {
 	const input = await prepareDelegate(args, profile);
-	validateDelegate(input, profile, project);
+	const related = relatedTask(profile, project, input);
+	const checkout = related.checkout;
+	validateDelegate(input, profile, checkout);
 	let ceiling: PermissionLevel;
 	try {
 		const callerProfile = process.env.PI_POLY_PROFILE || process.env.PI_CODING_AGENT_DIR || profile;
@@ -553,13 +581,14 @@ async function startDelegate(args: string[], profile: string, project: string): 
 	} catch (error) {
 		throw new DelegateError((error as Error).message);
 	}
-	const child = await createDelegatePane(project, input.branch);
+	const child = await createDelegatePane(checkout, input.branch);
 	const record = newDelegateRecord(
 		profile,
 		child.pane,
 		{
 			model: input.model,
-			project,
+			project: related.project,
+			assignment: related.assignment,
 			checkout: child.project,
 			...(await checkoutBase(child.project)),
 			branch: input.branch,
@@ -611,7 +640,7 @@ async function followDelegate(args: string[], profile: string) {
 	const next = newDelegateRecord(
 		profile,
 		prior.pane,
-		{ model, project, checkout, branch, role, specialist, ...base },
+		{ model, project, checkout, branch, role, specialist, assignment: prior.assignment, ...base },
 		prior.ceiling!,
 	);
 	Object.assign(next, {
@@ -699,7 +728,7 @@ async function listDelegates(profile: string, args: string[]) {
 	}
 	for (const r of delegates) {
 		console.log(
-			`Delegate ${r.id} | ${r.model} | ${r.pane} | parent ${r.parent || "unknown"} | started ${r.startedAt || "unknown"} | result ${r.result} | ${r.state} | ${r.submission} | ${r.specialist ? r.specialist.name + "@" + r.specialist.sha256.slice(0, 12) : r.role || "unassigned"} | ${r.checkout || "unknown"}${recoveryLabel(r)}`,
+			`Delegate ${r.id} | ${r.model} | ${r.pane} | parent ${r.parent || "unknown"} | started ${r.startedAt || "unknown"} | result ${r.result} | ${r.state} | ${r.submission} | ${r.specialist ? r.specialist.name + "@" + r.specialist.sha256.slice(0, 12) : r.role || "unassigned"} | ${r.checkout || "unknown"}${recoveryLabel(r)}${r.assignment ? " | " + r.assignment.kind + " of " + r.assignment.id : ""}`,
 		);
 	}
 }

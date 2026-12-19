@@ -1169,3 +1169,28 @@ test("delegate changes compares the real checkout to its recorded base offline w
 	assert.match(summary.stdout, /new\\nfile/);
 	assert.doesNotMatch(summary.stdout, /secret contents|private/);
 });
+
+test("review links an answered assignment and uses its checkout without forwarding private text", async (t) => {
+	const f = await delegateFixture(t);
+	const source = fixtureRecord(f.profile, CANCEL_ID, "w2:p1", {
+		project: f.root,
+		checkout: f.checkout,
+	});
+	const run = (...flags: string[]) =>
+		f.run(["--model", "openai-codex/fixture", ...flags, "Inspect changes"]);
+	assert.equal((await run("--review-of", source.id)).code, 1);
+	writeFileSync(source.resultPath, "Private response");
+	assert.equal((await run("--review-of", source.id, "--worktree", "other")).code, 1);
+	assert.deepEqual(f.calls(), []);
+	const review = await run("--review-of", source.id);
+	assert.equal(review.code, 0, review.stderr);
+	assert.equal(f.calls()[0].at(-1), f.checkout);
+	assert.doesNotMatch(JSON.stringify(f.calls()), /Private response/);
+	const child = await run("--parent", review.stdout.trim());
+	assert.equal(child.code, 0, child.stderr);
+	delete f.env.HERDR_SOCKET_PATH;
+	const rows = JSON.parse((await f.run(["list", "--json"])).stdout).delegates;
+	const link = (id: string) => rows.find((r: any) => r.id === id.trim()).assignment;
+	assert.deepEqual(link(review.stdout), { id: source.id, kind: "review" });
+	assert.deepEqual(link(child.stdout), { id: review.stdout.trim(), kind: "child" });
+});

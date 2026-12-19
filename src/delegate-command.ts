@@ -43,10 +43,12 @@ async function chooseTarget(profile: string, ctx: ExtensionContext, agent?: Prof
 	return ctx.ui.select("Delegate to which model?", targets);
 }
 
-async function composeTask(ctx: ExtensionContext, model: string) {
+type Review = { id: string; checkout: string; draft: string };
+
+async function composeTask(ctx: ExtensionContext, model: string, review?: Review) {
 	const reviewed = latestReviewedHandoff(ctx.sessionManager.getBranch());
-	let draft = "";
-	if (reviewed) {
+	let draft = review?.draft ?? "";
+	if (!review && reviewed) {
 		const choice = await ctx.ui.select("Start a task", ["Blank", "Include reviewed handoff"]);
 		if (!choice) return;
 		if (choice === "Include reviewed handoff")
@@ -60,16 +62,24 @@ async function composeTask(ctx: ExtensionContext, model: string) {
 	return task;
 }
 
-async function dispatch(pi: ExtensionAPI, profile: string, ctx: ExtensionContext, role: string) {
+export async function dispatch(
+	pi: ExtensionAPI,
+	profile: string,
+	ctx: ExtensionContext,
+	role: string,
+	review?: Review,
+) {
 	const agent = role ? undefined : await chooseSpecialist(profile, ctx);
 	if (agent === null) return;
 	const model = await chooseTarget(profile, ctx, agent);
 	if (!model) return;
-	const branch = (
-		await ctx.ui.input("New Herdr worktree branch · Leave blank to share this checkout")
-	)?.trim();
+	const branch = review
+		? ""
+		: (
+				await ctx.ui.input("New Herdr worktree branch · Leave blank to share this checkout")
+			)?.trim();
 	if (branch === undefined) return;
-	const task = await composeTask(ctx, model);
+	const task = await composeTask(ctx, model, review);
 	if (!task) return;
 	if (agent) {
 		const text = specialistTask(agent, task, model);
@@ -79,13 +89,17 @@ async function dispatch(pi: ExtensionAPI, profile: string, ctx: ExtensionContext
 		);
 		if (preview !== text && preview !== text.replaceAll("\t", "    ").trim()) return;
 	}
-	await submit(pi, profile, ctx, { role, model, agent, branch, task });
+	await submit(pi, profile, ctx, { role, model, agent, branch, task, review });
 }
 
 function describeTools(agent?: ProfileSpecialist) {
 	return agent?.tools
 		? "Allowed Pi tools: " + agent.tools.join(", ")
 		: "Native tools may run without asking";
+}
+
+function roleName(role: string, agent?: ProfileSpecialist) {
+	return agent?.name || role || "unassigned";
 }
 
 async function submit(
@@ -98,16 +112,25 @@ async function submit(
 		agent,
 		branch,
 		task,
-	}: { role: string; model: string; agent?: ProfileSpecialist; branch: string; task: string },
+		review,
+	}: {
+		review?: Review;
+		role: string;
+		model: string;
+		agent?: ProfileSpecialist;
+		branch: string;
+		task: string;
+	},
 ) {
 	const ceiling = parentPermissionLevel(profile, process.env.HERDR_PANE_ID!, true);
+	const project = review?.checkout ?? ctx.cwd;
 	const destination = branch
 		? `New branch ${branch} from ${ctx.cwd}`
-		: `Shared checkout ${ctx.cwd}`;
+		: `Shared checkout ${project}`;
 	if (
 		!(await ctx.ui.confirm(
 			`Send to ${model}?`,
-			`${destination}\nRole ${agent?.name || role || "unassigned"} · Startup ceiling ${ceiling}\n${describeTools(agent)}. Worktrees do not restrict filesystem access.`,
+			`${destination}\nRole ${roleName(role, agent)} · Startup ceiling ${ceiling}\n${describeTools(agent)}. Worktrees do not restrict filesystem access.`,
 		))
 	)
 		return;
@@ -119,13 +142,14 @@ async function submit(
 		"--profile",
 		profile,
 		"--project",
-		ctx.cwd,
+		project,
 		"--model",
 		model,
 	];
 	if (agent) args.push("--agent", agent.name, "--agent-digest", specialistDigest(agent));
 	if (role) args.push("--role", role);
 	if (branch) args.push("--worktree", branch);
+	if (review) args.push("--review-of", review.id);
 	ctx.ui.notify("Starting delegate in Herdr…", "info");
 	const result = await pi.exec(process.execPath, [...args, task], { timeout: 60000 });
 	const id = result.stdout.trim();
