@@ -1,15 +1,19 @@
 # Use optional orchestration
 
-Poly works without an orchestration package. Install the evaluated optional version through Pi:
+Poly works without an orchestration package. To add scripted workflows, review the package and install the evaluated version through Pi.
+Use the same `--profile /absolute/path/to/profile` for installation and launch if you use a separate profile.
 
 ```bash
 poly pi install npm:pi-subagents@0.90.0
 poly pi list
+```
+
+Before granting [profile trust](pi-ecosystem.md#install-resources), check the installed package and any other executable resources in the profile.
+
+```bash
 poly launch --trust-native-resources
 ```
 
-Review the package before granting executable resource trust.
-Use the same `--profile /absolute/path/to/profile` for installation and launch if you use a separate profile.
 The package is not a Poly production dependency.
 Use `/subagents-doctor` and `/subagents-guide` inside Pi.
 Version 0.90.0 uses `subagents_enable` to activate delegation tools. The later main-branch README documents a different schema.
@@ -34,8 +38,9 @@ Without the fleet command, Poly skips the request.
 
 ## Run a read-only Codex specialist
 
-Sign in through native `codex login` and verify the model through Poly's `/poly-codex-discover` and `/model`.
-In the selected profile's `poly.json`, enable Codex and the separate noninteractive entry point:
+Sign in with `codex login` in your shell.
+To authorize fresh read-only Codex tasks without interactive approvals, enable both settings in the selected profile's `poly.json`.
+Merge these fields into the existing file.
 
 ```json
 {
@@ -45,13 +50,14 @@ In the selected profile's `poly.json`, enable Codex and the separate noninteract
 }
 ```
 
-Keep your other existing settings. Old profiles default `execution.codexReadOnly` to false.
+In Pi, run `/reload`, then `/poly-codex-discover`. Check `/model` for an available ID.
+If `execution.codexReadOnly` is absent, it defaults to `false`.
 If Codex is disabled, the command reports `Codex ACP is off; enable codex in poly.json.`
-The opt-in authorizes fresh read-only Codex tasks without interactive approvals. It enables no writer or other runtime.
+This setting enables no writer or other runtime.
 Poly retains activation, executable, native login, and billing environment checks.
 It does not change native account configuration or verify subscription entitlement.
 
-Save this specialist in `<profile>/agents/poly-codex.md`:
+For pi-subagents, save the following specialist in `<profile>/agents/poly-codex.md`. Its `runner` field makes it a package role, so `poly delegate --agent` will refuse it.
 
 ```yaml
 ---
@@ -81,6 +87,8 @@ Every ACP approval request receives denial. A denied request fails the command e
 If the runtime reports a wider startup mode, Poly refuses to send the task. A wider final mode also prevents a successful result.
 
 ## Use the command independently
+
+For direct shell use, enable [both Codex settings](#run-a-read-only-codex-specialist) and replace the sample model ID with a discovered ID. You can skip the package and role file.
 
 ```bash
 poly exec --model codex-acp/gpt-6.2-sol < task.txt

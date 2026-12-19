@@ -10,14 +10,15 @@
 | `claude-bridge`   | Opt-in `pi-claude-bridge`                       | Native Claude Code/SDK authentication                         |
 | `antigravity-acp` | Official `agy acp`                              | Cached native Google login                                    |
 
-Use Pi's `/login` for native providers.
+For Pi-managed logins, use `/login`. Set `kimiApiKey` or `zaiCodingPlan` to `true` only if you intend to use the corresponding coding-plan key.
 Use `/model` to select a model.
 For a model listed by both providers, choose `openai-codex/<id>` for Pi's loop or `codex-acp/<id>` for Codex's loop.
 Poly does not substitute another provider after a failure.
 
 ## Configure the native runtimes
 
-Edit `poly.json` in your profile, `~/.poly/agent/poly.json` by default:
+Start with the `poly.json` that `poly bootstrap` creates in your profile, normally `~/.poly/agent/poly.json`.
+This example leaves the optional runtimes off. Merge only the changes you need.
 
 ```json
 {
@@ -41,15 +42,20 @@ Poly does not check executable checksums or review revisions.
 
 On Linux x64, the bundled Codex platform package occupies about 429 MiB, and npm installs it even when Codex ACP is disabled.
 
-Run `codex login` yourself before Codex discovery.
-Run `claude auth login` yourself before Claude discovery.
-Run `agy` yourself and sign in before Gemini discovery.
-Poly's live Gemini checks used official `agy` 1.5.21.
-Its ACP session offered `default`, `accept-edits`, `auto` and `plan`.
-A runtime whose ACP session does not offer `auto` cannot start Gemini delegates.
-When that mode is missing, Poly reports:
+### Sign in and discover models
 
-> ACP session initialization failed. Check the executable, native login and requested mode "auto".
+Sign in from your shell. Enable the agent in `poly.json`, then run `/reload` and its discovery command inside Pi.
+
+| Agent       | Shell               | Profile setting                                  | Pi                      |
+| ----------- | ------------------- | ------------------------------------------------ | ----------------------- |
+| Codex       | `codex login`       | `codex.enabled`                                  | `/poly-codex-discover`  |
+| Claude Code | `claude auth login` | `claude.enabled` with `claude.mode` set to `acp` | `/poly-claude-discover` |
+| Gemini      | `agy`, then sign in | `google.enabled`                                 | `/poly-google-discover` |
+
+Use `/model` to select a discovered model. If you still see a placeholder, press Tab to switch from scoped to all models.
+Poly saves model IDs and names by provider in the profile's `acp-models.json`.
+After discovery you can select a remembered model without starting the agent.
+Your next input starts or restores its session without a separate startup confirmation.
 
 The [Antigravity ACP documentation](https://antigravity.google/docs/ide/extensions/acp/) describes reuse of cached native credentials.
 Poly does not start client-side login, Console login or provider-routing methods for these adapters.
@@ -58,46 +64,63 @@ Codex ACP requires the adapter's `auth.status` capability.
 Only an `authenticated` status permits a session.
 An initial `unknown` status gets up to five seconds to finish loading before Poly refuses startup.
 
-Run `/poly-claude-discover` to discover Claude models after enabling Claude ACP.
-Run `/poly-google-discover` to discover Gemini models after enabling `google`.
-Run `/poly-codex-discover` to discover Codex models after enabling `codex`.
-If `/model` still shows the placeholder after Claude, Codex or Gemini discovery, press Tab to switch from scoped to all models and select a discovered model without relaunching.
-Successful discovery remembers only model IDs and names in the profile's `acp-models.json`, keyed by provider.
-Enabled ACP providers register remembered models for `/model` at launch without starting a runtime.
-Enabled Claude ACP, Codex ACP and Gemini start or restore on their next input without startup confirmation.
-Claude ACP, Codex ACP and Gemini accept generated input and `poly delegate` targets as well as interactive prompts.
-If ACP is called without a fresh input, after consuming it or after a session or model change clears it, Poly reports "No new prompt is available to send to this runtime."
+### Startup modes and recovery
+
+ACP tool activity appears in the status line. Only assistant text contributes to a delegate answer.
+The native runtime controls reasoning effort. Pi's thinking selector does not change it.
+
+Claude ACP, Codex ACP, and Gemini accept interactive or generated prompts. You can also select them as `poly delegate` targets.
+Poly consumes each prompt once. Switching models or sessions clears pending input.
+If you see "No new prompt is available to send to this runtime", check the selected model before entering a new prompt.
+
 Interactive Codex starts in `read-only`.
 Launcher-owned Codex ACP children start in `workspace-write` for an `auto` or `full` parent ceiling, and `read-only` for `ask` or `edits`.
 Both modes send approval requests to the shared single-use permission UI.
 Poly uses the configured `codex` executable through `CODEX_PATH`, rather than the adapter's bundled fallback executable.
+
 Interactive Gemini uses `default`.
 Launcher-owned Gemini delegates use `auto` for an `auto` or `full` parent ceiling, `accept-edits` for `edits`, and `default` for `ask`.
-The ACP runtime must offer the selected mode or startup is refused.
+The Gemini runtime must offer the requested mode or startup fails. For example, a child with an `auto` ceiling needs the `auto` mode.
+The live check with `agy` 1.5.21 offered `default`, `accept-edits`, `auto`, and `plan`.
 Antigravity's [auto mode documentation](https://antigravity.google/docs/cli/headless#permissions-in-headless-mode) describes workspace edits and safe commands as automatic, with approval for outside-workspace writes and risky or irreversible actions.
 Gemini's `auto` can run network commands without Codex's `workspace-write` approval, as shown by the [live delegate checks](herdr.md#hand-a-task-to-another-model).
 Native permission settings determine which actions ask.
 Poly forwards the requests that `agy` emits.
+
 If your remembered selection is absent from discovery, Poly registers the new list and asks you to choose again with `/model` without sending the prompt.
 The discovery commands remain available, including their `new` argument for explicitly starting a fresh session.
 If `session/load` fails or is unavailable, Poly reports the relevant discovery command with `new`.
 Pi history and saved handoffs remain available.
 
-ACP catch-up adds earlier turns in the current Pi branch to your prompt for Claude, Codex, Gemini or a configured agent.
-`context.catchUp` decides when it runs:
+## Choose what to share with an ACP agent
 
-- `"ask"`, the default for new profiles and for profiles without `context.catchUp`, asks before the first prompt to each runtime on a branch that already has turns, even if that runtime saw them already. Poly records the answer for that runtime on that branch and does not ask again there. Closing the dialog records No. Without a UI, Poly can't ask. It applies a choice already recorded for that runtime on the branch, and otherwise sends only your text and records nothing.
-- `true` sends catch-up to every ACP runtime without asking.
-- `false` never sends it.
+Catch-up adds selected earlier turns from the current Pi branch to your prompt.
+The `context.catchUp` setting applies to Claude ACP, Codex ACP, Gemini, and profile-configured ACP agents.
 
-Profiles created from v0.8.0 through v0.18.0 have `"catchUp": true` in `poly.json`; change it to `"ask"` to choose for each runtime.
-An older profile without the setting sent catch-up before v0.18.1 and now asks.
+| Setting           | What Poly sends                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `"ask"` (default) | Poly asks once per runtime on a branch when the prompt follows earlier turns. Closing the dialog records **No**. |
+| `true`            | Poly includes eligible history for every ACP runtime without asking.                                             |
+| `false`           | Poly omits earlier turns for every ACP runtime.                                                                  |
+
+With `"ask"`, Poly uses the most recent choice for the selected runtime on the current branch.
+If no UI is available and no choice is recorded, Poly sends only the new prompt and records nothing.
+A recorded choice also applies without a UI, but a required preview needs the interactive Pi TUI.
+
+Profiles created from v0.8.0 through v0.18.0 defaulted to `"catchUp": true`.
+Upgrades preserve explicit settings. Set `context.catchUp` to `"ask"` to choose for each runtime.
+
 With `"ask"`, `/poly-catch-up` shows the choice for the current runtime, and `/poly-catch-up on` or `/poly-catch-up off` changes it.
-Use `/poly-catch-up review` to include eligible history and preview the complete outgoing text on every turn.
+With that same setting, `/poly-catch-up review` includes eligible history and previews the complete outgoing text on every turn.
+If you set `context.catchUp` to `true` or `false`, the command reports the profile setting and cannot override it.
+Poly also previews [expanded interactive skills and templates](pi-ecosystem.md#use-a-personal-or-team-collection) even with catch-up off.
 Submit the preview unchanged to approve. Pi displays tabs as spaces, normalizes line endings and trims outer whitespace on submit.
 Poly accepts that rendering and sends the original text. Other edits, pressing Escape or running without a Pi TUI cancel delivery.
 Pi may still keep the canceled turn in local history. Check the next preview or switch catch-up off before continuing.
 A choice does not erase what a native runtime already received.
+
+### What the history includes
+
 The labelled history block is limited to 16,000 UTF-8 bytes, including labels and omission counts.
 It includes user and assistant text and tool-call names.
 It excludes system prompts, thinking, images, tool output bodies and Poly custom entries.
@@ -107,26 +130,30 @@ The block reports how many earlier turns were omitted.
 Your submitted text follows unchanged and is never shortened for history.
 A new ACP session receives selected context from the whole branch.
 A restored or already-used session receives only turns after that provider's last non-error assistant message.
-`/handoff`, `/handoff-use` and `/memory-save` remain available for curated context.
 
-Manual ACP `/compact` requires MemPalace and a complete turn.
-If no reviewed handoff covers everything being replaced that Pi sends to the model, Poly opens the handoff editor during the command.
-The draft contains your last request, the last two assistant replies marked unverified and the previous handoff's completed work, decisions, questions, files and facts.
-Edit the draft before keeping it.
-The editor uses the same sensitive-content confirmation as `/handoff`.
-A current handoff skips the editor.
-After the checkpoint confirmation and successful MemPalace save, Poly records a newly reviewed handoff immediately before Pi's compaction entry.
-Canceling the editor or either confirmation appends nothing and saves nothing.
-Poly uses the reviewed Markdown as the compaction summary without prompting the runtime.
-Other unmet requirements retain the ACP requirements message without opening the editor.
-It names an interactive manual `/compact`, a complete turn and enabled MemPalace.
-Canceling the editor or either confirmation adds no Poly notice.
-An invalid edit shows only Poly's "Checkpoint refused" notice.
-A failed save reports that the MemPalace checkpoint could not be saved and nothing was compacted.
-Pi also shows "Compaction cancelled" whenever the hook cancels manual compaction.
-Split-turn ACP compaction remains refused.
-Compaction shortens Pi's local history and catch-up context; the native ACP session keeps its own context.
-Native Pi models keep Pi's summarizer, and the Claude bridge remains refused.
+### Send a handoff you reviewed
+
+1. Run `/handoff` to edit and confirm a summary. Pi keeps it in the current branch.
+2. Switch models with `/model`. To send just the summary to an ACP agent, turn off catch-up for that destination first.
+3. Run `/handoff-use` to put the summary in the editor. Check the text before you submit it.
+
+A handoff works without MemPalace. If you enable memory, `/memory-save` asks before saving the handoff in the [selected wing](#choose-a-mempalace-wing).
+
+## Compact Pi history
+
+Run `/compact` in the Pi TUI after a complete turn. Poly requires enabled MemPalace and a confirmed checkpoint.
+Pi retains its own summarizer for native models. The Claude bridge does not support compaction.
+
+For an ACP agent, Poly uses a reviewed handoff as the summary. The agent receives no summary request and keeps its own context.
+
+1. Poly checks for a reviewed handoff on this branch that covers the turns to replace and matches the selected wing. If none qualifies, the handoff editor opens. The draft includes the last request, two recent replies marked unverified, and sections from the previous handoff.
+2. If the editor opens, review the draft and confirm it contains no sensitive information.
+3. Check the destination wing and confirm the MemPalace checkpoint. After a successful save, Poly adds any newly reviewed handoff immediately before Pi's compaction entry.
+
+Canceling the editor or either confirmation saves nothing. Pi displays "Compaction cancelled".
+If Poly refuses an edit or cannot save the checkpoint, it explains why and leaves the history intact.
+
+## Switch conversation branches
 
 ACP `/tree` navigation with a summary uses a covering handoff from the portion being left, after the common ancestor.
 Otherwise it opens the same handoff editor on the branch you are leaving.
@@ -140,19 +167,20 @@ Metadata-only navigation needs no review.
 Native Pi models keep Pi's branch summarizer.
 The Claude bridge refuses summarized navigation; it can navigate without a summary.
 
-After any `/tree` navigation, `/handoff-use` and `/memory-save` use the handoff saved on the new branch, and a prompt accepted before navigation is discarded.
-A native ACP runtime cannot rewind its conversation, so Poly closes the live ACP session.
-If the new branch has no saved ACP binding, the next prompt starts a fresh native session, and catch-up, when enabled, sends the new branch's history.
-If the new branch has a saved binding, that native conversation may include turns from the branch you left.
-Poly saves the pending choice in the Pi branch. Reloading or reopening that branch still requires a successful discovery before the next prompt.
-ACP tool activity appears in the status line. Only assistant text contributes to a delegate answer.
-The next prompt is not sent until you run the discovery command with `new` for a fresh native session, or without it to keep the saved conversation.
-If that command fails to start the runtime, prompts stay refused until a later run succeeds.
-Navigating with `/tree` while that command is still starting the runtime stops the start without saving the abandoned session's binding or sending a prompt; run the command again on the new branch.
+After `/tree` navigation, `/handoff-use` and `/memory-save` use the handoff on the selected branch.
+Poly discards pending input and closes the live ACP connection. Changing Pi branches cannot rewind an external conversation.
 
-The Pi thinking selector is not mapped to ACP reasoning effort; the native runtime keeps its own reasoning configuration.
+- **No saved binding.** The next prompt starts a fresh native session. Catch-up can include history from the new branch.
+- **Saved binding.** The native conversation may contain turns from the branch you left. Run the runtime's discovery command with `new` for a fresh session, or without `new` to keep that conversation.
+
+Poly records a pending choice on the branch. If discovery fails, reloading or reopening the branch still requires a successful discovery before prompting.
+If you switch branches during discovery, Poly cancels startup without saving the abandoned binding or sending a prompt. Run discovery again on the new branch.
 
 ## Choose a MemPalace wing
+
+With `memory.enabled` set to `true`, Poly searches an existing MemPalace installation at session start and when you select a model.
+Use `/memory-recall` with an optional query to search again. `/memory-show` previews the retrieved text.
+`/handoff-use` prefers the branch's reviewed handoff and uses recalled text only when no handoff is available.
 
 Run `/memory-project` to see the checkpoint wing, additional read wings, hashed ID and repository name.
 The preview works with memory disabled and makes no MemPalace requests.
@@ -181,7 +209,7 @@ Merge this `memory` section into the profile's `poly.json`.
 An explicit mapping takes precedence over `identity`.
 Use a lowercase letter followed by up to 100 lowercase letters, digits or underscores for a mapped name.
 With `readHashed` enabled, only this project also searches its old hashed wing.
-In contrast, every project using the profile searches `sharedWings`.
+Every project using the profile also searches `sharedWings`.
 New saves go to the selected wing. Poly never copies or deletes old records.
 After `/reload`, check `/memory-project` and review `/handoff` again before saving to a different wing.
 
@@ -246,7 +274,7 @@ Poly sends no tool or system-prompt override.
 Session creation and restoration send only the `_meta` option that disables bypass availability.
 Interactive Claude ACP selects `default` before prompting on a newly opened or restored session.
 Launcher-owned Claude ACP delegates use the [parent ceiling](herdr.md#hand-a-task-to-another-model): `default` for `ask`, `acceptEdits` for `edits`, and `auto` then `acceptEdits` for `auto` or `full`.
-Startup refuses if neither mode is offered.
+For an `auto` or `full` ceiling, startup fails if neither `auto` nor `acceptEdits` is available.
 The adapter can also replace `auto` with `acceptEdits` for an unsupported model.
 Poly records native mode updates, and `/poly-claude-mode` shows the current mode.
 `/poly-claude-mode` lets you select any mode that session offers while it is idle.

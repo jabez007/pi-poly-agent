@@ -6,16 +6,19 @@ Install the package with the [optional orchestration guide](optional-orchestrati
 
 ## Configure only the roles you need
 
-From a checkout, copy the example roles into the default Poly profile:
+Review the [example roles](../examples/orchestration/agents) before installing them.
+The worker grants file and shell tools. The other roles omit mutation tools and child extensions.
+From a checkout, copy the files into your selected profile. If you normally pass `--profile`, replace the first line with the path to that profile.
+These commands skip files that already exist.
 
 ```bash
-mkdir -p "$HOME/.poly/agent/agents"
-cp examples/orchestration/agents/*.md "$HOME/.poly/agent/agents/"
+profile="${PI_POLY_PROFILE:-$HOME/.poly/agent}"
+mkdir -p "$profile/agents"
+cp -n examples/orchestration/agents/*.md "$profile/agents/"
 ```
 
-For another profile or an npm installation, use its absolute profile and installed `examples/orchestration/agents` paths instead.
-The example files ship in the Poly package and do not activate until copied or explicitly referenced.
-Read them before loading them. The worker grants file and shell tools for an approved writing task. The other roles omit mutation tools and child extensions.
+For an npm installation, use the installed package's `examples/orchestration/agents` directory.
+Check for same-name roles before running a workflow. These examples use package-specific fields and require pi-subagents.
 Run `/reload` after configuration.
 
 Roles inherit the parent's available native Pi model by default.

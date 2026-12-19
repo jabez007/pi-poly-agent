@@ -1,6 +1,10 @@
 # Specialist definitions
 
-A specialist is a Markdown file with YAML frontmatter and a nonempty body. Use the same simple fields as [pi-subagents](optional-orchestration.md). The body describes the work. Keep account details, credentials and private repository data out of the definition.
+A specialist gives an agent a role and instructions for a task. Poly reads one Markdown file per role from your profile.
+You can use a specialist in a Herdr pane without installing pi-subagents.
+
+Create `~/.poly/agent/agents/` if needed and save the example as `auditor.md` there. Choose an unused name if you already have an auditor.
+The YAML header identifies the role. The Markdown body must contain instructions.
 
 ```markdown
 ---
@@ -11,7 +15,9 @@ description: Check a change against its acceptance criteria
 Cite evidence for each finding and identify any missing checks.
 ```
 
-Use a lowercase ASCII letter followed by letters, digits or hyphens for the name, up to 64 characters. Keep the description on one line and the file within 64 KiB.
+Keep account details, credentials, and private project data out of the definition.
+Start the name with a lowercase ASCII letter. Use only lowercase ASCII letters, digits, and hyphens, up to 64 characters.
+Keep the description on one line and the file within 64 KiB.
 An optional `model` is a preferred `provider/model`. An optional `tools` line is a comma-separated list of distinct literal tool names.
 Poly recognizes package-specific requirements such as `runner`, `extensions` and `systemPromptMode` for inspection. Leave their execution to pi-subagents. Unknown fields fail validation.
 
@@ -21,7 +27,7 @@ Put regular `.md` files directly in `<profile>/agents/`, normally `~/.poly/agent
 Poly uses the frontmatter name. Duplicate names disable every conflicting definition. A broken file does not hide unrelated specialists.
 Poly skips chain files and subdirectories. It rejects links and reads no project agents. An empty or absent directory is fine.
 
-The active profile's `settings.json` can supply a model through [Pi subagent overrides](reference-workflows.md#configure-only-the-roles-you-need). This overrides the file's preference. Keep other overrides with the package runner that implements them.
+The active profile's `settings.json` can supply a model through [Pi subagent overrides](reference-workflows.md#configure-only-the-roles-you-need). This overrides the file's preference. Any override field besides `model` makes that specialist package-only, even if the Markdown file is portable.
 
 ## Inspect a profile
 
@@ -41,17 +47,27 @@ In Pi use `/poly-specialists` or `/poly-specialists auditor` for a preview. Edit
 Run `/poly-delegate` in a managed Herdr parent pane. Choose **General purpose** or a specialist. The model picker puts an available preference first. Check the combined assignment and submit the preview unchanged, then confirm the destination.
 A changed definition or model preference between preview and dispatch cancels submission. Inspect the profile before retrying.
 
+Run the CLI command inside Herdr with an available model. The CLI uses the definition without an interactive preview.
+
 ```bash
 poly delegate --agent auditor --model kimi-coding/kimi-for-coding "Check the proposed change."
 ```
 
-The CLI uses the definition without an interactive preview. An explicit model overrides the profile preference, then the file preference. Without any of these, the CLI requires `--model`.
+An explicit model overrides the profile preference, then the file preference. Without any of these, the CLI requires `--model`.
 The instructions and assignment travel as one user prompt, up to 64 KiB combined. The destination keeps its own system instructions and permissions. Review sensitive content before sending. Local processes can see task arguments.
 Use `--role` or `/poly-delegate reviewer` for a label alone. Labels never load files.
 
 ## Tool limits
 
-Add `tools: read, grep, find, ls` to the frontmatter to allow only those Pi tools. Poly accepts literal built-in names. Each allowed tool still requires interactive approval.
+Choose a target that can enforce the specialist's requirements.
+
+| Definition                                                 | Where it can run                                                                                             |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `name`, `description`, body, and optional `model`          | Any [supported delegate target](herdr.md#check-startup-permissions), including Gemini via `antigravity-acp`. |
+| A required `tools` list of built-in Pi tools               | Native `openai-codex`, `kimi-coding`, or `zai`.                                                              |
+| Package-specific settings such as `runner` or `extensions` | Use [pi-subagents](optional-orchestration.md) and check the package's own requirements.                      |
+
+Add `tools: read, grep, find, ls` to the frontmatter to allow only those Pi tools. The supported names are `read`, `grep`, `ls`, `find`, `write`, `edit`, `bash`, and `powershell`. The child must expose exactly the requested tools. Each allowed tool still requires interactive approval.
 Poly filters the model picker and rejects incompatible CLI requests before creating a pane. ACP owns its tools, so an ACP target can receive a portable specialist without a `tools` declaration. A read-only instruction alone cannot enforce read-only access.
 
 Managed launches use Pi's tool selection and disable MCP for restricted tasks. Poly checks the child model and active tools before submitting the task and blocks out-of-list calls. Herdr restore carries the tool list forward.

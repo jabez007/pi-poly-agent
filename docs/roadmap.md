@@ -1,5 +1,32 @@
 # Roadmap
 
+## v0.19.0
+
+### Supervise work from Pi
+
+Run [`/poly-delegate`](herdr.md#hand-a-task-to-another-model) in Herdr to send a task to another model.
+You can include a reviewed handoff or select a [specialist from your profile](specialists.md).
+Specialists can carry instructions across runtimes. Roles that require specific Pi tools need a native Pi target.
+
+Open [`/poly-agents`](herdr.md#inspect-and-focus-agents) to find blocked panes, inspect Git changes, and bring an answer into the editor.
+Watch mode reports changes while you work. If pi-subagents is installed, Poly also shows [active children in this Pi session](optional-orchestration.md#inspect-active-children-from-poly).
+
+- [Send a follow-up](herdr.md#follow-up-in-the-same-conversation) in the original session. Each assignment retains its own answer.
+- [Request a review](delegation-lifecycle.md#link-assignments-and-request-a-review) in a separate conversation that uses the writer's checkout.
+- [Check delivery and recover a conversation](delegation-lifecycle.md#find-an-interrupted-assignment) after a restart. Restoring a pane does not repeat the task.
+
+### Check usage and control shared context
+
+[`/poly-status`](runtime-capabilities.md#inspect-the-active-runtime) and the [optional footer](pi-ecosystem.md#use-the-poly-footer-and-clarification-tool) show permissions and usage when available.
+Pi models can ask for clarification through `poly_ask`.
+With `context.catchUp` set to `"ask"`, [`/poly-catch-up review`](providers.md#choose-what-to-share-with-an-acp-agent) previews outgoing ACP prompts.
+Poly also previews interactive skill and template expansions before sending them to ACP.
+
+MemPalace remains optional. Use [`/memory-project`](providers.md#choose-a-mempalace-wing) to preview repository names or map a project to an existing wing.
+Existing profiles keep their hashed wing names unless you change the memory settings.
+
+See the [Herdr supervision checks](#herdr-supervision-checks) for the Codex, Claude Code, and Kimi runs.
+
 ## v0.18.1
 
 A delegated turn that ends without an answer, through an error, cancellation, a length or turn limit, a refusal or an empty reply, now writes `outcome.json` beside the record.
@@ -56,9 +83,14 @@ These are individual qualification results, not a claim of complete coverage.
 | Parent quit cleanup    | Herdr 0.9.5, Pi 1.7.0, native Kimi `k3`                                | `/quit` closed a child waiting for Pi tool approval and retained its record; closing the parent pane left the second child running.                                                                                                                                                         |
 | Git review extension   | `pi-git-diff` 0.1.1, Pi 1.7.0                                          | The extension loaded without a Poly command clash. See [review changes](herdr.md#review-changes).                                                                                                                                                                                           |
 
+A separate Kimi TUI check in a disposable Herdr session covered the optional footer and `poly_ask`.
+Pi requested tool approval, Herdr reported a blocked pane during the question, and Kimi received the selected answer.
+The [fleet integration test](https://github.com/jabez007/pi-poly-agent/blob/a4f28da/tests/subagents.test.ts) used the published pi-subagents 0.90.0 package and a local child process.
+The memory checks used linked Git worktrees and a simulated MemPalace service.
+
 ## Qualification still pending
 
-The automated suite uses fake agents, fake Herdr and local protocol fixtures.
+The automated suite combines Pi sessions and published packages with simulated agents, Herdr responses, and local protocol fixtures.
 The v0.16.0 summary checks used Pi's session API with real models, not keyboard-driven TUI navigation.
 They used owned synthetic history in addition to two real prompts to reach the compaction threshold.
 This release has no new live Z.AI or Claude bridge check.
@@ -82,7 +114,8 @@ The ACP runs used native logins with Codex CLI 0.179.0 and Claude Code 2.1.348. 
 5. The reviewer reported the expected behavior. A second review reproduced the exact return statement without receiving it in the request. The implementation file remained unchanged.
 
 To repeat the check with your own [specialists](specialists.md), select a disposable Git repository with a committed fixture.
-Choose available models for the writer and reviewer. Inspect the checkout before giving another agent access.
+Run the commands in a Herdr shell. The examples assume your profile defines `implementer` and `auditor` with available model preferences.
+If a role has no model preference, pass `--model` with the provider and model ID. Inspect the checkout before giving another agent access.
 
 ```bash
 writer=$(poly delegate --agent implementer --worktree feature/clamp "Implement numeric clamp in clamp.mjs. Do not commit.")

@@ -64,12 +64,13 @@ ACP catch-up prepends a bounded selection of earlier user and assistant text and
 With the default `context.catchUp: "ask"`, Poly asks before the first prompt to each runtime that follows earlier turns, so a new destination receives earlier text only after you agree.
 It excludes system prompts, thinking, images and tool output bodies.
 Pi converts `!` commands and their output, and extension conversation messages, into user text, so catch-up includes them; Pi excludes `!!` commands.
-For ACP, set `context.catchUp` to `false` to omit earlier turns, or use `/poly-catch-up off` for the current runtime.
+Set `context.catchUp` to `false` to omit earlier turns for all ACP agents. With `"ask"`, use `/poly-catch-up off` for just the current runtime and branch.
 With the default policy, `/poly-catch-up review` previews each outgoing ACP prompt including eligible history.
 Review also applies to expanded interactive Pi skills and templates even with catch-up off.
 The preview covers the text Poly sends. Native agents may read their own settings, instructions and session history.
 Canceling delivery does not remove local Pi history.
-Profiles created before v0.18.1 keep `"catchUp": true` until you change it.
+Profiles with an explicit `context.catchUp` value keep it after upgrade. A missing setting defaults to `"ask"`.
+Check [what goes to the agent](providers.md#choose-what-to-share-with-an-acp-agent) before switching runtimes.
 Remembered model listing does not start a runtime.
 Enabled Claude ACP, Codex ACP and Gemini accept generated input and start without startup confirmation.
 Interactive Codex starts in `read-only`.
@@ -87,7 +88,7 @@ Generated handoffs only populate the editor.
 Automatic compaction, retries and cache warming remain disabled in the managed profile.
 Manual compaction for native Pi models requires a confirmed MemPalace checkpoint.
 Manual ACP compaction requires an interactive request, a complete turn and enabled MemPalace.
-A covering handoff skips review; otherwise Poly opens the handoff editor within `/compact`.
+A covering handoff for the current memory wing skips review. Otherwise Poly opens the handoff editor within `/compact`.
 The draft contains the last request, two assistant replies marked unverified and the previous handoff's sections.
 Edit it before keeping it and confirming its sensitive content.
 Only after checkpoint confirmation and a successful save does Poly append a new handoff and supply the compaction summary.
@@ -121,7 +122,7 @@ Terminal automation outside Pi can look like interactive input; [Herdr helper se
 ## Removed execution guarantees
 
 Poly has no worker runtime, worker tools, sandbox or review gate.
-`poly delegate` starts an ordinary child Poly session through Herdr, with native Pi tools and your user permissions.
+`poly delegate` starts a Poly session in Herdr under your user account. A Pi model uses Pi tools. An ACP agent controls its own tools.
 There is no Bubblewrap execution path.
 Native runtimes and Pi tools act in the selected project with your user permissions.
 Herdr does not replace the removed sandbox or reviewed-integration gate.
@@ -139,15 +140,17 @@ Provider-private execution state is not a shared-memory artifact.
 
 ## Herdr delegation
 
-Only `poly delegate` sends terminal input, and only to the new pane it created.
+Poly sends an initial assignment only to a pane it creates.
+A [follow-up](herdr.md#follow-up-in-the-same-conversation) can send another task to that same idle session from the original parent pane.
+Poly verifies ownership, the latest confirmed answer, and the parent's permission level. Check for an unsent draft in the child editor before sending.
 The state reporter sends no terminal input.
 Delegation targets are `openai-codex`, `codex-acp`, `claude-acp`, `antigravity-acp`, `kimi-coding` and `zai`, with activation and coding-plan policy checks.
 The Claude bridge is refused as a target.
 Native targets are accepted at every parent level and start at `ask` because Poly requires approval for each Pi tool call.
-Someone must approve those calls in the child pane before a native delegate can finish.
+Approve any requested Pi tools in the child pane. A text-only response needs no tool approval.
 ACP targets use the [parent ceiling mappings](herdr.md#hand-a-task-to-another-model).
 The ceiling is fixed at creation and does not constrain later mode choices by a person in the child pane.
-A missing pane state file gives an outside caller `full`; unsafe or malformed state is refused.
+If the pane state file is missing, an outside caller gets `full`. A managed Poly parent with missing state cannot delegate. Poly rejects unsafe or malformed state.
 Pane state and delegate ceilings are local policy, not an operating-system sandbox.
 A delegated child cannot use this command to start more children while its delegate-result environment marker is present.
 That marker is a recursion guard, not an operating-system sandbox.
@@ -158,7 +161,8 @@ Both the Poly and Herdr commands can expose task arguments to local process insp
 Launch arguments are shell-quoted for `herdr pane run`.
 No task is submitted while startup reports blocked.
 `poly delegate list` reads validated records and queries Herdr state without sending input.
-`poly delegate cancel` checks the recorded pane still runs `pi` or `poly`, then sends `pane close` to Herdr.
+`poly delegate cancel` checks the server binding and confirms that the recorded pane still runs `pi` or `poly` before asking Herdr to close it.
+For new records, Poly also verifies the original delegate process and checks the terminal and session identities when available.
 It preserves records, results and worktrees, and does nothing when an answer file already exists.
 On Pi quit, Poly attempts to cancel unfinished delegates belonging to this pane and started after this process began.
 It applies the same validated-record and current `pi`/`poly` identity checks as explicit cancellation.

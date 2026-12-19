@@ -1,10 +1,17 @@
 # Pi Poly Agent
 
-Pi Poly Agent is a terminal-native, multi-runtime coding environment built on [Pi](https://github.com/earendil-works/pi).
-Use native Codex, Kimi and Z.AI, plus opt-in Codex, Claude Code, Gemini and profile-configured local ACP agents.
-Pi owns the TUI, sessions and native packages. Poly adds runtime selection, authentication guards, native session bindings and reviewed context handoffs.
+Pi Poly Agent lets you switch between coding agents in one [Pi](https://github.com/earendil-works/pi) terminal session.
+You can run a model with Pi's tools or connect to Codex, Claude Code, or Gemini through the Agent Client Protocol (ACP).
+Each ACP agent uses its own login, tools, permissions, and session. With the default settings, Poly asks before sharing earlier turns from your Pi conversation.
 
-Use Node >=22.19, then run:
+For parallel work, [Herdr](docs/herdr.md) gives each delegate a terminal pane and, optionally, a Git worktree.
+From Pi, you can see who needs input, inspect changes, and ask a second agent to review the same checkout.
+
+## Start a Pi session
+
+Use Node.js 22.19.0 or later. If you already use Poly, check the [upgrade instructions](docs/troubleshooting.md#upgrade-an-existing-poly-profile) first.
+
+Run these commands in the project you want to work on.
 
 ```bash
 npm install --global --ignore-scripts @jabez007/pi-poly-agent
@@ -13,44 +20,61 @@ poly doctor
 poly launch
 ```
 
-Poly keeps its Pi profile, with logins, settings and sessions, in `~/.poly/agent`.
-Releases 0.17.0 and 0.17.1 were published as `pi-poly-agent`.
-Both packages install `poly`, so run `npm uninstall --global pi-poly-agent` before installing this one.
-`poly bootstrap` then replaces the old package's extension entry in your profile.
-Set `PI_POLY_PROFILE` or pass `--profile` to use another profile.
-From a checkout, run `npm ci --ignore-scripts`, then `npm run bootstrap`, `npm run doctor` and `npm start`.
+`poly bootstrap` creates a profile in `~/.poly/agent` and keeps existing settings and logins.
+`poly doctor` reports setup problems without starting a model.
+`poly launch` opens Pi in the current directory. You can also pass `--project /path/to/project`.
 
-Before 0.17.0, a checkout kept its profile in `.poly/agent` inside the checkout.
-Without `--profile` or `PI_POLY_PROFILE`, Poly stops with move instructions while that profile exists and `~/.poly/agent` does not.
-Move it with `mkdir -m 700 -p ~/.poly && mv .poly/agent ~/.poly/agent` from the checkout, or set `PI_POLY_PROFILE` to its path.
+1. In Pi, run `/login` to sign in to a Pi provider, or [connect an external agent](#connect-an-external-agent).
+2. Run `/model` to select a model. For example, `openai-codex` runs in Pi and `codex-acp` runs in Codex.
+3. Run `/poly-status` to check the active model, permissions, and reported usage. Try `/poly-footer on` to keep them visible.
 
-Use `/login` for Pi-managed providers and `/model` to switch models.
-Codex ACP, Claude and Gemini are off by default in `~/.poly/agent/poly.json`.
+You can use a single session without Herdr, MemPalace, or an orchestration package.
+For a separate profile, set `PI_POLY_PROFILE` before bootstrap or pass `--profile /path/to/profile` to each command.
+To try changes that have yet to reach npm, [run from a checkout](docs/pi-ecosystem.md#run-from-a-checkout).
 
-- Codex ACP: run `codex login`, enable `codex.enabled`, then use `/poly-codex-discover`; native `openai-codex` remains available.
-- Claude: run `claude auth login` yourself, enable `claude.enabled`, then discover models once with `/poly-claude-discover`.
-  ACP is the default; `claude.mode: "bridge"` selects the alternative Pi tool loop.
-- Gemini: run `agy` yourself and sign in, enable `google.enabled`, then discover models once with `/poly-google-discover`.
+## Connect an external agent
 
-Select remembered models with `/model`; enabled ACP runtimes start on your next input. By default Poly asks before sharing earlier turns with each ACP runtime. Use `/poly-catch-up review` to inspect each outgoing prompt. Use `/handoff` and `/handoff-use` for curated context.
-Configure [other local ACP agents](docs/providers.md#profile-configured-acp-agents) with `acpAgents`; OpenCode is tested. MemPalace is optional.
+These integrations are off by default. Sign in from your shell, then edit [the corresponding setting](docs/providers.md#configure-the-native-runtimes) in your profile's `poly.json`.
+Back in Pi, run `/reload` and the discovery command for that agent. Choose a model with `/model`.
 
-See [provider settings](docs/providers.md), [native Pi resources](docs/pi-ecosystem.md), [Herdr setup](docs/herdr.md) and [migration to v0.6](docs/migration-v060.md).
-Use `poly launch` in a [Herdr pane](docs/herdr.md) for managed session restoration; Herdr handles terminal sessions and background helpers.
+| Agent                  | Sign in from the shell | Set to `true`    | Discover in Pi          |
+| ---------------------- | ---------------------- | ---------------- | ----------------------- |
+| Codex                  | `codex login`          | `codex.enabled`  | `/poly-codex-discover`  |
+| Claude Code            | `claude auth login`    | `claude.enabled` | `/poly-claude-discover` |
+| Gemini via Antigravity | `agy`                  | `google.enabled` | `/poly-google-discover` |
 
-[Bring your own specialists](docs/specialists.md) with profile Markdown files. Browse them with `/poly-specialists` or `poly specialists list`.
-[Hand a task to another model](docs/herdr.md#hand-a-task-to-another-model) with `/poly-delegate` or `poly delegate --agent <name>`. Read the answer with `poly delegate wait`.
+Poly remembers discovered models. When you select one, the next prompt starts or restores the external session.
+With [catch-up set to `"ask"`](docs/providers.md#choose-what-to-share-with-an-acp-agent), you can change what each agent receives on the current branch.
+Use `/poly-catch-up review` to preview each transfer, or `/poly-catch-up off` to send only the new prompt.
+For a summary you can edit, prepare `/handoff` and use `/handoff-use` to place it in the editor.
 
-Use [`/poly-agents`](docs/herdr.md#inspect-and-focus-agents) to find blocked agents, focus panes, inspect checkout changes and send follow-ups.
-Run `/poly-agents watch` for notifications. You can [find a restored conversation](docs/delegation-lifecycle.md#find-an-interrupted-assignment) or [request an independent review](docs/delegation-lifecycle.md#link-assignments-and-request-a-review).
-The [live checks](docs/roadmap.md#herdr-supervision-checks) cover Codex, Claude Code and Kimi in disposable projects.
+See [provider settings](docs/providers.md) for Kimi, Z.AI, the optional Claude bridge, and other local ACP agents such as OpenCode.
+Run `poly runtimes` in the shell to inspect [configured capabilities](docs/runtime-capabilities.md) without starting an agent.
 
-Inspect execution support without starting a runtime with `poly runtimes`.
-Add [optional pi-subagents orchestration](docs/optional-orchestration.md) through Pi's package manager for specialist agents, background work and composable workflows.
-The guarded `poly exec` path supports explicitly enabled read-only Codex ACP tasks through its existing CLI runner. It preserves native login and refuses approvals or provider fallback.
-Existing profiles default this new entry point to off, and standalone Poly needs no orchestration package.
+## Delegate and review a task
 
-See [reference workflows](docs/reference-workflows.md), [terminal review and recovery](docs/terminal-workflow.md), [troubleshooting](docs/troubleshooting.md) and the [qualification and progress record](docs/ecosystem-orchestration.md).
-ACP parents do not automatically inherit Pi extension tools. The [compatibility report](docs/subagents-compatibility.md) separates tested behavior, live evidence and unverified combinations.
+Start `poly launch` in a [Herdr pane](docs/herdr.md#set-up-the-poly-command).
+Start with a clean checkout and pause other writers so you can distinguish the delegate's edits.
 
-GPL-3.0-or-later; see [LICENSE](LICENSE).
+1. Run `/poly-delegate`. Pick a specialist if prompted, or select **General purpose**. Choose a model. Enter a new branch name for a separate Git worktree, or leave it blank to share your checkout.
+2. Describe the task and confirm the destination. The delegate runs in a new pane. A worktree does not limit filesystem access.
+3. Open `/poly-agents` to inspect progress. Focus a blocked pane to answer a question or approve a tool. Use `/poly-agents watch` for notifications.
+4. When the answer arrives, inspect the Git changes. Choose **Send follow-up** to continue with the same agent or **Delegate a review** to start a separate conversation in that checkout.
+
+For shell commands, see [delegate a task](docs/herdr.md#hand-a-task-to-another-model) and [recover an interrupted assignment](docs/delegation-lifecycle.md#find-an-interrupted-assignment).
+Poly keeps the answers and worktrees. You decide what to merge.
+
+## Customize your setup
+
+| Goal                                        | Guide                                                                                                                         |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Bring your own specialists                  | [Install or export profile Markdown files](docs/specialists.md) and preview them with `/poly-specialists`.                    |
+| Add Pi skills, prompts, or extensions       | [Use Pi's resource system](docs/pi-ecosystem.md) and review code before granting trust.                                       |
+| Share reviewed project knowledge            | [Preview a MemPalace wing](docs/providers.md#choose-a-mempalace-wing) with `/memory-project` before enabling memory.          |
+| Run scripted or parallel workflows          | [Install optional pi-subagents](docs/optional-orchestration.md) and try the [example workflows](docs/reference-workflows.md). |
+| Get a read-only Codex opinion from a script | [Enable `poly exec`](docs/optional-orchestration.md#use-the-command-independently) for a fresh Codex ACP session.             |
+
+See [security limits](docs/security.md), [terminal review and recovery](docs/terminal-workflow.md), and [troubleshooting](docs/troubleshooting.md).
+The [roadmap](docs/roadmap.md) records release changes, live checks, and remaining test gaps.
+
+Licensed under [GPL-3.0-or-later](LICENSE).

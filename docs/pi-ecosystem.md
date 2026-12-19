@@ -12,7 +12,7 @@ It does not copy another profile's authentication store.
 
 ## Install resources
 
-Use Pi's native package commands through the launcher:
+Use `poly pi` to manage packages in the selected profile. Review the package before installation. Dependencies can run installation scripts.
 
 ```bash
 poly pi install /absolute/path/to/reviewed-package
@@ -21,25 +21,23 @@ poly pi config
 poly pi remove /absolute/path/to/reviewed-package
 ```
 
-Installation and configuration are explicit trusted-code actions.
-Packages may run dependency installation scripts.
-Poly forwards these operations to Pi rather than installing packages itself.
-Native Pi supports local, npm and Git package sources.
+Poly forwards these operations to Pi. Pi accepts local, npm, and Git package sources.
 
-You can reference existing reviewed resources through this profile's native settings or launcher flags:
+To use an existing skill or prompt template, add it to the profile's Pi settings or pass the path at launch.
 
 ```bash
 poly launch --skill /absolute/path/to/skill --prompt-template /absolute/path/to/prompt.md
 ```
 
 Native extensions and their tools run as application code with your user privileges.
-Before the managed launcher loads executable resources, review them and acknowledge trust once:
+Review the profile's packages, extensions, and MCP configuration before you grant trust. The following command records your decision for this profile.
 
 ```bash
 poly launch --trust-native-resources
 ```
 
-Project resources still use native Pi's project-trust decision.
+Poly remembers this decision across launches, so review new code when you add or upgrade packages.
+Pi asks separately whether to trust project resources.
 Use Pi's `/reload` after changing resources.
 
 ### Use a personal or team collection
@@ -56,24 +54,37 @@ Claude bridge keeps its direct-input rule.
 `poly doctor` inspects installed resource metadata without importing extensions or starting providers.
 
 Native custom providers can be supplied through Pi's own extensions and model configuration.
-Poly has no custom provider-instance registry in v0.6.
-Existing `platform.json`, `integrations.json` and orchestration-specific package contributions are no longer loaded.
-See [migration](migration-v060.md) for preserved files and removed interfaces.
+Poly ignores the old `platform.json` and `integrations.json` files and orchestration-specific package contributions.
+See [migration from the old worker system](migration-v060.md) for details.
 
 ## Use the Poly command
 
-`npm install --global @jabez007/pi-poly-agent` puts `poly` in your npm prefix's bin directory, which must be on `PATH`.
-If you installed 0.17.0 or 0.17.1 as `pi-poly-agent`, run `npm uninstall --global pi-poly-agent` first, because both packages install `poly`.
-From a checkout, run `npm link` once instead, and keep the checkout and its installed dependencies available while the command is linked.
-`poly launch` uses the same CLI as `npm start`.
-The bin loads `tsx` from Poly's own dependencies, so it works from any project directory.
+Keep the npm prefix's `bin` directory on `PATH` so Herdr can run `poly` when it restores a session.
+See the [installation steps](../README.md#start-a-pi-session) or [upgrade an existing profile](troubleshooting.md#upgrade-an-existing-poly-profile).
+
+## Run from a checkout
+
+From the repository root, install the locked dependencies and start Pi. These commands use the same profile as the global installation unless you set `PI_POLY_PROFILE`.
+
+```bash
+npm ci --ignore-scripts
+npm run bootstrap
+npm run doctor
+npm start
+```
+
+For a different project, use `npm start -- --project /absolute/path/to/project`.
+You can also run the CLI directly, for example `node bin/poly.mjs runtimes`.
+To make this checkout available as `poly` on `PATH`, run `npm link` and keep the checkout and its dependencies installed.
+Run `poly bootstrap` after switching installations to update the extension path in the profile.
 
 ## Use the Poly footer and clarification tool
 
 Run `/poly-footer on` in the Pi TUI to replace the current footer for this session.
 It shows the active runtime, permission mode, configured login path, context usage, checkout name, branch and changed path count.
 Git status refreshes every 15 seconds. A rename counts as two paths.
-Other extension statuses remain visible. Use `/poly-agents watch` to add active and blocked project delegate counts.
+Use `/poly-agents watch` to add active and blocked project delegate counts alongside other extension statuses.
+If [pi-subagents is installed](optional-orchestration.md#inspect-active-children-from-poly), watch shows its session count separately.
 Run `/poly-footer off` to restore Pi's built-in footer. A different custom footer may need its own command to reactivate it.
 
 A Pi model can call `poly_ask` with a question and up to eight choices.

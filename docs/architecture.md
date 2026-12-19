@@ -10,7 +10,11 @@ Optional orchestration composes the upstream CLI runner with [`poly exec`](optio
 ```mermaid
 flowchart LR
     Herdr[Herdr terminal hosting] --> Pi[Pi interactive session]
-    Pi --> Native[Native Codex / Kimi / Z.AI]
+    Pi --> Native[Pi providers: openai-codex, Kimi, Z.AI]
+    Pi --> View[Poly agent list]
+    View -->|inspect and focus| Herdr
+    View -->|read session fleet| Orchestration
+    Pi -->|assign a task| Delegate[Poly delegate in a Herdr pane]
     Pi --> Bridge[Opt-in Claude bridge]
     Pi --> ACP[Shared ACP client]
     ACP --> Claude[Claude Code ACP adapter]
@@ -33,18 +37,19 @@ Native Pi project trust controls project resources.
 [Herdr](herdr.md) hosts terminals and helpers independently of Poly.
 Poly reports state and its launcher resume command through [`src/herdr.ts`](../src/herdr.ts) when running in a Herdr TUI pane.
 Poly reports as `pi` and shows `poly` through display metadata because Herdr 0.9.5's [`reconcile_reported_resume`](https://github.com/herdrdev/herdr/blob/v0.9.5/src/terminal/state.rs#L1995-L2009) drops a resume command whose agent differs from the detected Pi process.
-Poly will report `poly` once Herdr keeps those commands.
-It has no session database.
+Poly relies on Pi for session history.
 The reporter follows the official Pi integration's lifecycle events and ignores labels, prompts and model output.
 It sends only the latest pending state and bounds each socket request to 250 milliseconds.
 Quit waits for one bounded release request; session changes do not release the pane.
-[`src/herdr-resume.ts`](../src/herdr-resume.ts) validates the resume command and keeps explicit launch flags.
+[`src/herdr-resume.ts`](../src/herdr-resume.ts) validates the [resume command](herdr.md#restore-a-pane). It preserves profile selection, explicit trust, and specialist tool limits. It drops the delegate result path.
 The launcher sets `PI_POLY_LAUNCH` to its PID, `PI_POLY_EXPLICIT_PROFILE` to an explicitly selected profile, and `PI_POLY_TRUST_NATIVE_RESOURCES` to the explicit trust choice.
 The extension accepts launch provenance only when the PID matches its parent, so inherited flags do not turn an unrelated Pi process into a managed launch.
-ACP approval selectors emit balanced `herdr:blocked` events while their UI waits.
+Pi approvals, ACP approvals, and [clarification questions](../src/interactive.ts) emit `herdr:blocked` events while waiting for the operator.
 After Pi restores local history, enabled ACP runtimes start on your next input or discovery command without startup confirmation.
 
-[`src/extension.ts`](../src/extension.ts) registers native provider wrappers, ACP integrations and memory commands.
+[`src/extension.ts`](../src/extension.ts) registers provider adapters and commands.
+[`src/runtime-status.ts`](../src/runtime-status.ts) supplies the active runtime, permissions, and usage to `/poly-status` and the optional footer.
+It keeps cumulative ACP session readings separate from Pi's per-message counters.
 [`src/providers/claude-acp-extension.ts`](../src/providers/claude-acp-extension.ts) shares Claude, Codex and Gemini's Pi model registration, startup and discovery.
 [`src/providers/acp.ts`](../src/providers/acp.ts) owns transport, cancellation, permission UI and native ACP bindings.
 ACP and MemPalace share the `pi-poly-agent` client identity from [`src/client-info.ts`](../src/client-info.ts).
@@ -95,7 +100,8 @@ The editor allows correction before a confirmed checkpoint is saved to Pi histor
 `/handoff-use` prepares text without submitting it.
 [`src/memory.ts`](../src/memory.ts) optionally uses MemPalace checkpoint and search operations.
 [`src/memory-context.ts`](../src/memory-context.ts) selects bounded, deduplicated knowledge with provenance and certainty labels.
-The default retrieval budget is 12,000 characters; configuration permits 256–24,000.
+[Wing selection](providers.md#choose-a-mempalace-wing) uses the common Git directory across linked worktrees. Saves recheck the selected wing against the reviewed handoff.
+The default retrieval budget is 12,000 characters. You can set it from 256 to 24,000.
 A handoff is limited to 24,000 serialized characters.
 Memory failure leaves Pi history and handoffs available.
 ACP compaction checks checkpoint requirements, reuses a current handoff or opens the shared handoff editor, then confirms and saves the checkpoint.
@@ -108,18 +114,26 @@ See [provider configuration](providers.md), [native resources](pi-ecosystem.md),
 
 The [delegation lifecycle guide](delegation-lifecycle.md) distinguishes Poly-owned interactive children from package-owned workflow runs and records their recovery limits.
 
-[`scripts/cli.ts`](../scripts/cli.ts) implements `poly delegate`, `poly delegate wait`, `poly delegate list` and `poly delegate cancel` using Herdr's native CLI.
-It creates a pane or worktree workspace, launches a supported-provider Poly child, waits for idle readiness and submits one task.
-Only this command sends terminal input; [`src/herdr.ts`](../src/herdr.ts) remains a state reporter.
+[`src/delegate-command.ts`](../src/delegate-command.ts) prepares and confirms tasks for `/poly-delegate`.
+[`src/specialists.ts`](../src/specialists.ts) reads profile Markdown and model overrides. [`src/specialist-tools.ts`](../src/specialist-tools.ts) rejects unsupported tool requirements before launch.
+The TUI and CLI share [the submission path](../scripts/cli.ts). Poly creates a Herdr pane or worktree, verifies the child session and model, and submits the task.
+A follow-up requires the original idle child and creates a new linked record. A review starts a separate child in the writer's checkout.
+[`src/herdr.ts`](../src/herdr.ts) reports state without sending terminal input.
+
+[`src/agent-view.ts`](../src/agent-view.ts) combines delegate records and live Herdr state with the optional [pi-subagents session fleet](../src/subagent-view.ts).
+The package owns its jobs. Poly requests status and can prepare the package's inspector command.
+[`src/delegates.ts`](../src/delegates.ts) matches records to original or restored sessions. Recovery focuses a verified conversation without replaying a task.
+
 Records live in `<profile>/delegates/<id>/record.json`, with settled answers in `result.txt`.
 [`src/herdr-resume.ts`](../src/herdr-resume.ts) shares path validation and registers result capture on `agent_settled`.
 The launcher passes the absolute result path as `PI_POLY_DELEGATE_RESULT`, alongside its existing parent-PID provenance.
-Result capture writes the first answer: the latest message after a settled turn, when it is an assistant message that stopped normally with nonempty text, joined from its text blocks without thinking or tool calls.
+Result capture checks the task fingerprint, session, and model for new records. It records the first matching answer when the latest message is a normally completed assistant response with nonempty text. It omits thinking and tool calls.
 A settled turn without an answer writes `outcome.json` with a `failed`, `canceled` or `incomplete` status.
 The resume command drops the result flag, so restored panes do not write delegate answers.
 `wait` observes the result and outcome files rather than Herdr idle state, and exits with code 3 on an outcome.
 `list` reads safe records, including older records without parent or start-time fields, and reports unavailable Herdr states per record.
-`cancel` refuses records from another Herdr server or without a server hash, verifies the recorded pane runs `pi` or `poly`, then closes it unless a result already exists.
+`cancel` leaves answered assignments open. For unfinished tasks, it checks the server binding and pane identity before closing the pane.
+For new records it verifies the original launcher and records a confirmed closure as `canceled: pane-closed`.
 It does not remove the worktree, delegate record or answer file.
 Parent quit attempts cancellation through the shared validated-record logic in `src/herdr-resume.ts`.
 It selects unfinished children of this pane started after the Pi process began.
