@@ -16,6 +16,9 @@ It waits for Poly readiness before submitting one unchanged task argument.
 A blocked startup or failed pane command submits no task. Retained records and the pane permit inspection.
 Use `poly delegate list --json` to inspect a profile after a restart. The version 1 response contains a `delegates` array.
 Each new record identifies the original project, checkout, requested branch, model, parent pane, start time and startup ceiling.
+The `session` field uses the child Pi session path when available, including when Herdr has yet to report it.
+Once the original process has stopped, use the retained `checkout` and `session` for [manual restoration](herdr.md#restore-a-pane).
+Check that Pi wrote the session file first. A restored pane does not resume result capture or resubmit the task.
 An optional `--role journeyman` labels the record. It grants no tools and loads no specialist instructions.
 The listing excludes prompts, answers, socket paths and arbitrary extra record fields. Local paths can identify private projects.
 

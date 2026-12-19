@@ -95,7 +95,7 @@ function summary(profile: string, record: DelegateRecord) {
 		submission: submission ?? "unknown",
 		result: answered ? "yes" : (outcome?.status ?? "no"),
 		reason: outcome?.reason,
-		session: record.session,
+		session: record.piSession ?? record.session,
 		server: herdrEnvironment() ? delegateServer(record) : "offline",
 	};
 }

@@ -2,6 +2,7 @@ import {
 	DelegateError,
 	herdr,
 	checkedWaitPath,
+	childSession,
 	readDelegate,
 	saveSubmission,
 	cancelDelegate,
@@ -505,6 +506,7 @@ async function startDelegate(args: string[], profile: string, project: string): 
 	const shell = launch.map((arg) => "'" + arg.replaceAll("'", "'\\''") + "'").join(" ");
 	await herdr(["pane", "run", record.pane, shell]);
 	await awaitDelegateIdle(record);
+	record.piSession = childSession(profile, record);
 	// After dispatch begins even a timeout can mean Herdr delivered the task.
 	saveSubmission(profile, record, "uncertain");
 	try {

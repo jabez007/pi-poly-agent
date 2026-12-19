@@ -331,6 +331,7 @@ export function registerDelegatePermissions(
 				JSON.stringify({
 					pid: process.pid,
 					delegate: delegate || undefined,
+					session: delegate ? context.sessionManager.getSessionFile() : undefined,
 					provider,
 					level: permissionLevel(provider, modes.get(provider) ?? initialMode(provider)),
 				}) + "\n",
@@ -376,6 +377,8 @@ export class DelegateError extends Error {}
 export type DelegateRecord = {
 	terminal?: string;
 	session?: string;
+	/** Pi supplies this before Herdr necessarily knows the session path. */
+	piSession?: string;
 	project?: string;
 	checkout?: string;
 	branch?: string;
@@ -476,6 +479,7 @@ export function saveSubmission(
 function validateSubmission(record: DelegateRecord): void {
 	for (const value of [
 		record.terminal,
+		record.piSession,
 		record.session,
 		record.project,
 		record.checkout,
@@ -537,6 +541,23 @@ export function delegateRecords(profile: string): DelegateRecord[] {
 	}
 }
 
+function delegatePaneState(profile: string, record: DelegateRecord) {
+	const state = JSON.parse(readFileSync(paneStatePath(profile, record.pane), "utf8"));
+	if (state.delegate !== record.id || !Number.isSafeInteger(state.pid) || state.pid <= 0)
+		throw new DelegateError("The original delegate is unavailable.");
+	process.kill(state.pid, 0);
+	return state;
+}
+
+export function childSession(profile: string, record: DelegateRecord): string | undefined {
+	try {
+		const state = delegatePaneState(profile, record);
+		if (typeof state.session === "string" && isAbsolute(state.session)) return state.session;
+	} catch {
+		// Older launchers do not publish a Pi session path.
+	}
+}
+
 export function changedSession(record: DelegateRecord, agent: any) {
 	return Boolean(
 		(record.terminal && record.terminal !== agent?.terminal_id) ||
@@ -547,11 +568,9 @@ export function changedSession(record: DelegateRecord, agent: any) {
 /** Only a matching live launcher may receive control requests for a new delegate. */
 function assertOwner(profile: string, record: DelegateRecord, agent: any): void {
 	try {
-		const state = JSON.parse(readFileSync(paneStatePath(profile, record.pane), "utf8"));
+		const state = delegatePaneState(profile, record);
 		if (
-			state.delegate !== record.id ||
-			!Number.isSafeInteger(state.pid) ||
-			state.pid <= 0 ||
+			(record.piSession && state.session !== record.piSession) ||
 			agent?.pane_id !== record.pane ||
 			changedSession(record, agent) ||
 			agent.display_agent !== "poly" ||
@@ -559,7 +578,6 @@ function assertOwner(profile: string, record: DelegateRecord, agent: any): void 
 			record.pane === process.env.HERDR_PANE_ID
 		)
 			throw new Error();
-		process.kill(state.pid, 0);
 	} catch {
 		throw new DelegateError("Cannot verify the original Poly delegate. Inspect the pane in Herdr.");
 	}

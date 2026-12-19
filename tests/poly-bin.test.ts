@@ -115,21 +115,26 @@ async function delegateFixture(t: TestContext) {
 	writeFileSync(
 		fake,
 		`#!/usr/bin/env node
-import {appendFileSync,readFileSync} from 'node:fs';
+import {appendFileSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 const a=process.argv.slice(2); appendFileSync(process.env.FAKE_LOG,JSON.stringify(a)+'\\n');
 const c=JSON.parse(readFileSync(process.env.FAKE_CONFIG,'utf8'));
 const command=a.slice(0,2).join(' ');
 const id=command==='pane run'?'cli:request':'cli:'+a.slice(0,2).join(':');
 const fail=code=>{console.error(JSON.stringify({id,error:{code,message:'Fixture refusal'}}));process.exit(1);};
 if(c.fail===command)fail('fixture_error');
-if(c.empty===command||command==='pane run')process.exit(0);
+if(c.empty===command||(command==='pane run'&&!c.paneState))process.exit(0);
 if(command==='agent get'&&c.byPane?.[a[2]]){const p=c.byPane[a[2]];if(p.fail)fail('fixture_unavailable');c.state=p.state;c.agent=p.agent;}
 if(command==='agent get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found')fail('agent_not_found');}
 const polls=command==='agent get'?readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length:0;
 let result={};
 if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:c.pane||'w2:p3'}};
 if(a[0]==='worktree'&&a[1]==='create')result={root_pane:{pane_id:'w8:p4'},worktree:{path:c.checkout}};
-if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:c.agent||'pi',terminal_id:"t1",agent_session:{value:"/tmp/session.jsonl"},pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
+if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:c.agent||'pi',terminal_id:"t1",agent_session:c.paneState?undefined:{value:"/tmp/session.jsonl"},pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
+if(c.paneState && command==='pane run'){
+ const root=process.env.PI_POLY_PROFILE+'/delegates/';
+ const delegate=readdirSync(root).find(name=>!name.startsWith('pane-'));
+ writeFileSync(root+c.paneState, JSON.stringify({delegate,pid:${process.pid},session:c.session}));
+}
 console.log(JSON.stringify({id,result}));
 `,
 	);
@@ -957,4 +962,22 @@ test("cancel refuses a replaced session and wait reports a confirmed close", asy
 	assert.equal(wait.code, 3);
 	assert.match(wait.stderr, /canceled: pane-closed/);
 	assert.deepEqual(f.calls(), [GET, GET, ["pane", "close", "w2:p1"]]);
+});
+
+test("delegate retains the child Pi session when Herdr omits it at startup", async (t) => {
+	const f = await delegateFixture(t);
+	const paneState = `pane-${serverId(f.env.HERDR_SOCKET_PATH)}-w2-p3.json`;
+	const session = join(f.profile, "sessions", "task.jsonl");
+	writeFileSync(f.config, JSON.stringify({ state: "idle", paneState, session }));
+	const result = await f.run(["--model", "openai-codex/fixture", "Test"]);
+	assert.equal(result.code, 0, result.stderr);
+	const id = result.stdout.trim();
+	assert.equal((await f.run(["focus", id])).code, 0);
+	const path = join(f.profile, "delegates", paneState);
+	writeFileSync(path, JSON.stringify({ delegate: id, pid: process.pid, session: "/other.jsonl" }));
+	assert.equal((await f.run(["cancel", id])).code, 1);
+	rmSync(path);
+	delete f.env.HERDR_SOCKET_PATH;
+	const listed = await f.run(["list", "--json"]);
+	assert.equal(JSON.parse(listed.stdout).delegates[0].session, session);
 });
