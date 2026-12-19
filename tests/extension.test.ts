@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { normalizeContext } from "@earendil-works/pi-ai";
 import {
 	createEventBus,
@@ -46,6 +47,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		if (previous === undefined) delete process.env.PI_POLY_PROFILE;
 		else process.env.PI_POLY_PROFILE = previous;
 	});
+	const tools = new Map<string, any>();
 	const providers = new Map<string, any>();
 	const commands = new Map<string, any>();
 	const handlers = new Map<string, any[]>();
@@ -148,6 +150,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	};
 	const pi: any = {
 		events: createEventBus(),
+		registerTool: (tool: any) => tools.set(tool.name, tool),
 		on: (name: string, handler: any) =>
 			handlers.set(name, [...(handlers.get(name) || []), handler]),
 		registerCommand: (name: string, value: any) => commands.set(name, value),
@@ -212,6 +215,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		policy,
 		branch,
 		pi,
+		tools,
 		providers,
 		commands,
 		context,
@@ -249,6 +253,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		reload: async () => {
 			await fire("session_shutdown", { reason: "reload" });
 			handlers.clear();
+			tools.clear();
 			providers.clear();
 			commands.clear();
 			await extension(pi, factory, factory);
@@ -2045,6 +2050,7 @@ test("limited specialist tools block disallowed calls before approval and refuse
 	process.env.PI_POLY_LAUNCH = String(process.ppid);
 	process.env.PI_POLY_SPECIALIST_TOOLS = "read,grep";
 	await f.reload();
+	assert.ok(!f.tools.has("poly_ask"));
 	assert.equal(await f.send("no external tools"), undefined);
 	assert.equal(f.starts(), 0);
 	const check = f.handlers.get("tool_call")![0];
@@ -2206,4 +2212,67 @@ test("poly-status distinguishes reported ACP context and session cost from Pi es
 	f.context.model = { provider: "openai-codex", id: "fixture" };
 	await f.fire("model_select");
 	assert.match(await status(), /openai-codex\/fixture.*Pi.*approval.*estimated context 90\/100/);
+});
+
+test("poly_ask supports choices and custom answers, handles cancellation and releases Herdr on errors", async (t) => {
+	const f = await switchingFixture(t, "openai-codex");
+	const transitions: boolean[] = [];
+	f.pi.events.on("herdr:blocked", (event: any) => transitions.push(event.active));
+	const tool = f.tools.get("poly_ask");
+	const ask = () =>
+		tool.execute(
+			"ask",
+			{ question: "Which branch?", choices: ["main", "next"] },
+			undefined,
+			undefined,
+			f.context,
+		);
+	f.context.ui.select = async (_: string, options: string[]) => options[1];
+	assert.equal((await ask()).content[0].text, "next");
+	f.context.ui.select = async (_: string, options: string[]) => options.at(-1);
+	f.context.ui.input = async () => "feature";
+	assert.equal((await ask()).content[0].text, "feature");
+	f.context.ui.input = async () => undefined;
+	assert.equal((await ask()).details.answered, false);
+	f.context.ui.input = async () => "password=private";
+	await assert.rejects(ask, /Answer withheld/);
+	assert.deepEqual(transitions, [true, false, true, false, true, false, true, false]);
+	f.context.model.provider = "claude-acp";
+	await assert.rejects(ask, /interactive Pi/);
+	f.context.model.provider = "openai-codex";
+	f.context.mode = "rpc";
+	await assert.rejects(ask, /interactive Pi/);
+});
+
+test("poly-footer preserves extension statuses, follows models and disposes its branch listener", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	let footer: any;
+	let disposed = false;
+	const statuses = new Map([
+		["poly", "old"],
+		["other", "peer status"],
+	]);
+	f.context.ui.setFooter = (factory: any) => {
+		footer?.dispose();
+		footer = factory?.(
+			{ requestRender: () => {} },
+			{},
+			{
+				onBranchChange: () => () => {
+					disposed = true;
+				},
+				getGitBranch: () => "demo",
+				getExtensionStatuses: () => statuses,
+			},
+		);
+	};
+	const toggle = (args: string) => f.commands.get("poly-footer").handler(args, f.context);
+	await toggle("on");
+	assert.match(footer.render(170).join(" "), /claude-acp.*ACP.*demo.*context unknown.*peer status/);
+	f.context.model = { provider: "openai-codex", id: "fixture" };
+	assert.match(footer.render(170)[0], /openai-codex.*Pi tool approval/);
+	assert.ok(footer.render(20).every((line: string) => visibleWidth(line) <= 20));
+	await toggle("off");
+	assert.equal(footer, undefined);
+	assert.ok(disposed);
 });

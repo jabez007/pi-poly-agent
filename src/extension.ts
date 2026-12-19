@@ -3,6 +3,7 @@ import {
 	registerDelegatePermissions,
 	registerDelegateCleanup,
 } from "./herdr-resume.ts";
+import { registerInteractiveTools } from "./interactive.ts";
 import { runtimeStatus } from "./runtime-status.ts";
 import { specialistTools } from "./specialist-tools.ts";
 import { registerSpecialists } from "./specialist-browser.ts";
@@ -83,6 +84,7 @@ export default async function polyExtension(
 	registerDelegatePermissions(pi, profile, initialAcpMode);
 	const memoryEnabled = policy.memory.enabled;
 	const limits = specialistTools();
+	registerInteractiveTools(pi, policy, status, !!limits);
 	if (limits)
 		pi.on("input", (_event, context) => {
 			if (NATIVE_PROVIDERS.some((name) => name === context.model?.provider))

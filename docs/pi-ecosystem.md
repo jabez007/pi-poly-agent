@@ -67,3 +67,17 @@ If you installed 0.17.0 or 0.17.1 as `pi-poly-agent`, run `npm uninstall --globa
 From a checkout, run `npm link` once instead, and keep the checkout and its installed dependencies available while the command is linked.
 `poly launch` uses the same CLI as `npm start`.
 The bin loads `tsx` from Poly's own dependencies, so it works from any project directory.
+
+## Use the Poly footer and clarification tool
+
+Run `/poly-footer on` in the Pi TUI to replace the current footer for this session.
+It shows the active runtime, permission mode, configured login path, context usage, checkout name, branch and changed path count.
+Git status refreshes every 15 seconds. A rename counts as two paths.
+Other extension statuses remain visible. Use `/poly-agents watch` to add active and blocked project delegate counts.
+Run `/poly-footer off` to restore Pi's built-in footer. A different custom footer may need its own command to reactivate it.
+
+A Pi model can call `poly_ask` with a question and up to eight choices.
+Approve the single tool call, then select a choice or enter your own answer.
+The answer becomes a tool result in the conversation. Keep secrets out of it.
+Escape cancels the question without granting permission. Herdr shows the pane as blocked during the dialog.
+The tool requires the interactive Pi TUI. Restricted specialists and external ACP agents do not receive it.

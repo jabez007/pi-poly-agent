@@ -27,15 +27,21 @@ async function git(cwd: string, args: string[]) {
 	return stdout;
 }
 
+export async function changedPaths(cwd: string, untracked: "all" | "normal" = "all") {
+	const status = await git(cwd, [
+		"status",
+		"--porcelain=v1",
+		"-z",
+		"--untracked-files=" + untracked,
+		"--no-renames",
+	]);
+	return status.split("\0").length - 1;
+}
+
 export async function checkoutBase(cwd: string) {
 	try {
 		const baseRevision = (await git(cwd, ["rev-parse", "--verify", "HEAD"])).trim();
-		const dirtyAtStart = !!(await git(cwd, [
-			"status",
-			"--porcelain=v1",
-			"-z",
-			"--untracked-files=normal",
-		]));
+		const dirtyAtStart = (await changedPaths(cwd, "normal")) > 0;
 		return { baseRevision, dirtyAtStart };
 	} catch {
 		// A missing Git checkout or unborn HEAD never prevents normal delegation.

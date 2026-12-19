@@ -254,14 +254,23 @@ function alertState(row: Agent) {
 	if (row.state === "blocked") return "needs attention";
 }
 
+function reportCounts(ctx: ExtensionContext, rows: Agent[]) {
+	const active = rows.filter((row) => row.result === "no" && row.recovery === "original");
+	const blocked = active.filter((row) => row.state === "blocked").length;
+	ctx.ui.setStatus("poly-agents", active.length + " active · " + blocked + " blocked");
+}
+
 async function watchProject(profile: string, ctx: ExtensionContext, signal: AbortSignal) {
 	const read = async () => (await snapshot(profile, ctx, false)).entries;
-	let previous = new Map((await read()).map((row) => [row.id, alertState(row)]));
+	const initial = await read();
+	let previous = new Map(initial.map((row) => [row.id, alertState(row)]));
 	if (signal.aborted) return;
+	reportCounts(ctx, initial);
 	ctx.ui.notify("Watching project delegates. Use /poly-agents stop to stop notifications.", "info");
 	const stop = poll(async () => {
 		const rows = await read();
 		if (signal.aborted) return;
+		reportCounts(ctx, rows);
 		for (const row of rows) {
 			const state = alertState(row);
 			if (state && state !== previous.get(row.id))
@@ -272,7 +281,14 @@ async function watchProject(profile: string, ctx: ExtensionContext, signal: Abor
 		}
 		previous = new Map(rows.map((row) => [row.id, alertState(row)]));
 	}, ctx);
-	signal.addEventListener("abort", stop, { once: true });
+	signal.addEventListener(
+		"abort",
+		() => {
+			stop();
+			ctx.ui.setStatus("poly-agents", undefined);
+		},
+		{ once: true },
+	);
 }
 
 async function showAgents(pi: ExtensionAPI, profile: string, ctx: ExtensionContext, all: boolean) {
