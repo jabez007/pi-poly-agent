@@ -1,0 +1,16 @@
+# Specialist definitions
+
+A specialist is a Markdown file with YAML frontmatter and a nonempty body. Use the same simple fields as [pi-subagents](optional-orchestration.md). The body describes the work. Keep account details, credentials and private repository data out of the definition.
+
+```markdown
+---
+name: auditor
+description: Check a change against its acceptance criteria
+---
+
+Cite evidence for each finding and identify any missing checks.
+```
+
+Use a lowercase ASCII letter followed by letters, digits or hyphens for the name, up to 64 characters. Keep the description on one line and the file within 64 KiB.
+An optional `model` is a preferred `provider/model`. An optional `tools` line is a comma-separated list of distinct literal tool names.
+Poly recognizes package-specific requirements such as `runner`, `extensions` and `systemPromptMode` for inspection. Leave their execution to pi-subagents. Unknown fields fail validation.
