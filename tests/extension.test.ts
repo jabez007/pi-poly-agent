@@ -2082,3 +2082,47 @@ test("portable specialist reaches a fresh ACP turn with only explicitly selected
 	assert.equal(lastPrompt(f), assignment);
 	assert.doesNotMatch(lastPrompt(f), /Private previous answer|PRIVATE_SYSTEM/);
 });
+
+test("poly-agents watch reports a new answer once without exposing text and stops on reload", async (t) => {
+	const f = await quitFixture(t);
+	const row = f.record({ project: f.root });
+	const command = f.commands.get("poly-agents");
+	const timers = new Set<() => Promise<void>>();
+	const real = globalThis.setTimeout;
+	t.mock.method(globalThis, "setTimeout", (fn: any, ms: number, ...args: any[]) => {
+		if (ms !== 3000) return real(fn, ms, ...args);
+		timers.add(fn);
+		return { unref: () => fn };
+	});
+	const clear = globalThis.clearTimeout;
+	t.mock.method(globalThis, "clearTimeout", (id: any) => {
+		if (!timers.delete(id)) clear(id);
+	});
+	const tick = async () => {
+		const [fn] = timers;
+		timers.delete(fn);
+		await fn();
+	};
+	const menus: string[][] = [];
+	f.context.ui.select = async (_: string, options: string[], opts: any) => {
+		menus.push(options);
+		if (menus.length === 1) {
+			f.record({ project: f.root, role: "reviewer" });
+			await tick();
+			assert.ok(opts.signal.aborted);
+		}
+		return undefined;
+	};
+	await command.handler("", f.context);
+	assert.equal(menus.length, 2);
+	assert.ok(menus[1].some((label) => label.includes("reviewer")));
+	assert.equal(timers.size, 0);
+	await command.handler("watch", f.context);
+	writeFileSync(row.resultPath, "private fixture text");
+	await tick();
+	await tick();
+	assert.equal(f.notices.filter((s) => s.includes("answer ready")).length, 1);
+	assert.ok(!f.notices.join("").includes("private fixture"));
+	await f.fire("session_shutdown", { reason: "reload" });
+	assert.equal(timers.size, 0);
+});

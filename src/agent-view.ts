@@ -110,7 +110,7 @@ async function inspect(profile: string, row: Agent, ctx: ExtensionContext) {
 	return action === "Back";
 }
 
-async function showAgents(profile: string, ctx: ExtensionContext, all: boolean) {
+async function snapshot(profile: string, ctx: ExtensionContext, all: boolean) {
 	const live = await liveAgents();
 	const entries = (await delegateSummaries(profile, all ? undefined : ctx.cwd, live)).sort(
 		(a, b) =>
@@ -130,6 +130,66 @@ async function showAgents(profile: string, ctx: ExtensionContext, all: boolean) 
 			!owned.has(agent.pane_id) &&
 			(all || agent.cwd === ctx.cwd),
 	);
+	const labels = entries.map(label);
+	const panes = others.map(
+		(agent) => `${liveState(agent)} | Herdr | ${agent.agent} | ${agent.pane_id}`,
+	);
+	return { entries, others, labels, panes };
+}
+
+// Schedule after each read so a slow Herdr server cannot accumulate requests.
+function poll(refresh: () => Promise<void>, ctx: ExtensionContext) {
+	let stopped = false;
+	const tick = async () => {
+		try {
+			await refresh();
+		} catch {
+			if (!stopped)
+				ctx.ui.notify(
+					"Agent updates stopped. Check the profile and reopen /poly-agents.",
+					"warning",
+				);
+			return;
+		}
+		if (!stopped) timer = setTimeout(tick, 3000).unref();
+	};
+	let timer = setTimeout(tick, 3000).unref();
+	return () => {
+		stopped = true;
+		clearTimeout(timer);
+	};
+}
+
+function alertState(row: Agent) {
+	if (row.result === "yes") return "answer ready";
+	if (row.result !== "no") return row.result;
+	if (row.state === "blocked") return "needs attention";
+}
+
+async function watchProject(profile: string, ctx: ExtensionContext, signal: AbortSignal) {
+	const read = async () => (await snapshot(profile, ctx, false)).entries;
+	let previous = new Map((await read()).map((row) => [row.id, alertState(row)]));
+	if (signal.aborted) return;
+	ctx.ui.notify("Watching project delegates. Use /poly-agents stop to stop notifications.", "info");
+	const stop = poll(async () => {
+		const rows = await read();
+		if (signal.aborted) return;
+		for (const row of rows) {
+			const state = alertState(row);
+			if (state && state !== previous.get(row.id))
+				ctx.ui.notify(
+					[row.role || row.model, row.id.slice(0, 8), state].join(" · "),
+					state === "answer ready" ? "info" : "warning",
+				);
+		}
+		previous = new Map(rows.map((row) => [row.id, alertState(row)]));
+	}, ctx);
+	signal.addEventListener("abort", stop, { once: true });
+}
+
+async function showAgents(profile: string, ctx: ExtensionContext, all: boolean) {
+	const { entries, others, labels, panes } = await snapshot(profile, ctx, all);
+	const before = JSON.stringify([...labels, ...panes]);
 	if (!entries.length && !others.length) {
 		ctx.ui.notify(
 			"No matching agents. Use /poly-agents all for other checkouts or /subagents-fleet for optional pi-subagents runs.",
@@ -137,16 +197,17 @@ async function showAgents(profile: string, ctx: ExtensionContext, all: boolean) 
 		);
 		return;
 	}
-	const labels = entries.map(label);
-	const panes = others.map(
-		(agent) => `${liveState(agent)} | Herdr | ${agent.agent} | ${agent.pane_id}`,
-	);
-	const choice = await ctx.ui.select("Agents · Poly delegates and Herdr panes", [
-		...labels,
-		...panes,
-		"Refresh",
-	]);
-	if (choice === "Refresh") return true;
+	const controller = new AbortController();
+	const stop = poll(async () => {
+		const next = await snapshot(profile, ctx, all);
+		if (JSON.stringify([...next.labels, ...next.panes]) !== before) controller.abort();
+	}, ctx);
+	const choice = await ctx.ui
+		.select("Agents · Poly delegates and Herdr panes", [...labels, ...panes, "Refresh"], {
+			signal: controller.signal,
+		})
+		.finally(stop);
+	if (choice === "Refresh" || controller.signal.aborted) return true;
 	const index = choice === undefined ? -1 : labels.indexOf(choice);
 	if (index >= 0) return inspect(profile, entries[index], ctx);
 	const target = others[panes.indexOf(choice ?? "")];
@@ -160,16 +221,27 @@ async function showAgents(profile: string, ctx: ExtensionContext, all: boolean) 
 
 /** Herdr owns interaction and approval dialogs. Only the operator can open this view. */
 export function registerAgentView(pi: ExtensionAPI, profile: string) {
+	let watcher: AbortController | undefined;
+	pi.on("session_shutdown", () => {
+		watcher?.abort();
+	});
 	pi.registerCommand("poly-agents", {
 		description:
 			"Inspect project delegates, focus Herdr or prepare an answer. Use all for the full profile.",
 		handler: async (args, ctx) => {
 			if (!ctx.hasUI || ctx.mode !== "tui" || process.env.PI_POLY_DELEGATE_RESULT) return;
-			if (args.trim() && args.trim() !== "all")
-				return ctx.ui.notify("Usage: /poly-agents [all]", "warning");
+			const action = args.trim();
 			try {
-				while (await showAgents(profile, ctx, args.trim() === "all")) {
-					// Explicit refresh or back. No background polling.
+				if (["watch", "stop"].includes(action)) {
+					watcher?.abort();
+					if (action === "stop") return ctx.ui.notify("Agent notifications stopped.", "info");
+					watcher = new AbortController();
+					return await watchProject(profile, ctx, watcher.signal);
+				}
+				if (action && action !== "all")
+					return ctx.ui.notify("Usage: /poly-agents [all|watch|stop]", "warning");
+				while (await showAgents(profile, ctx, action === "all")) {
+					// Redraw only after a change, explicit refresh or Back.
 				}
 			} catch (error) {
 				ctx.ui.notify(

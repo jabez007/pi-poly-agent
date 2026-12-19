@@ -150,7 +150,10 @@ Herdr does not replace Poly's retired sandbox or independent-review integration 
 
 In Pi, run `/poly-agents` to list delegates for this project and other Herdr agents in this directory.
 Use `/poly-agents all` to include older records, other projects in this profile and the rest of the current Herdr server.
-Choose **Refresh** for a new snapshot. Poly queries [Herdr's agent list](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/agents.rs) once per refresh.
+The list checks for changes every three seconds while open. Choose **Refresh** to update it immediately. Poly queries [Herdr's agent list](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/agents.rs) once per refresh.
+Use `/poly-agents watch` for project notifications while you work elsewhere in Pi.
+Poly reports new answers, failures, cancellations and blocked agents without showing prompt or answer text.
+Use `/poly-agents stop` to stop watching. Session shutdown and reload also stop notifications.
 Native Pi tool approvals and ACP permission requests report `blocked` while the dialog waits.
 
 - Select a Herdr agent to focus its terminal. Answer questions, send follow-ups and inspect terminal output there.
