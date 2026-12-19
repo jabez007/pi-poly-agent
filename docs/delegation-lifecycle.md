@@ -12,7 +12,9 @@ Each execution has one owner. Installing the optional package does not import ex
 ## Standalone Poly delegates
 
 `poly delegate` creates a validated record before launching its new pane.
-It waits for Poly readiness before submitting one unchanged task argument.
+It verifies the child's active model and Pi session before submitting one unchanged task argument.
+New assignments store a task fingerprint in the private record. Only a matching user prompt in that session and model can publish an answer or failure.
+An unrelated turn cannot clear a failure. To retry the original request in place, submit the same text. A different request needs its own assignment.
 A blocked startup or failed pane command submits no task. Retained records and the pane permit inspection.
 Use `poly delegate list --json` to inspect a profile after a restart. The version 1 response contains a `delegates` array.
 Each new record identifies the original project, checkout, requested branch, model, parent pane, start time and startup ceiling.

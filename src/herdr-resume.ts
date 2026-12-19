@@ -177,6 +177,35 @@ function writeDelegateFile(profile: string, file: string, text: string): void {
 	}
 }
 
+export function delegateTaskDigest(id: string, text: string): string {
+	// Match Pi's interactive editor normalization without retaining the prompt.
+	const rendered = text.replace(/\r\n?/g, "\n").replaceAll("\t", "    ").trim();
+	return createHash("sha256")
+		.update(id + "\n" + rendered)
+		.digest("hex");
+}
+
+function matchesAssignment(
+	record: DelegateRecord,
+	context: ExtensionContext,
+	branch: BranchEntry[],
+) {
+	if (record.submission !== "submitted" && record.submission !== "uncertain") return false;
+	if (!record.piSession || record.piSession !== context.sessionManager.getSessionFile())
+		return false;
+	if (record.model !== context.model?.provider + "/" + context.model?.id) return false;
+	const user = branch.findLast(
+		(entry) => entry.type === "message" && entry.message.role === "user",
+	);
+	if (user?.type !== "message" || user.message.role !== "user") return false;
+	const content = user.message.content;
+	const text =
+		typeof content === "string"
+			? content
+			: content.map((block) => (block.type === "text" ? block.text : "")).join("");
+	return delegateTaskDigest(record.id, text) === record.taskDigest;
+}
+
 /**
  * The first successful answer belongs to the submitted task; later turns in the child pane do not
  * replace it. Until then, each settled turn without an answer records why, so wait can stop early.
@@ -184,6 +213,9 @@ function writeDelegateFile(profile: string, file: string, text: string): void {
 export function registerDelegateResult(pi: ExtensionAPI, profile: string): void {
 	const requested = delegateResultFromLaunch();
 	if (!requested) return;
+	const id = basename(dirname(requested));
+	// Direct --delegate-result paths predate assignment records.
+	const tracked = /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id);
 	const paths = () => {
 		const result = checkedDelegatePath(profile, requested);
 		return { result, outcome: checkedDelegatePath(profile, delegateOutcomePath(result)) };
@@ -192,7 +224,7 @@ export function registerDelegateResult(pi: ExtensionAPI, profile: string): void 
 		try {
 			const { result, outcome } = paths();
 			// A new attempt is running, so an earlier failure no longer describes the task.
-			if (!existsSync(result)) rmSync(outcome, { force: true });
+			if (!tracked && !existsSync(result)) rmSync(outcome, { force: true });
 		} catch {
 			context.ui.notify(
 				"Delegate outcome could not be reset in its approved directory.",
@@ -204,7 +236,12 @@ export function registerDelegateResult(pi: ExtensionAPI, profile: string): void 
 		try {
 			const { result, outcome } = paths();
 			if (existsSync(result)) return;
-			const settled = settledDelegateTurn(context.sessionManager.getBranch(), event.aborted);
+			const branch = context.sessionManager.getBranch();
+			if (tracked) {
+				const record = readDelegate(profile, id);
+				if (record.resultPath !== result || !matchesAssignment(record, context, branch)) return;
+			}
+			const settled = settledDelegateTurn(branch, event.aborted);
 			if (!settled) return;
 			if ("answer" in settled) {
 				writeDelegateFile(profile, result, settled.answer);
@@ -311,8 +348,10 @@ export function delegateCeilingFromLaunch(): PermissionLevel | undefined {
 }
 
 function specialistState(pi: ExtensionAPI, ctx: ExtensionContext) {
-	if (!specialistTools()) return {};
-	return { model: ctx.model?.provider + "/" + ctx.model?.id, activeTools: pi.getActiveTools() };
+	return {
+		model: ctx.model?.provider + "/" + ctx.model?.id,
+		activeTools: specialistTools() ? pi.getActiveTools() : undefined,
+	};
 }
 
 export function registerDelegatePermissions(
@@ -341,7 +380,7 @@ export function registerDelegatePermissions(
 				JSON.stringify({
 					pid: process.pid,
 					delegate: delegate || undefined,
-					...specialistState(pi, context),
+					...(delegate ? specialistState(pi, context) : {}),
 					session: delegate ? context.sessionManager.getSessionFile() : undefined,
 					provider,
 					level: permissionLevel(provider, modes.get(provider) ?? initialMode(provider)),
@@ -390,6 +429,7 @@ export type DelegateRecord = {
 	session?: string;
 	/** Pi supplies this before Herdr necessarily knows the session path. */
 	piSession?: string;
+	taskDigest?: string;
 	project?: string;
 	checkout?: string;
 	branch?: string;
@@ -489,7 +529,13 @@ export function saveSubmission(
 	writeDelegateFile(profile, file, JSON.stringify({ ...record, submission }) + "\n");
 }
 
+function validDigest(value: unknown) {
+	return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
 function validateSubmission(record: DelegateRecord): void {
+	if (record.taskDigest !== undefined && !validDigest(record.taskDigest))
+		throw new Error("Invalid task fingerprint");
 	for (const value of [
 		record.terminal,
 		record.piSession,
@@ -600,13 +646,19 @@ export function verifySpecialistTools(profile: string, record: DelegateRecord, t
 	);
 }
 
-export function childSession(profile: string, record: DelegateRecord): string | undefined {
+export function verifiedChildSession(profile: string, record: DelegateRecord): string {
 	try {
 		const state = delegatePaneState(profile, record);
-		if (typeof state.session === "string" && isAbsolute(state.session)) return state.session;
+		if (
+			state.model === record.model &&
+			typeof state.session === "string" &&
+			isAbsolute(state.session)
+		)
+			return state.session;
 	} catch {
-		// Older launchers do not publish a Pi session path.
+		// Older launchers cannot confirm the active model.
 	}
+	throw new DelegateError("Cannot verify the delegate model and Pi session. No task was sent.");
 }
 
 export function changedSession(record: DelegateRecord, agent: any) {

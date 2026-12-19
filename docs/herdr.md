@@ -169,7 +169,7 @@ Restoring the conversation cannot resubmit work or write a new result for the ol
 It writes the file atomically with mode `0600`, and later turns typed into the child pane do not replace it.
 A settled turn without an answer writes `outcome.json` beside it instead: `failed` for an error, `canceled` for an abort, and `incomplete` for a length or tool-use stop, an empty reply or no reply.
 ACP refusals and turn request limits end the Pi turn as errors, so they also count as `failed`.
-When a new turn starts in the child before any answer exists, the extension removes `outcome.json`.
+For tracked assignments, Poly retains the outcome until a matching task settles in the same Pi session and model. An unrelated turn cannot publish an answer.
 The extension accepts this only from its launcher parent and refuses paths outside the profile's `delegates` directory or paths containing symlinks.
 Thinking and tool calls are not written.
 Non-launch Pi package commands clear any delegate-result marker inherited from their parent.
@@ -212,7 +212,7 @@ A forced kill cannot run cleanup.
 Pi's graceful SIGTERM and SIGHUP handlers attempt quit cleanup, but cleanup must finish before another process forces termination.
 `wait` prints the ID, model and pane, followed by the answer.
 If the child's turn ended without an answer, `wait` reports the outcome status and reason and exits with code 3 without waiting for the timeout.
-If you continue the task in the child pane, run `wait` again with the same ID.
+If you resubmit the same task in the child pane, run `wait` again with the same ID after it settles.
 Its default timeout is 540 seconds; a timeout reports the Herdr state, exits with code 2 and permits another `wait` with the same ID.
 An unsafe result path stops `wait` with the delegate ID and a refusal that does not reveal the target path.
 From Claude Code, request a [Bash timeout](https://code.claude.com/docs/en/env-vars) of `600000` ms for `wait`, or pass `--timeout` below the Bash timeout used by that call.

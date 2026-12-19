@@ -2,7 +2,8 @@ import {
 	DelegateError,
 	herdr,
 	checkedWaitPath,
-	childSession,
+	verifiedChildSession,
+	delegateTaskDigest,
 	verifySpecialistTools,
 	readDelegate,
 	saveSubmission,
@@ -551,7 +552,8 @@ async function startDelegate(args: string[], profile: string, project: string): 
 	await herdr(["pane", "run", record.pane, shell]);
 	await awaitDelegateIdle(record);
 	if (tools) verifySpecialistTools(profile, record, tools);
-	record.piSession = childSession(profile, record);
+	record.piSession = verifiedChildSession(profile, record);
+	record.taskDigest = delegateTaskDigest(record.id, input.task);
 	// After dispatch begins even a timeout can mean Herdr delivered the task.
 	saveSubmission(profile, record, "uncertain");
 	try {

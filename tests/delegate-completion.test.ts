@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,10 +7,11 @@ import { test, type TestContext } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { registerDelegateResult } from "../src/herdr-resume.ts";
 
-function completionFixture(t: TestContext) {
+function completionFixture(t: TestContext, tracked = false) {
 	const root = mkdtempSync(join(tmpdir(), "poly-completion-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
-	const dir = join(root, "delegates", "fixture");
+	const id = tracked ? randomUUID() : "fixture";
+	const dir = join(root, "delegates", id);
 	mkdirSync(dir, { recursive: true });
 	const result = join(dir, "result.txt");
 	const outcome = join(dir, "outcome.json");
@@ -34,7 +36,11 @@ function completionFixture(t: TestContext) {
 		root,
 	);
 	const branch: any[] = [];
-	const context = { sessionManager: { getBranch: () => branch }, ui: { notify: () => {} } };
+	const context = {
+		model: { provider: "openai-codex", id: "fixture" },
+		sessionManager: { getSessionFile: () => "/pi.jsonl", getBranch: () => branch },
+		ui: { notify: () => {} },
+	};
 	const assistant = (text: string, stopReason: string) =>
 		branch.push({
 			type: "message",
@@ -43,6 +49,22 @@ function completionFixture(t: TestContext) {
 	const user = (text: string) =>
 		branch.push({ type: "message", message: { role: "user", content: text } });
 	return {
+		bind: (overrides: object = {}) =>
+			writeFileSync(
+				join(dir, "record.json"),
+				JSON.stringify({
+					id,
+					model: "openai-codex/fixture",
+					pane: "w1:p1",
+					resultPath: result,
+					submission: "submitted",
+					piSession: "/pi.jsonl",
+					taskDigest: createHash("sha256")
+						.update(id + "\nTask")
+						.digest("hex"),
+					...overrides,
+				}),
+			),
 		branch,
 		result,
 		outcome,
@@ -192,4 +214,33 @@ test("ACP tool progress never supplies a delegate answer", async (t) => {
 		if (text === "initial") assert.equal(existsSync(f.result), false);
 	}
 	assert.equal(readFileSync(f.result, "utf8"), "Done");
+});
+
+test("only the submitted task in its original Pi session can settle a tracked delegate", async (t) => {
+	const f = completionFixture(t, true);
+	f.user("Task");
+	f.assistant("Answer", "stop");
+	for (const overrides of [
+		{ submission: "not-sent" },
+		{ piSession: "/other.jsonl" },
+		{ model: "openai-codex/other" },
+	]) {
+		f.bind(overrides);
+		await f.settle();
+		assert.ok(!existsSync(f.result));
+	}
+	f.bind();
+	f.user("Task");
+	f.assistant("", "error");
+	await f.settle();
+	await f.start();
+	f.user("Something unrelated");
+	f.assistant("Other answer", "stop");
+	await f.settle();
+	assert.ok(!existsSync(f.result));
+	assert.deepEqual(f.readOutcome(), OUTCOMES.error);
+	f.user("Task");
+	f.assistant("Right answer", "stop");
+	await f.settle();
+	assert.equal(readFileSync(f.result, "utf8"), "Right answer");
 });
