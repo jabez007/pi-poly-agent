@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { assertSafeProfile, readConfiguration } from "./profile.ts";
@@ -167,4 +168,23 @@ export function resolveSpecialist(profile: string, name: string): ProfileSpecial
 	const found = specialistCatalog(profile).agents.find((agent) => agent.name === name);
 	if (!found) invalid("not found or ambiguous. Check the profile's agents directory");
 	return found;
+}
+
+/** Bind the TUI preview to the effective profile definition read by the CLI. */
+export function specialistDigest(agent: ProfileSpecialist) {
+	return createHash("sha256").update(JSON.stringify(agent)).digest("hex");
+}
+
+export function specialistTask(agent: ProfileSpecialist, task: string) {
+	if (agent.packageFields.length || agent.tools)
+		invalid("requires pi-subagents for its execution settings");
+	const text = ["Specialist: " + agent.name, agent.instructions, "Assignment", task].join("\n\n");
+	if (Buffer.byteLength(text) > MAX_BYTES || /\p{Cc}/u.test(text.replace(/[\n\t]/g, "")))
+		invalid("assignment exceeds 64 KiB or contains controls");
+	try {
+		assertNoSecrets(text);
+	} catch {
+		invalid("assignment contains possible sensitive content");
+	}
+	return text;
 }

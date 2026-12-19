@@ -981,3 +981,28 @@ test("delegate retains the child Pi session when Herdr omits it at startup", asy
 	const listed = await f.run(["list", "--json"]);
 	assert.equal(JSON.parse(listed.stdout).delegates[0].session, session);
 });
+
+test("delegate agent resolves a model preference and submits the role as task text only", async (t) => {
+	const f = await delegateFixture(t);
+	mkdirSync(join(f.profile, "agents"));
+	writeFileSync(
+		join(f.profile, "agents", "audit.md"),
+		"---\nname: auditor\ndescription: Read evidence\nmodel: openai-codex/fixture\n---\nCheck $(false) literally.",
+	);
+	const args = ["--agent", "auditor", "Explain findings."];
+	const changed = await f.run(["--agent-digest", "bad", ...args]);
+	assert.equal(changed.code, 1);
+	assert.deepEqual(f.calls(), []);
+	const r = await f.run(args);
+	assert.equal(r.code, 0, r.stderr);
+	const submitted = f.calls().at(-1);
+	assert.deepEqual(submitted.slice(0, 3), ["agent", "prompt", "w2:p3"]);
+	assert.match(
+		submitted[3],
+		/auditor[\s\S]*Check \$\(false\) literally\.[\s\S]*Explain findings\./,
+	);
+	assert.doesNotMatch(f.calls()[1][3], /Check|Explain/);
+	const record = readFileSync(join(f.profile, "delegates", r.stdout.trim(), "record.json"), "utf8");
+	assert.equal(JSON.parse(record).model, "openai-codex/fixture");
+	assert.doesNotMatch(record, /Check|Explain/);
+});

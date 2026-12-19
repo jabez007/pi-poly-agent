@@ -1970,3 +1970,43 @@ test("poly-specialists browses profile instructions without starting an agent", 
 	assert.equal(f.starts(), 0);
 	assert.deepEqual(f.editorTexts, []);
 });
+
+test("poly-delegate previews a specialist, pins its definition and keeps instructions out of CLI args", async (t) => {
+	const f = await quitFixture(t);
+	const previous = process.env.PI_POLY_LAUNCH;
+	process.env.PI_POLY_LAUNCH = String(process.ppid);
+	t.after(() => {
+		if (previous === undefined) delete process.env.PI_POLY_LAUNCH;
+		else process.env.PI_POLY_LAUNCH = previous;
+	});
+	mkdirSync(join(f.profile, "agents"));
+	writeFileSync(
+		join(f.profile, "agents", "audit.md"),
+		"---\nname: auditor\ndescription: Review\nmodel: kimi-coding/fixture\n---\nPrivate instructions.",
+	);
+	f.context.modelRegistry = {
+		getAvailable: () => [
+			{ provider: "openai-codex", id: "other" },
+			{ provider: "kimi-coding", id: "fixture" },
+		],
+	};
+	f.context.ui.select = async (title: string, options: string[]) =>
+		title === "Delegate as" ? options[1] : options[0];
+	f.context.ui.input = async () => "";
+	const calls: string[][] = [];
+	f.pi.exec = async (_: string, args: string[]) => {
+		calls.push(args);
+		return { code: 1, stdout: "" };
+	};
+	for (const approved of [false, true]) {
+		f.context.ui.editor = async (_: string, text: string) =>
+			!text ? "Task" : approved ? text : undefined;
+		await f.commands.get("poly-delegate").handler("", f.context);
+	}
+	assert.equal(calls.length, 1);
+	const args = calls[0];
+	assert.equal(args[args.indexOf("--model") + 1], "kimi-coding/fixture");
+	assert.equal(args[args.indexOf("--agent") + 1], "auditor");
+	assert.match(args[args.indexOf("--agent-digest") + 1], /^[a-f0-9]{64}$/);
+	assert.doesNotMatch(JSON.stringify(args), /Private instructions/);
+});

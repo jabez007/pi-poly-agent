@@ -35,3 +35,16 @@ poly specialists validate
 These commands work offline without Herdr or pi-subagents. The version 1 JSON listing omits instruction bodies. Only `show` prints them.
 Validation exits nonzero for broken or conflicting definitions. A valid file may still require pi-subagents to run.
 In Pi use `/poly-specialists` or `/poly-specialists auditor` for a preview. Edits in this preview are discarded.
+
+## Delegate a task
+
+Run `/poly-delegate` in a managed Herdr parent pane. Choose **General purpose** or a specialist. The model picker puts an available preference first. Check the combined assignment and submit the preview unchanged, then confirm the destination.
+A changed definition or model preference between preview and dispatch cancels submission. Inspect the profile before retrying.
+
+```bash
+poly delegate --agent auditor --model kimi-coding/kimi-for-coding "Check the proposed change."
+```
+
+The CLI uses the definition without an interactive preview. An explicit model overrides the profile preference, then the file preference. Without any of these, the CLI requires `--model`.
+The instructions and assignment travel as one user prompt, up to 64 KiB combined. The destination keeps its own system instructions and permissions. Review sensitive content before sending. Local processes can see task arguments.
+Use `--role` or `/poly-delegate reviewer` for a label alone. Labels never load files.

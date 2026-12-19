@@ -286,6 +286,8 @@ async function spawnPi(
 }
 
 const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] [--role <label>] "<task>"
+poly delegate --agent <name> [--model <provider/model>] [--worktree <branch>] "<task>"
+An agent loads profile instructions. An explicit model overrides the profile preference.
 Creates a new Herdr pane, launches Poly and sends the task after native Pi is idle.
 Targets: openai-codex, kimi-coding, zai, codex-acp, antigravity-acp, claude-acp; their existing policy checks apply.
 Parent permission ceilings cap ACP startup modes. Native targets always ask before each Pi tool call.
@@ -338,12 +340,7 @@ async function delegateCommand(args: string[], profile: string, project: string)
 	await startDelegate(args, profile, project);
 }
 
-function delegateInput(args: string[]): {
-	model: string;
-	branch?: string;
-	role?: string;
-	task: string;
-} {
+function delegateInput(args: string[]) {
 	const rest = [...args];
 	const take = (flag: string) => {
 		const at = rest.indexOf(flag);
@@ -355,17 +352,46 @@ function delegateInput(args: string[]): {
 	const model = take("--model");
 	const branch = take("--worktree");
 	const role = take("--role");
+	const agent = take("--agent");
+	const digest = take("--agent-digest");
 	if (role && !DELEGATE_ROLE.test(role))
 		throw new DelegateError("Supply a short lowercase role label.");
-	if (!model || rest.length !== 1 || !rest[0].trim() || rest[0].startsWith("--"))
+	if ((!model && !agent) || rest.length !== 1 || !rest[0].trim() || rest[0].startsWith("--"))
 		throw new DelegateError(
 			'Usage: poly delegate --model <provider/model> [--worktree <branch>] [--role <label>] "<task>"',
 		);
-	return { model, branch, role, task: rest[0] };
+	return { model, branch, role, agent, digest, task: rest[0] };
+}
+
+async function prepareDelegate(args: string[], profile: string) {
+	const { agent, digest, model, ...task } = delegateInput(args);
+	if ((agent && task.role) || (digest && !agent))
+		throw new DelegateError("Choose either --agent or --role.");
+	if (!agent) return { ...task, model: model!, specialist: undefined };
+	const { resolveSpecialist, specialistDigest, specialistTask, SpecialistError } = await import(
+		"../src/specialists.ts"
+	);
+	try {
+		const specialist = resolveSpecialist(profile, agent);
+		if (digest && specialistDigest(specialist) !== digest)
+			throw new DelegateError("Specialist changed since preview. Review it again.");
+		const target = model ?? specialist.model;
+		if (!target) throw new DelegateError("Choose --model or configure a specialist model.");
+		return {
+			...task,
+			model: target,
+			role: specialist.name,
+			specialist,
+			task: specialistTask(specialist, task.task),
+		};
+	} catch (error) {
+		if (error instanceof SpecialistError) throw new DelegateError(error.message);
+		throw error;
+	}
 }
 
 function validateDelegate(
-	input: ReturnType<typeof delegateInput>,
+	input: Awaited<ReturnType<typeof prepareDelegate>>,
 	profile: string,
 	project: string,
 ): void {
@@ -468,7 +494,7 @@ function newDelegateRecord(
 }
 
 async function startDelegate(args: string[], profile: string, project: string): Promise<void> {
-	const input = delegateInput(args);
+	const input = await prepareDelegate(args, profile);
 	validateDelegate(input, profile, project);
 	let ceiling: PermissionLevel;
 	try {

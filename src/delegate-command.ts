@@ -5,9 +5,27 @@ import { handoffMarkdown, latestReviewedHandoff } from "./handoff.ts";
 import { DelegateError, herdrEnvironment, parentPermissionLevel } from "./herdr-resume.ts";
 import { loadPolicy } from "./profile.ts";
 import { runtimeCapabilities } from "./runtime-capabilities.ts";
+import {
+	specialistCatalog,
+	specialistDigest,
+	specialistTask,
+	SpecialistError,
+	type ProfileSpecialist,
+} from "./specialists.ts";
 import { assertNoSecrets } from "./secrets.ts";
 
-async function chooseTarget(profile: string, ctx: ExtensionContext) {
+async function chooseSpecialist(profile: string, ctx: ExtensionContext) {
+	const { agents, errors } = specialistCatalog(profile);
+	if (errors.length)
+		ctx.ui.notify("Some specialists are unavailable. Check /poly-specialists.", "warning");
+	if (!agents.length) return undefined;
+	const labels = agents.map((a) => a.name + " | " + a.description);
+	const choice = await ctx.ui.select("Delegate as", ["General purpose", ...labels]);
+	if (!choice) return null;
+	return agents[labels.indexOf(choice)];
+}
+
+async function chooseTarget(profile: string, ctx: ExtensionContext, agent?: ProfileSpecialist) {
 	const policy = loadPolicy(profile);
 	const targets = ctx.modelRegistry
 		.getAvailable()
@@ -18,6 +36,7 @@ async function chooseTarget(profile: string, ctx: ExtensionContext) {
 		.map(({ provider, id }) => provider + "/" + id);
 	if (!targets.length)
 		throw new DelegateError("No delegate models available. Check /model and provider discovery.");
+	if (agent?.model) targets.sort((a, b) => Number(b === agent.model) - Number(a === agent.model));
 	return ctx.ui.select("Delegate to which model?", targets);
 }
 
@@ -51,7 +70,9 @@ async function composeTask(ctx: ExtensionContext, model: string) {
 }
 
 async function dispatch(pi: ExtensionAPI, profile: string, ctx: ExtensionContext, role: string) {
-	const model = await chooseTarget(profile, ctx);
+	const agent = role ? undefined : await chooseSpecialist(profile, ctx);
+	if (agent === null) return;
+	const model = await chooseTarget(profile, ctx, agent);
 	if (!model) return;
 	const branch = (
 		await ctx.ui.input("New Herdr worktree branch · Leave blank to share this checkout")
@@ -59,6 +80,28 @@ async function dispatch(pi: ExtensionAPI, profile: string, ctx: ExtensionContext
 	if (branch === undefined) return;
 	const task = await composeTask(ctx, model);
 	if (!task) return;
+	if (agent) {
+		const text = specialistTask(agent, task);
+		const preview = await ctx.ui.editor(
+			"Review specialist assignment · Submit unchanged to continue",
+			text,
+		);
+		if (preview !== text && preview !== text.replaceAll("\t", "    ").trim()) return;
+	}
+	await submit(pi, profile, ctx, { role, model, agent, branch, task });
+}
+async function submit(
+	pi: ExtensionAPI,
+	profile: string,
+	ctx: ExtensionContext,
+	{
+		role,
+		model,
+		agent,
+		branch,
+		task,
+	}: { role: string; model: string; agent?: ProfileSpecialist; branch: string; task: string },
+) {
 	const ceiling = parentPermissionLevel(profile, process.env.HERDR_PANE_ID!, true);
 	const destination = branch
 		? `New branch ${branch} from ${ctx.cwd}`
@@ -66,7 +109,7 @@ async function dispatch(pi: ExtensionAPI, profile: string, ctx: ExtensionContext
 	if (
 		!(await ctx.ui.confirm(
 			`Send to ${model}?`,
-			`${destination}\nRole label ${role || "unassigned"} · Startup ceiling ${ceiling}\nNative tools may run without asking. Worktrees do not restrict filesystem access.`,
+			`${destination}\nRole ${agent?.name || role || "unassigned"} · Startup ceiling ${ceiling}\nNative tools may run without asking. Worktrees do not restrict filesystem access.`,
 		))
 	)
 		return;
@@ -82,6 +125,7 @@ async function dispatch(pi: ExtensionAPI, profile: string, ctx: ExtensionContext
 		"--model",
 		model,
 	];
+	if (agent) args.push("--agent", agent.name, "--agent-digest", specialistDigest(agent));
 	if (role) args.push("--role", role);
 	if (branch) args.push("--worktree", branch);
 	ctx.ui.notify("Starting delegate in Herdr…", "info");
@@ -112,7 +156,7 @@ export function registerDelegateCommand(pi: ExtensionAPI, profile: string) {
 				await dispatch(pi, profile, ctx, role);
 			} catch (error) {
 				ctx.ui.notify(
-					error instanceof DelegateError
+					error instanceof DelegateError || error instanceof SpecialistError
 						? error.message
 						: "Delegation unavailable. Inspect /poly-agents and Herdr before retrying.",
 					"error",
