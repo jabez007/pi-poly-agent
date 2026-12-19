@@ -588,7 +588,10 @@ test("Pi expands a local template and skill for review before Claude ACP receive
 	const agentDir = f.profile;
 	mkdirSync(join(agentDir, "prompts"), { recursive: true });
 	mkdirSync(join(agentDir, "skills", "local-review"), { recursive: true });
-	writeFileSync(join(agentDir, "prompts", "commit.md"), "Review staged files for $ARGUMENTS");
+	writeFileSync(
+		join(agentDir, "prompts", "commit.md"),
+		"Review staged files for $ARGUMENTS\n\tUse judgment.\n",
+	);
 	writeFileSync(
 		join(agentDir, "skills", "local-review", "SKILL.md"),
 		"---\nname: local-review\ndescription: Local practice\n---\nCheck this diff.",
@@ -626,7 +629,7 @@ test("Pi expands a local template and skill for review before Claude ACP receive
 			confirm: async () => false,
 			editor: async (_title, text) => {
 				previews.push(text!);
-				return previews.length === 3 ? text + " edited" : text;
+				return previews.length === 3 ? text + " edited" : text?.replaceAll("\t", "    ").trim();
 			},
 		},
 	});

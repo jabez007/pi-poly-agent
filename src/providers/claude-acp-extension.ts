@@ -125,7 +125,10 @@ function promptReview(pi: ExtensionAPI, ctx: ExtensionContext | undefined, name:
 				`Send to ${name}? Submit unchanged to approve. Escape or changes cancel.`,
 				text,
 			);
-			return reviewed === text;
+			// Pi's editor normalizes line endings and tabs on load and trims on submit.
+			// Approve only that rendering or the exact text. Send the original in either case.
+			const rendered = text.replace(/\r\n?/g, "\n").replaceAll("\t", "    ").trim();
+			return reviewed === text || reviewed === rendered;
 		} finally {
 			pi.events.emit("herdr:blocked", { active: false });
 		}
