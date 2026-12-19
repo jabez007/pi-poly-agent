@@ -301,3 +301,14 @@ The new record links to the previous assignment through `previous`. The original
 Poly rechecks the model, session, parent permissions and specialist tool limits.
 It accepts one successor per confirmed answer. It refuses a busy or restored pane and ambiguous delivery.
 If delivery fails, inspect the conversation before taking further action. Herdr owns the editor, so avoid typing in that pane during submission.
+
+## Inspect an assignment's checkout
+
+Select **Inspect Git changes** in `/poly-agents` or run `poly delegate changes <id>` even outside Herdr.
+Add `--json` for the base revision, initial dirty flag, tracked line counts and untracked paths.
+Binary files have no line counts. Renames appear as a deletion and an addition.
+
+Poly compares the recorded checkout's current files with its starting commit.
+The summary includes committed and pending changes, including other writers' changes. It flags a checkout that started dirty.
+The summary contains no file contents. Use Git to inspect the index separately or review a patch.
+A missing checkout, missing base commit or oversized report can prevent inspection. Delegation still works outside Git.

@@ -1,3 +1,4 @@
+import { checkoutBase, delegateChanges, formatChanges } from "../src/delegate-changes.ts";
 import {
 	DelegateError,
 	herdr,
@@ -311,6 +312,8 @@ Waits for a settled answer file, not just an idle pane. Default timeout: 540 sec
 From Claude Code, request a Bash timeout of 600000 ms for wait, or pass --timeout below the Bash timeout you use.
 Timeout exits with code 2 and reports Herdr state; run wait again with the same ID.
 A child turn that ends without an answer (error, cancel, limit or empty reply) exits with code 3.
+poly delegate changes <id> [--json]
+Compare the current checkout with the Git revision at assignment start.
 poly delegate list [--json]
 Lists submission, checkout, role, answer availability and live Herdr state. List and wait work offline.
 A role labels a record only. It does not load instructions or change permissions.
@@ -332,15 +335,16 @@ async function delegateCommand(args: string[], profile: string, project: string)
 	}
 	assertNode();
 	validateDependencies();
-	if (!["wait", "list"].includes(args[0]) && !herdrEnvironment())
+	if (!["wait", "list", "changes"].includes(args[0]) && !herdrEnvironment())
 		throw new DelegateError("Delegation requires a Herdr pane and its environment.");
 	if (process.env.PI_POLY_DELEGATE_RESULT)
 		throw new DelegateError("A delegated child cannot start more children.");
 	assertSafeProfile(profile);
-	if (args[0] === "list") {
-		await listDelegates(profile, args.slice(1));
-		return;
-	}
+	const inspect = new Map([
+		["changes", showChanges],
+		["list", listDelegates],
+	]).get(args[0]);
+	if (inspect) return inspect(profile, args.slice(1));
 	const control = new Map<string, (profile: string, id: string) => Promise<string | void>>([
 		["recover", focusRestored],
 		["focus", focusDelegate],
@@ -358,6 +362,13 @@ async function delegateCommand(args: string[], profile: string, project: string)
 	}
 	if (args[0] === "follow") return followDelegate(args, profile);
 	await startDelegate(args, profile, project);
+}
+
+async function showChanges(profile: string, args: string[]) {
+	if (args.length !== 1 && !(args.length === 2 && args[1] === "--json"))
+		throw new DelegateError("Usage: poly delegate changes <id> [--json]");
+	const changes = await delegateChanges(readDelegate(profile, args[0]));
+	console.log(args.length === 2 ? JSON.stringify(changes) : formatChanges(changes));
 }
 
 function delegateInput(args: string[]) {
@@ -494,7 +505,14 @@ function newDelegateRecord(
 	pane: string,
 	metadata: Pick<
 		DelegateRecord,
-		"model" | "project" | "checkout" | "branch" | "role" | "specialist"
+		| "model"
+		| "project"
+		| "checkout"
+		| "branch"
+		| "role"
+		| "specialist"
+		| "baseRevision"
+		| "dirtyAtStart"
 	>,
 	ceiling: PermissionLevel,
 ): DelegateRecord {
@@ -543,6 +561,7 @@ async function startDelegate(args: string[], profile: string, project: string): 
 			model: input.model,
 			project,
 			checkout: child.project,
+			...(await checkoutBase(child.project)),
 			branch: input.branch,
 			role: input.role,
 			specialist: input.specialist,
@@ -587,11 +606,12 @@ async function followDelegate(args: string[], profile: string) {
 		prior;
 	if (!checkout) throw new DelegateError("Missing original checkout.");
 	validateDelegate({ model, branch: undefined }, profile, checkout);
+	const base = await checkoutBase(checkout);
 	await verifyFollowUp(profile, prior, ceiling);
 	const next = newDelegateRecord(
 		profile,
 		prior.pane,
-		{ model, project, checkout, branch, role, specialist },
+		{ model, project, checkout, branch, role, specialist, ...base },
 		prior.ceiling!,
 	);
 	Object.assign(next, {

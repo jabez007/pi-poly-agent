@@ -1,3 +1,4 @@
+import { delegateChanges, formatChanges } from "./delegate-changes.ts";
 import { resolve } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -99,6 +100,7 @@ async function follow(pi: ExtensionAPI, profile: string, row: Agent, ctx: Extens
 
 function agentActions(row: Agent) {
 	const actions = ["Back"];
+	if (row.baseRevision) actions.push("Inspect Git changes");
 	if (canFollow(row)) actions.unshift("Send follow-up");
 	if (row.restoredPane) actions.unshift("Focus restored conversation");
 	if (row.result === "yes") actions.unshift("Prepare result in editor");
@@ -149,6 +151,11 @@ async function inspect(pi: ExtensionAPI, profile: string, row: Agent, ctx: Exten
 		.filter(Boolean)
 		.join(" | ");
 	const action = await ctx.ui.select(detail || row.id, actions);
+	if (action === "Inspect Git changes") {
+		const changes = await delegateChanges(readDelegate(profile, row.id));
+		await ctx.ui.editor("Checkout changes · Close to return", formatChanges(changes));
+		return true;
+	}
 	if (action === "Send follow-up") return follow(pi, profile, row, ctx);
 	if (action === "Prepare result in editor") prepareAnswer(profile, row, ctx);
 	if (action === "Focus restored conversation") await focusRestored(profile, row.id);

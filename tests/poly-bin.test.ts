@@ -1123,3 +1123,49 @@ test("follow requires a confirmed answer and idle original pane and claims one s
 		["Initial", "Explain the decision"],
 	);
 });
+
+test("delegate changes compares the real checkout to its recorded base offline without exposing contents", async (t) => {
+	const f = await delegateFixture(t);
+	const git = (...args: string[]) => {
+		const r = spawnSync(
+			"git",
+			["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", ...args],
+			{ cwd: f.checkout, encoding: "utf8" },
+		);
+		assert.equal(r.status, 0, r.stderr);
+		return r.stdout.trim();
+	};
+	git("init", "-q");
+	const file = join(f.checkout, "tracked.txt");
+	writeFileSync(file, "old\n");
+	git("add", "tracked.txt");
+	git("commit", "-qm", "initial");
+	const base = git("rev-parse", "HEAD");
+	writeFileSync(join(f.checkout, "existing"), "preexisting");
+	const started = await f.run([
+		"--model",
+		"openai-codex/fixture",
+		"--worktree",
+		"feature",
+		"Inspect",
+	]);
+	assert.equal(started.code, 0, started.stderr);
+	const id = started.stdout.trim();
+	writeFileSync(file, "secret contents\n");
+	git("add", "tracked.txt");
+	writeFileSync(file, "secret contents\nmore\n");
+	writeFileSync(join(f.checkout, "new\nfile"), "private");
+	delete f.env.HERDR_SOCKET_PATH;
+	const changes = await f.run(["changes", id, "--json"]);
+	assert.equal(changes.code, 0, changes.stderr);
+	assert.deepEqual(JSON.parse(changes.stdout), {
+		baseRevision: base,
+		dirtyAtStart: true,
+		files: [{ path: "tracked.txt", added: 2, deleted: 1 }],
+		untracked: ["existing", "new\nfile"],
+	});
+	const summary = await f.run(["changes", id]);
+	assert.match(summary.stdout, /already had changes/);
+	assert.match(summary.stdout, /new\\nfile/);
+	assert.doesNotMatch(summary.stdout, /secret contents|private/);
+});

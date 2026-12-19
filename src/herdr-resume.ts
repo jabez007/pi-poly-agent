@@ -433,6 +433,8 @@ export type DelegateRecord = {
 	previous?: string;
 	project?: string;
 	checkout?: string;
+	baseRevision?: string;
+	dirtyAtStart?: boolean;
 	branch?: string;
 	role?: string;
 	specialist?: { name: string; file: string; sha256: string; tools?: string[] };
@@ -581,6 +583,14 @@ function readSpecialist(value: NonNullable<DelegateRecord["specialist"]>) {
 }
 
 function validateAssignmentLinks(record: DelegateRecord) {
+	if (
+		record.baseRevision !== undefined &&
+		(typeof record.baseRevision !== "string" ||
+			!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(record.baseRevision))
+	)
+		throw new Error("Invalid Git base");
+	if (record.dirtyAtStart !== undefined && typeof record.dirtyAtStart !== "boolean")
+		throw new Error("Invalid Git state");
 	for (const id of [record.launchId, record.previous]) {
 		if (id !== undefined && (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id)))
 			throw new Error("Invalid assignment link");
