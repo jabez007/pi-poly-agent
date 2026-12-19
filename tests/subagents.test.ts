@@ -25,6 +25,7 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { resolveSpecialist, specialistTask } from "../src/specialists.ts";
 import { bootstrap } from "../src/profile.ts";
 import { deterministicProvider } from "./fixtures/deterministic-provider.ts";
 import { getCurrentTools } from "@earendil-works/pi-ai";
@@ -57,6 +58,10 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 	process.env.PI_SUBAGENTS_TEMP_ROOT = join(root, "subagents-runtime");
 	mkdirSync(join(profile, "agents"));
 	cpSync(resolve("examples/orchestration/agents"), join(profile, "agents"), { recursive: true });
+	writeFileSync(
+		join(profile, "agents", "independent.md"),
+		"---\nname: independent\ndescription: Check evidence\ntools: read, grep\n---\nCite the source of every finding.",
+	);
 	mkdirSync(join(profile, "extensions", "subagent"), { recursive: true });
 	writeFileSync(
 		join(profile, "extensions", "subagent", "config.json"),
@@ -114,8 +119,10 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 	});
 	await session.bindExtensions({ mode: "tui", uiContext: session.extensionRunner.getUIContext() });
 	const observedTools: string[][] = [];
+	let lastRequest = "";
 	new ModelRegistry(runtime).registerProvider(
 		deterministicProvider("openai-codex", (context) => {
+			lastRequest = JSON.stringify(context.messages);
 			observedTools.push(getCurrentTools(context.messages).map((tool) => tool.name));
 			return [{ type: "text", text: "offline child evidence" }];
 		}),
@@ -123,6 +130,7 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 	await session.setModel(runtime.getModel("openai-codex", "fixture")!);
 	const commands = session.extensionRunner.getRegisteredCommands().map((command) => command.name);
 	assert.ok(commands.includes("poly-status"));
+	assert.ok(commands.includes("poly-specialists"));
 	assert.ok(commands.includes("subagents-doctor"));
 	assert.equal(new Set(commands).size, commands.length);
 	const subagents = loader.getExtensions().extensions.find((ext) => ext.tools.has("subagent"))!;
@@ -134,6 +142,24 @@ test("published pi-subagents 0.90.0 loads through Pi beside Poly and executes na
 	const catalog = await call({ action: "list", options: { capabilities: true } });
 	assert.match(JSON.stringify(catalog), /codex-exec/);
 	assert.match(JSON.stringify(catalog), /claude-code/);
+	const definition = resolveSpecialist(profile, "independent");
+	assert.match(
+		specialistTask(definition, "Review.", "openai-codex/fixture"),
+		/Cite the source of every finding/,
+	);
+	const shared = await call({ agent: definition.name, task: "Review.", async: false });
+	assert.equal(shared.isError, undefined, JSON.stringify(shared));
+	assert.ok(lastRequest.includes(definition.instructions));
+	// The package augments its foreground child with its own supervisor channel.
+	assert.deepEqual(
+		observedTools.at(-1)?.toSorted(),
+		["contact_supervisor", ...definition.tools!].toSorted(),
+	);
+	assert.throws(
+		() =>
+			specialistTask(resolveSpecialist(profile, "fixture-cli"), "Review.", "openai-codex/fixture"),
+		/pi-subagents/,
+	);
 	const single = await call({ agent: "scout", task: "Return evidence.", async: false });
 	assert.equal(single.isError, undefined, JSON.stringify(single));
 	assert.match(JSON.stringify(single), /offline child evidence/);

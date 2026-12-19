@@ -64,3 +64,9 @@ Trusted extensions run as application code. Tool selection does not sandbox exte
 The fingerprint covers the parsed instructions, source filename and effective settings. Formatting-only edits can leave it unchanged.
 `/poly-agents` compares the current definition with the original when you inspect a delegate.
 You can still retrieve results if the definition changes or disappears. The record cannot reconstruct old instructions. Use your collection's version history for that.
+
+## Interoperate with pi-subagents
+
+The [offline integration test](../tests/subagents.test.ts) uses the same profile file in Poly and the published pi-subagents 0.90.0 package. The package's foreground runner adds `contact_supervisor` to the declared `read, grep` tools in this fixture. A Poly-managed Herdr delegate requires the exact declared list.
+Use the package's own controls and capability checks for package jobs. Poly never invokes an external runner from frontmatter.
+For ACP, [review the context you share](providers.md) and use the native harness's permission settings.

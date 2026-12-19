@@ -1809,6 +1809,7 @@ test("poly-agents previews a delegate result in the editor without sending it or
 			checkout: f.root,
 			resultPath,
 			role: "reviewer",
+			specialist: { name: "reviewer", file: "review.md", sha256: "e".repeat(64) },
 			submission: "submitted",
 		}),
 	);
@@ -1836,6 +1837,10 @@ test("poly-agents previews a delegate result in the editor without sending it or
 			),
 	);
 	assert.equal(f.starts(), 0);
+	await f.send(f.editorTexts[0]);
+	assert.equal(lastPrompt(f), f.editorTexts[0]);
+	assert.match(lastPrompt(f), /unverified delegate evidence/);
+	assert.doesNotMatch(lastPrompt(f), /review.md|eeeeeeee/);
 });
 
 test("poly-agents lists nearby Herdr agents and only focuses the selected terminal", async (t) => {
@@ -2053,4 +2058,27 @@ test("poly-agents shows changed specialist provenance without loading instructio
 	assert.match(titles[1], /agents\/audit.md.*changed.*tools read/);
 	assert.doesNotMatch(titles.join(" "), /private instructions/);
 	assert.deepEqual(f.editorTexts, []);
+});
+
+test("portable specialist reaches a fresh ACP turn with only explicitly selected evidence", async (t) => {
+	const { resolveSpecialist, specialistTask } = await import("../src/specialists.ts");
+	const f = await switchingFixture(t, "claude-acp");
+	mkdirSync(join(f.profile, "agents"));
+	writeFileSync(
+		join(f.profile, "agents", "external.md"),
+		"---\nname: external\ndescription: Verify evidence\n---\nCheck the source before accepting any claims.",
+	);
+	f.codex("Earlier task", "Private previous answer");
+	writeFileSync(
+		join(f.profile, "poly.json"),
+		JSON.stringify({ ...f.policy, context: { catchUp: false } }),
+	);
+	const assignment = specialistTask(
+		resolveSpecialist(f.profile, "external"),
+		"Verify this one finding.",
+		"claude-acp/claude-fixture",
+	);
+	await f.send(assignment);
+	assert.equal(lastPrompt(f), assignment);
+	assert.doesNotMatch(lastPrompt(f), /Private previous answer|PRIVATE_SYSTEM/);
 });
