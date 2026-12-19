@@ -8,6 +8,7 @@ import {
 	focusDelegate,
 	readDelegate,
 } from "./herdr-resume.ts";
+import { resolveSpecialist, specialistDigest } from "./specialists.ts";
 import { assertNoSecrets } from "./secrets.ts";
 
 type Agent = Awaited<ReturnType<typeof delegateSummaries>>[number];
@@ -15,7 +16,7 @@ type Agent = Awaited<ReturnType<typeof delegateSummaries>>[number];
 function label(row: Agent) {
 	return [
 		row.state,
-		row.role,
+		row.specialist ? row.specialist.name + "@" + row.specialist.sha256.slice(0, 12) : row.role,
 		row.model,
 		row.pane,
 		row.submission,
@@ -60,9 +61,30 @@ function agentActions(row: Agent) {
 	return actions;
 }
 
+function specialistDetails(profile: string, row: Agent) {
+	const saved = row.specialist;
+	if (!saved) return;
+	let status = "unavailable";
+	try {
+		const current = resolveSpecialist(profile, saved.name);
+		status = specialistDigest(current) === saved.sha256 ? "unchanged" : "changed";
+	} catch {
+		// Keep historical answers available after a definition is removed.
+	}
+	return [
+		"agents/" + saved.file,
+		status,
+		saved.tools && "tools " + saved.tools.join(","),
+		saved.sha256,
+	]
+		.filter(Boolean)
+		.join(" · ");
+}
+
 async function inspect(profile: string, row: Agent, ctx: ExtensionContext) {
 	const actions = agentActions(row);
 	const detail = [
+		specialistDetails(profile, row),
 		row.checkout,
 		row.session,
 		row.reason,

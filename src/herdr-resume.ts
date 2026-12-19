@@ -394,6 +394,7 @@ export type DelegateRecord = {
 	checkout?: string;
 	branch?: string;
 	role?: string;
+	specialist?: { name: string; file: string; sha256: string; tools?: string[] };
 	submission?: "not-sent" | "uncertain" | "submitted";
 	parent?: string;
 	startedAt?: string;
@@ -462,6 +463,7 @@ export function readDelegate(profile: string, id: string): DelegateRecord {
 		)
 			throw new Error("Invalid record");
 		validateDelegateMetadata(record);
+		if (record.specialist !== undefined) record.specialist = readSpecialist(record.specialist);
 		// Records from earlier parents remain available for inspection and explicit cancellation.
 		if (typeof record.pane !== "string" || !/^w[0-9]+:p[0-9]+$/.test(record.pane))
 			throw new Error("Invalid pane");
@@ -510,6 +512,25 @@ function validateSubmission(record: DelegateRecord): void {
 		!["not-sent", "uncertain", "submitted"].includes(record.submission)
 	)
 		throw new Error("Invalid submission");
+}
+
+function readSpecialist(value: NonNullable<DelegateRecord["specialist"]>) {
+	const { name, file, sha256, tools } = value;
+	if (typeof name !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(name))
+		throw new Error("Invalid specialist");
+	if (typeof file !== "string" || !/^[\w.-]+\.md$/.test(file))
+		throw new Error("Invalid specialist source");
+	if (typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256))
+		throw new Error("Invalid fingerprint");
+	if (tools !== undefined) {
+		if (
+			!Array.isArray(tools) ||
+			tools.some((tool) => typeof tool !== "string" || tool.includes(","))
+		)
+			throw new Error("Invalid tools");
+		specialistToolArgument(["--specialist-tools", tools.join(",")]);
+	}
+	return { name, file, sha256, tools };
 }
 
 function validateDelegateMetadata(record: DelegateRecord): void {

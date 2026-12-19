@@ -57,3 +57,10 @@ Poly filters the model picker and rejects incompatible CLI requests before creat
 Managed launches use Pi's tool selection and disable MCP for restricted tasks. Poly checks the child model and active tools before submitting the task and blocks out-of-list calls. Herdr restore carries the tool list forward.
 For a manual relaunch of a restricted session include `--specialist-tools read,grep,find,ls` with the original list. A Pi session file alone does not enforce tool limits.
 Trusted extensions run as application code. Tool selection does not sandbox extensions, shell access or filesystem access.
+
+## Inspect a past assignment
+
+`poly delegate list` shows a specialist name and a short fingerprint. Use `poly delegate list --json` for the full `specialist` object with `name`, profile-relative agent filename `file`, `sha256` and any `tools`.
+The fingerprint covers the parsed instructions, source filename and effective settings. Formatting-only edits can leave it unchanged.
+`/poly-agents` compares the current definition with the original when you inspect a delegate.
+You can still retrieve results if the definition changes or disappears. The record cannot reconstruct old instructions. Use your collection's version history for that.

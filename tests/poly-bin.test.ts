@@ -1005,6 +1005,15 @@ test("delegate agent resolves a model preference and submits the role as task te
 	const record = readFileSync(join(f.profile, "delegates", r.stdout.trim(), "record.json"), "utf8");
 	assert.equal(JSON.parse(record).model, "openai-codex/fixture");
 	assert.doesNotMatch(record, /Check|Explain/);
+	const data = JSON.parse(record);
+	assert.equal(data.specialist.name, "auditor");
+	assert.equal(data.specialist.file, "audit.md");
+	assert.match(data.specialist.sha256, /^[a-f0-9]{64}$/);
+	rmSync(join(f.profile, "agents", "audit.md"));
+	delete f.env.HERDR_SOCKET_PATH;
+	const list = await f.run(["list", "--json"]);
+	assert.deepEqual(JSON.parse(list.stdout).delegates[0].specialist, data.specialist);
+	assert.doesNotMatch(list.stdout, /Check|Explain/);
 });
 
 test("delegate refuses incompatible specialist policy before dispatch and checks the native child", async (t) => {

@@ -385,7 +385,12 @@ async function prepareDelegate(args: string[], profile: string) {
 			...task,
 			model: target,
 			role: specialist.name,
-			specialist,
+			specialist: {
+				name: specialist.name,
+				file: specialist.file,
+				sha256: specialistDigest(specialist),
+				tools: specialist.tools,
+			},
 			task: specialistTask(specialist, task.task, target),
 		};
 	} catch (error) {
@@ -471,7 +476,10 @@ async function createDelegatePane(
 function newDelegateRecord(
 	profile: string,
 	pane: string,
-	metadata: Pick<DelegateRecord, "model" | "project" | "checkout" | "branch" | "role">,
+	metadata: Pick<
+		DelegateRecord,
+		"model" | "project" | "checkout" | "branch" | "role" | "specialist"
+	>,
 	ceiling: PermissionLevel,
 ): DelegateRecord {
 	const id = randomUUID();
@@ -521,6 +529,7 @@ async function startDelegate(args: string[], profile: string, project: string): 
 			checkout: child.project,
 			branch: input.branch,
 			role: input.role,
+			specialist: input.specialist,
 		},
 		ceiling,
 	);
@@ -605,7 +614,7 @@ async function listDelegates(profile: string, args: string[]) {
 	}
 	for (const r of delegates) {
 		console.log(
-			`Delegate ${r.id} | ${r.model} | ${r.pane} | parent ${r.parent || "unknown"} | started ${r.startedAt || "unknown"} | result ${r.result} | ${r.state} | ${r.submission} | ${r.role || "unassigned"} | ${r.checkout || "unknown"}`,
+			`Delegate ${r.id} | ${r.model} | ${r.pane} | parent ${r.parent || "unknown"} | started ${r.startedAt || "unknown"} | result ${r.result} | ${r.state} | ${r.submission} | ${r.specialist ? r.specialist.name + "@" + r.specialist.sha256.slice(0, 12) : r.role || "unassigned"} | ${r.checkout || "unknown"}`,
 		);
 	}
 }

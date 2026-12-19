@@ -2034,3 +2034,23 @@ test("limited specialist tools block disallowed calls before approval and refuse
 	assert.equal(await check({ toolName: "read" }, f.context), undefined);
 	assert.equal(f.confirmations.length, 1);
 });
+
+test("poly-agents shows changed specialist provenance without loading instructions into the editor", async (t) => {
+	const f = await quitFixture(t);
+	const saved = { file: "audit.md", name: "auditor", sha256: "a".repeat(64), tools: ["read"] };
+	f.record({ specialist: saved, project: f.root }, true);
+	mkdirSync(join(f.profile, "agents"));
+	writeFileSync(
+		join(f.profile, "agents", saved.file),
+		"---\nname: auditor\ndescription: Check evidence\n---\nNew private instructions",
+	);
+	const titles: string[] = [];
+	f.context.ui.select = async (title: string, options: string[]) => {
+		titles.push(title);
+		return options.find((value) => value.includes("auditor@aaaaaaaaaaaa"));
+	};
+	await f.commands.get("poly-agents").handler("", f.context);
+	assert.match(titles[1], /agents\/audit.md.*changed.*tools read/);
+	assert.doesNotMatch(titles.join(" "), /private instructions/);
+	assert.deepEqual(f.editorTexts, []);
+});

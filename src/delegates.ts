@@ -94,6 +94,7 @@ function summary(profile: string, record: DelegateRecord) {
 		checkout,
 		branch,
 		role,
+		specialist: record.specialist,
 		submission: submission ?? "unknown",
 		result: answered ? "yes" : (outcome?.status ?? "no"),
 		reason: outcome?.reason,
