@@ -862,3 +862,56 @@ test("generic ACP delegation is refused before records or Herdr commands", async
 	assert.deepEqual(f.calls(), []);
 	assert.equal(existsSync(join(f.profile, "delegates")), false);
 });
+
+test("delegate JSON distinguishes an accepted worktree task from an unsubmitted task offline", async (t) => {
+	const f = await delegateFixture(t);
+	const result = await f.run([
+		"--model",
+		"openai-codex/fixture",
+		"--worktree",
+		"fix/task",
+		"--role",
+		"journeyman",
+		"Private task",
+	]);
+	assert.equal(result.code, 0, result.stderr);
+	const id = result.stdout.trim();
+	const dir = join(f.profile, "delegates", id);
+	writeFileSync(join(dir, "result.txt"), "Private answer");
+	writeFileSync(f.config, JSON.stringify({ state: "blocked" }));
+	const blocked = await f.run(["--model", "openai-codex/fixture", "Another private task"]);
+	assert.equal(blocked.code, 1);
+	const calls = f.calls();
+	delete f.env.HERDR_SOCKET_PATH;
+	const listed = await f.run(["list", "--json"]);
+	assert.equal(listed.code, 0, listed.stderr);
+	const view = JSON.parse(listed.stdout);
+	assert.equal(view.version, 1);
+	assert.equal(view.delegates.length, 2);
+	const accepted = view.delegates.find((item: any) => item.id === id);
+	assert.equal(accepted.role, "journeyman");
+	assert.equal(accepted.project, f.root);
+	assert.equal(accepted.checkout, f.checkout);
+	assert.equal(accepted.branch, "fix/task");
+	assert.equal(accepted.submission, "submitted");
+	assert.equal(accepted.result, "yes");
+	assert.equal(accepted.state, "offline");
+	assert.equal(view.delegates.find((item: any) => item.id !== id).submission, "not-sent");
+	assert.doesNotMatch(listed.stdout, /private|api\.sock|result\.txt/i);
+	const answer = await f.run(["wait", id]);
+	assert.match(answer.stdout, /Private answer/);
+	assert.deepEqual(f.calls(), calls);
+});
+
+test("delegate preserves ambiguous delivery on Herdr prompt failure without retrying", async (t) => {
+	const f = await delegateFixture(t);
+	writeFileSync(f.config, JSON.stringify({ state: "idle", fail: "agent prompt" }));
+	const result = await f.run(["--model", "openai-codex/fixture", "Secret"]);
+	assert.equal(result.code, 1);
+	assert.match(result.stderr, /delivery is uncertain/i);
+	const listed = await f.run(["list", "--json"]);
+	const [entry] = JSON.parse(listed.stdout).delegates;
+	assert.equal(entry.submission, "uncertain");
+	assert.ok(result.stderr.includes(entry.id));
+	assert.equal(f.calls().filter(([a, b]) => a === "agent" && b === "prompt").length, 1);
+});

@@ -14,7 +14,21 @@ Each execution has one owner. Installing the optional package does not import ex
 `poly delegate` creates a validated record before launching its new pane.
 It waits for Poly readiness before submitting one unchanged task argument.
 A blocked startup or failed pane command submits no task. Retained records and the pane permit inspection.
-`list` reports record identity, parent, start time, result presence, and the observed Herdr state.
+Use `poly delegate list --json` to inspect a profile after a restart. The version 1 response contains a `delegates` array.
+Each new record identifies the original project, checkout, requested branch, model, parent pane, start time and startup ceiling.
+An optional `--role journeyman` labels the record. It grants no tools and loads no specialist instructions.
+The listing excludes prompts, answers, socket paths and arbitrary extra record fields. Local paths can identify private projects.
+
+The `submission` field describes delivery to Herdr. A child can still fail after submission.
+
+- `not-sent` means Poly has not called Herdr to deliver the task.
+- `uncertain` means dispatch began without a recorded acknowledgement. Check the pane before retrying to avoid duplicate work.
+- `submitted` means Herdr acknowledged the request.
+- `unknown` covers older records.
+
+The separate `result` field holds `yes`, `no`, or a settled failure status with a separate `reason`.
+Both `list` and `wait` can read local records outside Herdr. The live pane state then reads `offline`.
+Starting and canceling still require Herdr.
 `wait` treats the atomically written `result.txt` as completion, rather than an idle pane.
 A settled turn without an answer writes `outcome.json`, and `wait` reports it with exit code 3 instead of waiting for the timeout.
 These behaviors are covered by [CLI tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/poly-bin.test.ts).

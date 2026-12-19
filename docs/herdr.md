@@ -166,6 +166,7 @@ Give it the desired Codex ACP model ID; the commands are:
 poly delegate --model codex-acp/<model-id> "Inspect the failing test and report the cause without changing files."
 poly delegate wait <delegate-id>
 poly delegate list
+poly delegate list --json
 poly delegate cancel <unfinished-delegate-id>
 ```
 
@@ -239,7 +240,8 @@ Separate writes to the caller's checkout and a scratch directory under home both
 Native permission settings determine which actions ask.
 For Gemini, enable `google`, sign in through `agy` and discover models with `/poly-google-discover` first.
 Kimi key use requires `kimiApiKey`, and Z.AI requires `zaiCodingPlan`.
-Run inside Herdr with the calling profile in `PI_POLY_PROFILE`; delegated children cannot start more children.
+Start and cancel tasks inside Herdr with the calling profile in `PI_POLY_PROFILE`. Delegated children cannot start more children.
+Use [the submission and result fields](delegation-lifecycle.md#standalone-poly-delegates) to check uncertain delivery before retrying. You can list tasks and read answers outside Herdr.
 Without a worktree, the child shares the project directory.
 Use `--worktree <branch>` for tasks that change files, so Herdr creates a separate checkout.
 A worktree gives the delegate its own checkout but does not stop an `auto` delegate from writing elsewhere, as the live checks above show.

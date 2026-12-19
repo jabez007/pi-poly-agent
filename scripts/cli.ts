@@ -3,14 +3,14 @@ import {
 	herdr,
 	checkedWaitPath,
 	readDelegate,
-	delegateRecords,
+	saveSubmission,
 	cancelDelegate,
 	delegateOutcomePath,
 	readDelegateOutcome,
-	delegateServer,
 	herdrServerId,
 	type DelegateRecord,
 } from "../src/herdr-resume.ts";
+import { delegateState, delegateSummaries } from "../src/delegates.ts";
 import { randomUUID } from "node:crypto";
 import {
 	DEPENDENCY_PINS as VERSIONS,
@@ -280,7 +280,7 @@ async function spawnPi(
 	});
 }
 
-const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] "<task>"
+const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] [--role <label>] "<task>"
 Creates a new Herdr pane, launches Poly and sends the task after native Pi is idle.
 Targets: openai-codex, kimi-coding, zai, codex-acp, antigravity-acp, claude-acp; their existing policy checks apply.
 Parent permission ceilings cap ACP startup modes. Native targets always ask before each Pi tool call.
@@ -291,8 +291,9 @@ Waits for a settled answer file, not just an idle pane. Default timeout: 540 sec
 From Claude Code, request a Bash timeout of 600000 ms for wait, or pass --timeout below the Bash timeout you use.
 Timeout exits with code 2 and reports Herdr state; run wait again with the same ID.
 A child turn that ends without an answer (error, cancel, limit or empty reply) exits with code 3.
-poly delegate list
-Lists validated records with parent, start time, answer availability and live Herdr state.
+poly delegate list [--json]
+Lists submission, checkout, role, answer availability and live Herdr state. List and wait work offline.
+A role labels a record only. It does not load instructions or change permissions.
 poly delegate cancel <id>
 Closes an unfinished recorded pi/poly pane. Keeps records, results and worktrees; finished children are left alone.
 Children cannot delegate. Run inside Herdr with the calling Poly profile in PI_POLY_PROFILE.
@@ -305,14 +306,13 @@ async function delegateCommand(args: string[], profile: string, project: string)
 	}
 	assertNode();
 	validateDependencies();
-	if (!herdrEnvironment())
+	if (!["wait", "list"].includes(args[0]) && !herdrEnvironment())
 		throw new DelegateError("Delegation requires a Herdr pane and its environment.");
 	if (process.env.PI_POLY_DELEGATE_RESULT)
 		throw new DelegateError("A delegated child cannot start more children.");
 	assertSafeProfile(profile);
 	if (args[0] === "list") {
-		if (args.length !== 1) throw new DelegateError("Usage: poly delegate list");
-		await listDelegates(profile);
+		await listDelegates(profile, args.slice(1));
 		return;
 	}
 	if (args[0] === "cancel") {
@@ -327,7 +327,12 @@ async function delegateCommand(args: string[], profile: string, project: string)
 	await startDelegate(args, profile, project);
 }
 
-function delegateInput(args: string[]): { model: string; branch?: string; task: string } {
+function delegateInput(args: string[]): {
+	model: string;
+	branch?: string;
+	role?: string;
+	task: string;
+} {
 	const rest = [...args];
 	const take = (flag: string) => {
 		const at = rest.indexOf(flag);
@@ -338,11 +343,14 @@ function delegateInput(args: string[]): { model: string; branch?: string; task: 
 	};
 	const model = take("--model");
 	const branch = take("--worktree");
+	const role = take("--role");
+	if (role && !/^[a-z][a-z0-9-]{0,63}$/.test(role))
+		throw new DelegateError("Supply a short lowercase role label.");
 	if (!model || rest.length !== 1 || !rest[0].trim() || rest[0].startsWith("--"))
 		throw new DelegateError(
-			'Usage: poly delegate --model <provider/model> [--worktree <branch>] "<task>"',
+			'Usage: poly delegate --model <provider/model> [--worktree <branch>] [--role <label>] "<task>"',
 		);
-	return { model, branch, task: rest[0] };
+	return { model, branch, role, task: rest[0] };
 }
 
 function validateDelegate(
@@ -422,7 +430,7 @@ async function createDelegatePane(
 function newDelegateRecord(
 	profile: string,
 	pane: string,
-	model: string,
+	metadata: Pick<DelegateRecord, "model" | "project" | "checkout" | "branch" | "role">,
 	ceiling: PermissionLevel,
 ): DelegateRecord {
 	const id = randomUUID();
@@ -433,7 +441,8 @@ function newDelegateRecord(
 	const record = {
 		id,
 		pane,
-		model,
+		...metadata,
+		submission: "not-sent" as const,
 		ceiling,
 		parent: process.env.HERDR_PANE_ID!,
 		startedAt: new Date().toISOString(),
@@ -462,7 +471,18 @@ async function startDelegate(args: string[], profile: string, project: string): 
 		throw new DelegateError((error as Error).message);
 	}
 	const child = await createDelegatePane(project, input.branch);
-	const record = newDelegateRecord(profile, child.pane, input.model, ceiling);
+	const record = newDelegateRecord(
+		profile,
+		child.pane,
+		{
+			model: input.model,
+			project,
+			checkout: child.project,
+			branch: input.branch,
+			role: input.role,
+		},
+		ceiling,
+	);
 	const launch = [
 		"poly",
 		"launch",
@@ -478,7 +498,16 @@ async function startDelegate(args: string[], profile: string, project: string): 
 	const shell = launch.map((arg) => "'" + arg.replaceAll("'", "'\\''") + "'").join(" ");
 	await herdr(["pane", "run", record.pane, shell]);
 	await awaitDelegateIdle(record);
-	await herdr(["agent", "prompt", record.pane, input.task]);
+	// After dispatch begins even a timeout can mean Herdr delivered the task.
+	saveSubmission(profile, record, "uncertain");
+	try {
+		await herdr(["agent", "prompt", record.pane, input.task]);
+		saveSubmission(profile, record, "submitted");
+	} catch {
+		throw new DelegateError(
+			`Delegate ${record.id} delivery is uncertain. Inspect pane ${record.pane} before retrying.`,
+		);
+	}
 	console.log(record.id);
 }
 
@@ -510,37 +539,17 @@ async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 	);
 }
 
-async function delegateState(record: DelegateRecord): Promise<string> {
-	// This server's pane with the same ID would report an unrelated agent.
-	if (delegateServer(record) === "other") return "another Herdr server";
-	try {
-		return String(
-			(await herdr(["agent", "get", record.pane]))?.agent?.agent_status || "unavailable",
-		);
-	} catch {
-		return "unavailable";
+async function listDelegates(profile: string, args: string[]) {
+	if (args.length && (args.length !== 1 || args[0] !== "--json"))
+		throw new DelegateError("Usage: poly delegate list [--json]");
+	const delegates = await delegateSummaries(profile);
+	if (args.length) {
+		console.log(JSON.stringify({ version: 1, delegates }, null, 2));
+		return;
 	}
-}
-
-/** "yes" for an answer, the outcome status for a settled turn without one, otherwise "no". */
-function delegateResultState(profile: string, record: DelegateRecord): string {
-	if (existsSync(checkedWaitPath(profile, record.resultPath, record.id))) return "yes";
-	const outcome = checkedWaitPath(profile, delegateOutcomePath(record.resultPath), record.id);
-	return readDelegateOutcome(outcome)?.status ?? "no";
-}
-
-async function listDelegates(profile: string): Promise<void> {
-	for (const record of delegateRecords(profile)) {
-		let result: string;
-		try {
-			result = delegateResultState(profile, record);
-		} catch {
-			// Like an unsafe record, an unsafe result or outcome path hides only its own delegate.
-			continue;
-		}
-		const state = await delegateState(record);
+	for (const r of delegates) {
 		console.log(
-			`Delegate ${record.id} | ${record.model} | ${record.pane} | parent ${record.parent || "unknown"} | started ${record.startedAt || "unknown"} | result ${result} | ${state}`,
+			`Delegate ${r.id} | ${r.model} | ${r.pane} | parent ${r.parent || "unknown"} | started ${r.startedAt || "unknown"} | result ${r.result} | ${r.state} | ${r.submission} | ${r.role || "unassigned"} | ${r.checkout || "unknown"}`,
 		);
 	}
 }

@@ -371,6 +371,11 @@ export function registerDelegatePermissions(
 
 export class DelegateError extends Error {}
 export type DelegateRecord = {
+	project?: string;
+	checkout?: string;
+	branch?: string;
+	role?: string;
+	submission?: "not-sent" | "uncertain" | "submitted";
 	parent?: string;
 	startedAt?: string;
 	id: string;
@@ -449,7 +454,43 @@ export function readDelegate(profile: string, id: string): DelegateRecord {
 	}
 }
 
+export function saveSubmission(
+	profile: string,
+	record: DelegateRecord,
+	submission: NonNullable<DelegateRecord["submission"]>,
+): void {
+	const file = checkedWaitPath(
+		profile,
+		join(profile, "delegates", record.id, "record.json"),
+		record.id,
+	);
+	writeDelegateFile(profile, file, JSON.stringify({ ...record, submission }) + "\n");
+}
+
+function validateSubmission(record: DelegateRecord): void {
+	for (const value of [
+		record.project,
+		record.checkout,
+		record.branch,
+		record.role,
+		record.model,
+		record.startedAt,
+	]) {
+		if (value !== undefined && (typeof value !== "string" || /\p{Cc}/u.test(value)))
+			throw new Error("Invalid delegate metadata");
+	}
+	for (const directory of [record.project, record.checkout]) {
+		if (directory !== undefined && !isAbsolute(directory)) throw new Error("Invalid directory");
+	}
+	if (
+		record.submission !== undefined &&
+		!["not-sent", "uncertain", "submitted"].includes(record.submission)
+	)
+		throw new Error("Invalid submission");
+}
+
 function validateDelegateMetadata(record: DelegateRecord): void {
+	validateSubmission(record);
 	if (record.ceiling !== undefined && !["ask", "edits", "auto", "full"].includes(record.ceiling))
 		throw new Error("Invalid ceiling");
 	if (
