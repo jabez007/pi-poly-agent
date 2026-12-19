@@ -41,7 +41,9 @@ Use `poly launch` in a [Herdr pane](docs/herdr.md) for managed session restorati
 [Bring your own specialists](docs/specialists.md) with profile Markdown files. Browse them with `/poly-specialists` or `poly specialists list`.
 [Hand a task to another model](docs/herdr.md#hand-a-task-to-another-model) with `/poly-delegate` or `poly delegate --agent <name>`. Read the answer with `poly delegate wait`.
 
-Use [`/poly-agents`](docs/herdr.md#inspect-and-focus-agents) to find blocked agents, focus their Herdr panes, cancel a delegate or prepare its answer for review.
+Use [`/poly-agents`](docs/herdr.md#inspect-and-focus-agents) to find blocked agents, focus panes, inspect checkout changes and send follow-ups.
+Run `/poly-agents watch` for notifications. You can [find a restored conversation](docs/delegation-lifecycle.md#find-an-interrupted-assignment) or [request an independent review](docs/delegation-lifecycle.md#link-assignments-and-request-a-review).
+The [live checks](docs/roadmap.md#herdr-supervision-checks) cover Codex, Claude Code and Kimi in disposable projects.
 
 Inspect execution support without starting a runtime with `poly runtimes`.
 Add [optional pi-subagents orchestration](docs/optional-orchestration.md) through Pi's package manager for specialist agents, background work and composable workflows.

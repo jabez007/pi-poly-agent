@@ -67,3 +67,44 @@ Daily authenticated use across reloads, model switches and Herdr restoration sti
 
 Continue supervised qualification of those paths and report concrete model-switching, delegation or reviewed-context failures.
 Keep pane and workspace management in Herdr rather than adding another orchestration engine.
+
+## Herdr supervision checks
+
+These CLI checks used Pi 1.7.0, Herdr 0.9.5 and disposable profiles on 2026-12-19. The mixed-harness run used commit `d5df4ab`.
+The ACP runs used native logins with Codex CLI 0.179.0 and Claude Code 2.1.348. Kimi used its own API key in a separate test server.
+
+### Implementation and independent review
+
+1. A profile specialist running `codex-acp/gpt-6.2-sol` implemented a numeric clamp function in a fresh Herdr worktree.
+2. `poly delegate changes` reported the tracked file and untracked Serena metadata. The original checkout remained clean. A separate local check passed 201 integer inputs.
+3. After a server restart, Poly identified the restored implementation session and retained its answer.
+4. A new `claude-acp/haiku` specialist launched with `--review-of` used the implementation checkout. Its record linked to the writer and flagged the dirty starting state.
+5. The reviewer reported the expected behavior. A second review reproduced the exact return statement without receiving it in the request. The implementation file remained unchanged.
+
+To repeat the check with your own [specialists](specialists.md), select a disposable Git repository with a committed fixture.
+Choose available models for the writer and reviewer. Inspect the checkout before giving another agent access.
+
+```bash
+writer=$(poly delegate --agent implementer --worktree feature/clamp "Implement numeric clamp in clamp.mjs. Do not commit.")
+poly delegate wait "$writer"
+poly delegate changes "$writer"
+```
+
+Once you have inspected the changes, request a review from the same project.
+
+```bash
+review=$(poly delegate --agent auditor --review-of "$writer" "Read clamp.mjs without editing. Check values below, inside and above the bounds.")
+poly delegate wait "$review"
+poly delegate list --json
+```
+
+### Follow-ups and interruptions
+
+A native Kimi delegate answered two requests in one session. Each ID returned its own answer after the follow-up.
+In a separate run, Herdr stopped while Kimi waited for approval to read a fixture.
+After restart the restored conversation was idle. `poly delegate recover` focused it, and `wait` timed out with exit code 2.
+Poly recorded no successful answer for the interrupted request.
+
+These checks cover sequential CLI delegation. The Pi review editor, confirmation and watch behavior have automated coverage.
+Concurrent writers, keyboard-driven review and recovery after authentication expiry still need live checks.
+The optional pi-subagents [writing workflow](reference-workflows.md#qualification-and-limits) has separate qualification requirements.
