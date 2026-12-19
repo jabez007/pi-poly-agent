@@ -40,6 +40,8 @@ Use `poly launch` in a [Herdr pane](docs/herdr.md) for managed session restorati
 
 [Hand a task to another model](docs/herdr.md#hand-a-task-to-another-model) with `poly delegate`, then read its answer with `poly delegate wait`.
 
+Use [`/poly-agents`](docs/herdr.md#inspect-and-focus-agents) to find blocked agents, focus their Herdr panes, cancel a delegate or prepare its answer for review.
+
 Inspect execution support without starting a runtime with `poly runtimes`.
 Add [optional pi-subagents orchestration](docs/optional-orchestration.md) through Pi's package manager for specialist agents, background work and composable workflows.
 The guarded `poly exec` path supports explicitly enabled read-only Codex ACP tasks through its existing CLI runner. It preserves native login and refuses approvals or provider fallback.

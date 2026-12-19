@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import {
+	changedSession,
 	checkedWaitPath,
 	delegateOutcomePath,
 	delegateRecords,
@@ -10,15 +11,52 @@ import {
 	type DelegateRecord,
 } from "./herdr-resume.ts";
 
-export async function delegateState(record: DelegateRecord): Promise<string> {
+interface HerdrAgent {
+	pane_id: string;
+	terminal_id: string;
+	agent: string;
+	agent_status: string;
+	cwd?: string;
+}
+
+export async function liveAgents(): Promise<Map<string, HerdrAgent>> {
+	const agents = new Map<string, HerdrAgent>();
+	if (!herdrEnvironment()) return agents;
+	try {
+		for (const agent of (await herdr(["agent", "list"], false, 1500)).agents) {
+			if (
+				/^w[0-9]+:p[0-9]+$/.test(agent.pane_id) &&
+				typeof agent.terminal_id === "string" &&
+				typeof agent.agent === "string" &&
+				/^[a-zA-Z0-9_-]+$/.test(agent.agent)
+			)
+				agents.set(agent.pane_id, agent);
+		}
+	} catch {
+		// Durable records are still browsable while Herdr is unavailable.
+	}
+	return agents;
+}
+
+export function liveState(agent: HerdrAgent) {
+	return ["idle", "working", "blocked", "done", "unknown"].includes(agent.agent_status)
+		? agent.agent_status
+		: "unavailable";
+}
+
+export async function delegateState(
+	record: DelegateRecord,
+	live?: Map<string, HerdrAgent>,
+): Promise<string> {
 	if (!herdrEnvironment()) return "offline";
 	if (delegateServer(record) === "other") return "another Herdr server";
 	try {
-		const agent = (await herdr(["agent", "get", record.pane], false, 1000))?.agent;
+		const agent = live
+			? live.get(record.pane)
+			: (await herdr(["agent", "get", record.pane], false, 1000))?.agent;
 		if (!["pi", "poly"].includes(agent?.agent)) return "unavailable";
-		return ["idle", "working", "blocked", "done", "unknown"].includes(agent.agent_status)
-			? agent.agent_status
-			: "unavailable";
+		if (changedSession(record, agent)) return "replaced";
+		return liveState(agent);
 	} catch {
 		return "unavailable";
 	}
@@ -57,16 +95,22 @@ function summary(profile: string, record: DelegateRecord) {
 		submission: submission ?? "unknown",
 		result: answered ? "yes" : (outcome?.status ?? "no"),
 		reason: outcome?.reason,
+		session: record.session,
 		server: herdrEnvironment() ? delegateServer(record) : "offline",
 	};
 }
 
-export async function delegateSummaries(profile: string) {
+export async function delegateSummaries(
+	profile: string,
+	project?: string,
+	live?: Map<string, HerdrAgent>,
+) {
 	const records = delegateRecords(profile);
 	const rows = [];
 	for (const record of records) {
+		if (project && record.project !== project && record.checkout !== project) continue;
 		try {
-			rows.push({ ...summary(profile, record), state: await delegateState(record) });
+			rows.push({ ...summary(profile, record), state: await delegateState(record, live) });
 		} catch {
 			// A replaced or unsafe outcome path invalidates only this row.
 		}

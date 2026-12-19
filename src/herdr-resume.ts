@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { dirname, join, relative, resolve, isAbsolute } from "node:path";
+import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 
 import { PROFILE } from "./profile.ts";
 
@@ -95,7 +95,7 @@ export function delegateResultFromLaunch(env: NodeJS.ProcessEnv = process.env): 
 
 export type DelegateOutcome = {
 	status: "failed" | "canceled" | "incomplete";
-	reason: "error" | "aborted" | "length" | "toolUse" | "no-answer" | "empty";
+	reason: "error" | "aborted" | "length" | "toolUse" | "no-answer" | "empty" | "pane-closed";
 };
 
 /** The outcome file sits beside result.txt and reports a settled turn that produced no answer. */
@@ -107,7 +107,7 @@ export function readDelegateOutcome(file: string): DelegateOutcome | undefined {
 	try {
 		const value = JSON.parse(readFileSync(file, "utf8"));
 		const statuses = ["failed", "canceled", "incomplete"];
-		const reasons = ["error", "aborted", "length", "toolUse", "no-answer", "empty"];
+		const reasons = ["error", "aborted", "length", "toolUse", "no-answer", "empty", "pane-closed"];
 		if (statuses.includes(value?.status) && reasons.includes(value?.reason))
 			return { status: value.status, reason: value.reason };
 	} catch {
@@ -315,6 +315,8 @@ export function registerDelegatePermissions(
 	if (!pane) return;
 	let context: ExtensionContext | undefined;
 	let stopped = false;
+	const result = delegateResultFromLaunch();
+	const delegate = result && basename(dirname(result));
 	const modes = new Map<string, string>();
 	const publish = () => {
 		if (stopped || !context) return;
@@ -328,6 +330,7 @@ export function registerDelegatePermissions(
 				temporary,
 				JSON.stringify({
 					pid: process.pid,
+					delegate: delegate || undefined,
 					provider,
 					level: permissionLevel(provider, modes.get(provider) ?? initialMode(provider)),
 				}) + "\n",
@@ -371,6 +374,8 @@ export function registerDelegatePermissions(
 
 export class DelegateError extends Error {}
 export type DelegateRecord = {
+	terminal?: string;
+	session?: string;
 	project?: string;
 	checkout?: string;
 	branch?: string;
@@ -459,6 +464,7 @@ export function saveSubmission(
 	record: DelegateRecord,
 	submission: NonNullable<DelegateRecord["submission"]>,
 ): void {
+	validateSubmission(record);
 	const file = checkedWaitPath(
 		profile,
 		join(profile, "delegates", record.id, "record.json"),
@@ -469,6 +475,8 @@ export function saveSubmission(
 
 function validateSubmission(record: DelegateRecord): void {
 	for (const value of [
+		record.terminal,
+		record.session,
 		record.project,
 		record.checkout,
 		record.branch,
@@ -529,6 +537,56 @@ export function delegateRecords(profile: string): DelegateRecord[] {
 	}
 }
 
+export function changedSession(record: DelegateRecord, agent: any) {
+	return Boolean(
+		(record.terminal && record.terminal !== agent?.terminal_id) ||
+			(record.session && record.session !== agent?.agent_session?.value),
+	);
+}
+
+/** Only a matching live launcher may receive control requests for a new delegate. */
+function assertOwner(profile: string, record: DelegateRecord, agent: any): void {
+	try {
+		const state = JSON.parse(readFileSync(paneStatePath(profile, record.pane), "utf8"));
+		if (
+			state.delegate !== record.id ||
+			!Number.isSafeInteger(state.pid) ||
+			state.pid <= 0 ||
+			agent?.pane_id !== record.pane ||
+			changedSession(record, agent) ||
+			agent.display_agent !== "poly" ||
+			!["poly", "pi"].includes(agent.agent) ||
+			record.pane === process.env.HERDR_PANE_ID
+		)
+			throw new Error();
+		process.kill(state.pid, 0);
+	} catch {
+		throw new DelegateError("Cannot verify the original Poly delegate. Inspect the pane in Herdr.");
+	}
+}
+
+export async function focusDelegate(profile: string, id: string): Promise<void> {
+	const record = readDelegate(profile, id);
+	if (!herdrEnvironment() || delegateServer(record) !== "this" || !record.submission)
+		throw new DelegateError("Focus requires a delegate launched on this Herdr server.");
+	const agent = (await herdr(["agent", "get", record.pane]))?.agent;
+	assertOwner(profile, record, agent);
+	await herdr(["agent", "focus", record.pane]);
+}
+
+function recordClosure(profile: string, record: DelegateRecord) {
+	try {
+		const file = checkedWaitPath(profile, delegateOutcomePath(record.resultPath), record.id);
+		writeDelegateFile(
+			profile,
+			file,
+			JSON.stringify({ status: "canceled", reason: "pane-closed" }) + "\n",
+		);
+	} catch {
+		throw new DelegateError(`Closed pane ${record.pane}, but could not save its cancellation.`);
+	}
+}
+
 export async function cancelDelegate(profile: string, id: string, timeout = 5000): Promise<string> {
 	const record = readDelegate(profile, id);
 	const finished = () => existsSync(checkedWaitPath(profile, record.resultPath, id));
@@ -555,8 +613,10 @@ export async function cancelDelegate(profile: string, id: string, timeout = 5000
 	if (finished()) {
 		return reportFinished();
 	}
+	if (record.submission) assertOwner(profile, record, agent);
 	// Closing stops a task even while a permission dialog owns Escape; it deletes no checkout.
 	await herdr(["pane", "close", record.pane], false, timeout);
+	if (record.submission) recordClosure(profile, record);
 	return `Delegate ${id} canceled; closed pane ${record.pane}. Records, results and worktrees were kept.`;
 }
 

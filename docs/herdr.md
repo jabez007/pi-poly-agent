@@ -146,6 +146,22 @@ Use Claude ACP, Codex, Gemini, Kimi or Z.AI for helpers started with [`herdr age
 Poly cannot enforce provider selection inside Herdr.
 Herdr does not replace Poly's retired sandbox or independent-review integration gate.
 
+## Inspect and focus agents
+
+In Pi, run `/poly-agents` to list delegates for this project and other Herdr agents in this directory.
+Use `/poly-agents all` to include older records, other projects in this profile and the rest of the current Herdr server.
+Choose **Refresh** for a new snapshot. Poly queries [Herdr's agent list](https://github.com/herdrdev/herdr/blob/v0.9.5/src/app/api/agents.rs) once per refresh.
+Native Pi tool approvals and ACP permission requests report `blocked` while the dialog waits.
+
+- Select a Herdr agent to focus its terminal. Answer questions, send follow-ups and inspect terminal output there.
+- Select a Poly delegate to inspect the checkout and its Pi session path when available. Choose **Focus in Herdr** or run `poly delegate focus <id>`.
+- **Cancel delegate** asks before closing an unfinished pane. A confirmed closure of a new delegate records `canceled: pane-closed` for `wait`. New launches require a matching delegate ID and live Pi process in the pane state file. Poly also checks the terminal and session identities when recorded. If the original session changed, inspect the pane in Herdr.
+- **Prepare result in editor** places up to 65,536 bytes of unverified evidence in an empty editor. Larger results and suspected secrets stay out. Review the text and choose the receiving model before submitting it.
+- For package-owned background work, open `/subagents-fleet` in the optional pi-subagents extension. Poly never closes those jobs through the delegate menu.
+
+Herdr owns the terminal and its restoration. To reopen the saved conversation manually, use `poly launch --project <checkout> --session <session-path>` with the original profile.
+Restoring the conversation cannot resubmit work or write a new result for the old task.
+
 ## Delegate result capture
 
 `poly launch --delegate-result /absolute/profile/delegates/id/result.txt` writes the answer to the submitted task: the text blocks of the first settled turn that ends normally with nonempty text.

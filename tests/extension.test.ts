@@ -1791,3 +1791,74 @@ test("a branch choice survives reload until discovery succeeds", async (t) => {
 	await f.reload();
 	assert.equal((await f.send("Chosen session"))?.stopReason, "stop");
 });
+
+test("poly-agents previews a delegate result in the editor without sending it or losing drafts", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	const id = "12345678-1234-4234-8234-123456789abc";
+	const dir = join(f.profile, "delegates", id);
+	mkdirSync(dir, { recursive: true });
+	const resultPath = join(dir, "result.txt");
+	writeFileSync(
+		join(dir, "record.json"),
+		JSON.stringify({
+			id,
+			pane: "w2:p3",
+			model: "codex-acp/mock",
+			project: f.root,
+			checkout: f.root,
+			resultPath,
+			role: "reviewer",
+			submission: "submitted",
+		}),
+	);
+	writeFileSync(resultPath, "Review evidence");
+	const command = f.commands.get("poly-agents");
+	assert.ok(command);
+	const menus: string[][] = [];
+	f.context.ui.select = async (_title: string, options: string[]) => {
+		menus.push(options);
+		return options.find((x) => x.includes("reviewer") || x.startsWith("Prepare"));
+	};
+	f.context.ui.getEditorText = () => "unsent draft";
+	await command.handler("", f.context);
+	assert.deepEqual(f.editorTexts, []);
+	f.context.ui.getEditorText = () => "";
+	await command.handler("", f.context);
+	assert.match(f.editorTexts[0], /Review evidence/);
+	assert.match(f.editorTexts[0], /codex-acp\/mock/);
+	assert.ok(menus.flat().some((x) => x.includes("offline")));
+	assert.ok(
+		menus
+			.flat()
+			.every(
+				(x) => !x.includes("Review evidence") && !x.includes("Cancel") && !x.includes("Focus"),
+			),
+	);
+	assert.equal(f.starts(), 0);
+});
+
+test("poly-agents lists nearby Herdr agents and only focuses the selected terminal", async (t) => {
+	const f = await quitFixture(t);
+	writeFileSync(
+		join(f.root, "herdr"),
+		`#!/usr/bin/env node
+import {appendFileSync} from "node:fs";
+const log=${JSON.stringify(join(f.root, "view.log"))};
+const args=process.argv.slice(2);
+appendFileSync(log, args.join(" ")+"\\n");
+const agent={pane_id:"w2:p2",terminal_id:"term",agent:"claude",agent_status:"blocked",cwd:${JSON.stringify(f.root)}};
+console.log(JSON.stringify({result:{agent,agents:[agent,{...agent,pane_id:"w3:p3",cwd:"/elsewhere"}]}}));
+`,
+	);
+	const menus: string[][] = [];
+	f.context.ui.select = async (_: string, options: string[]) => {
+		menus.push(options);
+		return options[0];
+	};
+	await f.commands.get("poly-agents").handler("", f.context);
+	assert.deepEqual(menus, [["blocked | Herdr | claude | w2:p2", "Refresh"]]);
+	assert.equal(
+		readFileSync(join(f.root, "view.log"), "utf8"),
+		"agent list\nagent get w2:p2\nagent focus w2:p2\n",
+	);
+});

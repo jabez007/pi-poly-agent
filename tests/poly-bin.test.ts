@@ -129,7 +129,7 @@ const polls=command==='agent get'?readFileSync(process.env.FAKE_LOG,'utf8').trim
 let result={};
 if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:c.pane||'w2:p3'}};
 if(a[0]==='worktree'&&a[1]==='create')result={root_pane:{pane_id:'w8:p4'},worktree:{path:c.checkout}};
-if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:c.agent||'pi',pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
+if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:c.agent||'pi',terminal_id:"t1",agent_session:{value:"/tmp/session.jsonl"},pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
 console.log(JSON.stringify({id,result}));
 `,
 	);
@@ -889,6 +889,7 @@ test("delegate JSON distinguishes an accepted worktree task from an unsubmitted 
 	assert.equal(view.version, 1);
 	assert.equal(view.delegates.length, 2);
 	const accepted = view.delegates.find((item: any) => item.id === id);
+	assert.equal(accepted.session, "/tmp/session.jsonl");
 	assert.equal(accepted.role, "journeyman");
 	assert.equal(accepted.project, f.root);
 	assert.equal(accepted.checkout, f.checkout);
@@ -914,4 +915,46 @@ test("delegate preserves ambiguous delivery on Herdr prompt failure without retr
 	assert.equal(entry.submission, "uncertain");
 	assert.ok(result.stderr.includes(entry.id));
 	assert.equal(f.calls().filter(([a, b]) => a === "agent" && b === "prompt").length, 1);
+});
+
+test("delegate focus needs the original Poly delegate in this server's pane", async (t) => {
+	const f = await delegateFixture(t);
+	const server = serverId(f.env.HERDR_SOCKET_PATH);
+	fixtureRecord(f.profile, CANCEL_ID, "w2:p1", { server, submission: "submitted" });
+	const args = ["focus", CANCEL_ID];
+	const state = join(f.profile, "delegates", `pane-${server}-w2-p1.json`);
+	for (const delegate of ["different", CANCEL_ID]) {
+		writeFileSync(state, JSON.stringify({ pid: process.pid, delegate }));
+		const result = await f.run(args);
+		assert.equal(result.code, delegate === CANCEL_ID ? 0 : 1, result.stderr);
+	}
+	assert.deepEqual(
+		f.calls().filter((a: string[]) => a[1] === "focus"),
+		[["agent", "focus", "w2:p1"]],
+	);
+	assert.ok(!f.calls().some((a: string[]) => a[1] === "prompt" || a[1] === "close"));
+});
+
+test("cancel refuses a replaced session and wait reports a confirmed close", async (t) => {
+	const f = await delegateFixture(t);
+	const server = serverId(f.env.HERDR_SOCKET_PATH);
+	const record = fixtureRecord(f.profile, CANCEL_ID, "w2:p1", {
+		server,
+		submission: "submitted",
+		terminal: "t1",
+		session: "/tmp/previous.jsonl",
+	});
+	const state = join(f.profile, "delegates", `pane-${server}-w2-p1.json`);
+	writeFileSync(state, JSON.stringify({ pid: process.pid, delegate: CANCEL_ID }));
+	assert.equal((await f.run(["cancel", CANCEL_ID])).code, 1);
+	assert.deepEqual(f.calls(), [GET]);
+	writeFileSync(
+		join(dirname(record.resultPath), "record.json"),
+		JSON.stringify({ ...record, session: "/tmp/session.jsonl" }),
+	);
+	assert.equal((await f.run(["cancel", CANCEL_ID])).code, 0);
+	const wait = await f.run(["wait", CANCEL_ID, "--timeout", "0.1"]);
+	assert.equal(wait.code, 3);
+	assert.match(wait.stderr, /canceled: pane-closed/);
+	assert.deepEqual(f.calls(), [GET, GET, ["pane", "close", "w2:p1"]]);
 });

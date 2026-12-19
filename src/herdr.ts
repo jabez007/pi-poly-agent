@@ -146,6 +146,19 @@ export function registerHerdr(pi: ExtensionAPI): void {
 	});
 }
 
+export async function confirmPiTool(pi: ExtensionAPI, ctx: ExtensionContext, tool: string) {
+	const report = herdrEnvironment() && ctx.mode === "tui";
+	if (report) pi.events.emit("herdr:blocked", { active: true, label: "Pi permission" });
+	try {
+		return await ctx.ui.confirm(
+			`Allow ${tool}?`,
+			"Approve this single Pi tool call? Inspect its arguments in the tool display.",
+		);
+	} finally {
+		if (report) pi.events.emit("herdr:blocked", { active: false });
+	}
+}
+
 export async function selectAcpPermission(
 	pi: ExtensionAPI,
 	context: ExtensionContext,

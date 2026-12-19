@@ -478,3 +478,18 @@ test("Herdr reports the detected pi name for resume reconciliation", async (t) =
 	});
 	assert.ok(metadata.seq > f.requests[0].params.seq);
 });
+
+test("native tool approval reports blocked to Herdr and clears it on dialog failure", async (t) => {
+	const f = await fixture(t);
+	const profile = join(f.root, "profile");
+	bootstrap(profile);
+	process.env.PI_POLY_PROFILE = profile;
+	await extension(f.pi);
+	const events: unknown[] = [];
+	f.bus.on("herdr:blocked", (event) => events.push(event));
+	f.context.ui.confirm = async () => {
+		throw new Error("closed");
+	};
+	await f.fire("tool_call", { toolName: "read" });
+	assert.deepEqual(events, [{ active: true, label: "Pi permission" }, { active: false }]);
+});

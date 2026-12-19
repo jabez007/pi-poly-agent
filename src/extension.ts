@@ -3,7 +3,8 @@ import {
 	registerDelegatePermissions,
 	registerDelegateCleanup,
 } from "./herdr-resume.ts";
-import { registerHerdr } from "./herdr.ts";
+import { registerAgentView } from "./agent-view.ts";
+import { confirmPiTool, registerHerdr } from "./herdr.ts";
 import { doctor, formatDoctor } from "./doctor.ts";
 import {
 	draftHandoff,
@@ -69,6 +70,7 @@ export default async function polyExtension(
 	});
 	const policy = validateProfile(profile);
 	registerHerdr(pi);
+	registerAgentView(pi, profile);
 	registerDelegateResult(pi, profile);
 	registerDelegateCleanup(pi, profile);
 	registerDelegatePermissions(pi, profile, initialAcpMode);
@@ -155,13 +157,7 @@ export default async function polyExtension(
 		if (!context.hasUI || context.mode !== "tui")
 			return { block: true, reason: "Managed tools require interactive approval" };
 		try {
-			if (
-				await context.ui.confirm(
-					`Allow ${event.toolName}?`,
-					"Approve this single Pi tool call? Inspect its arguments in the tool display.",
-				)
-			)
-				return;
+			if (await confirmPiTool(pi, context, event.toolName)) return;
 		} catch {
 			/* Closed or unavailable UI denies. */
 		}

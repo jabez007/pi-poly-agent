@@ -5,6 +5,7 @@ import {
 	readDelegate,
 	saveSubmission,
 	cancelDelegate,
+	focusDelegate,
 	delegateOutcomePath,
 	readDelegateOutcome,
 	herdrServerId,
@@ -294,6 +295,8 @@ A child turn that ends without an answer (error, cancel, limit or empty reply) e
 poly delegate list [--json]
 Lists submission, checkout, role, answer availability and live Herdr state. List and wait work offline.
 A role labels a record only. It does not load instructions or change permissions.
+poly delegate focus <id>
+Focus the original delegate pane through Herdr without sending input.
 poly delegate cancel <id>
 Closes an unfinished recorded pi/poly pane. Keeps records, results and worktrees; finished children are left alone.
 Children cannot delegate. Run inside Herdr with the calling Poly profile in PI_POLY_PROFILE.
@@ -314,6 +317,10 @@ async function delegateCommand(args: string[], profile: string, project: string)
 	if (args[0] === "list") {
 		await listDelegates(profile, args.slice(1));
 		return;
+	}
+	if (args[0] === "focus") {
+		if (args.length !== 2) throw new DelegateError("Usage: poly delegate focus <id>");
+		return focusDelegate(profile, args[1]);
 	}
 	if (args[0] === "cancel") {
 		if (args.length !== 2) throw new DelegateError("Usage: poly delegate cancel <id>");
@@ -511,6 +518,15 @@ async function startDelegate(args: string[], profile: string, project: string): 
 	console.log(record.id);
 }
 
+function captureHerdrIdentity(
+	record: DelegateRecord,
+	agent: { terminal_id?: string; agent_session?: { value?: string } },
+) {
+	if (typeof agent.terminal_id === "string") record.terminal = agent.terminal_id;
+	const session = agent.agent_session?.value;
+	if (typeof session === "string" && isAbsolute(session)) record.session = session;
+}
+
 async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 	const deadline = Date.now() + 30000;
 	while (Date.now() < deadline) {
@@ -530,8 +546,10 @@ async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 			["pi", "poly"].includes(agent?.agent) &&
 			agent.display_agent === "poly" &&
 			agent.agent_status === "idle"
-		)
+		) {
+			captureHerdrIdentity(record, agent);
 			return;
+		}
 		await delay(Math.min(200, Math.max(0, deadline - Date.now())));
 	}
 	throw new DelegateError(
@@ -577,8 +595,12 @@ async function waitDelegate(args: string[], profile: string): Promise<void> {
 			checkedWaitPath(profile, delegateOutcomePath(record.resultPath), record.id),
 		);
 		if (outcome) {
+			const advice =
+				outcome.reason === "pane-closed"
+					? "The pane was closed. Inspect the retained checkout."
+					: "Inspect the pane; if you continue the task there, run wait again with this ID.";
 			console.error(
-				`${label}: stopped without a successful answer (${outcome.status}: ${outcome.reason}). Inspect the pane; if you continue the task there, run wait again with this ID.`,
+				`${label}: stopped without a successful answer (${outcome.status}: ${outcome.reason}). ${advice}`,
 			);
 			process.exitCode = 3;
 			return;
