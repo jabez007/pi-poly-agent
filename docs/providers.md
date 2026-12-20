@@ -189,8 +189,12 @@ By default Poly hashes the absolute common Git directory, so linked worktrees sh
 Set `memory.identity` to `"repository"` to use the primary checkout's directory name across a profile.
 Poly lowercases the name and replaces spaces and hyphens with underscores, so `pi-poly-agent` becomes `pi_poly_agent`.
 With `git init --separate-git-dir`, the primary checkout uses its own name. From a linked worktree, Git may expose only the metadata directory. Poly then falls back to the hash. Use the mapping below to give both checkouts the same wing.
-Outside Git, Poly uses the current directory. An empty normalized name falls back to the hash.
-Repositories with the same normalized name will share memory.
+Outside Git, Poly uses the current directory.
+
+Wing names must start with a lowercase ASCII letter. Up to 100 lowercase ASCII letters, digits, or underscores can follow.
+If the normalized name is empty, too long, or invalid, Poly uses the hashed ID.
+For example, `123-app` falls back to its hash because the name starts with a digit.
+Repositories that select the same wing share memory.
 
 To link just one project, keep the hashed default and replace the sample key below with its hashed ID from `/memory-project`.
 Merge this `memory` section into the profile's `poly.json`.
@@ -208,7 +212,7 @@ Merge this `memory` section into the profile's `poly.json`.
 ```
 
 An explicit mapping takes precedence over `identity`.
-Use a lowercase letter followed by up to 100 lowercase letters, digits or underscores for a mapped name.
+Mapped names and `sharedWings` follow the same naming rule.
 With `readHashed` enabled, only this project also searches its old hashed wing.
 Every project using the profile also searches `sharedWings`.
 New saves go to the selected wing. Poly never copies or deletes old records.

@@ -9,7 +9,7 @@ import {
 } from "./memory-context.ts";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { directOnlyProvider, type Policy } from "./policy.ts";
+import { directOnlyProvider, validWingName, type Policy } from "./policy.ts";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -135,11 +135,8 @@ function repositoryName(path: string): string {
 		.toLowerCase()
 		.replace(/[ -]/g, "_")
 		.replace(/[^\p{L}\p{N}_.']+/gu, "_")
-		.replace(/\.{2,}/g, ".");
-	return [...slug]
-		.slice(0, 120)
-		.join("")
 		.replace(/^[_.']+|[_.']+$/g, "");
+	return validWingName(slug) ? slug : "";
 }
 
 export function projectIdentity(cwd: string, memory?: Policy["memory"]) {

@@ -226,6 +226,32 @@ test("repository identity shares the primary worktree name and isolates legacy r
 	assert.deepEqual(projectIdentity(parent, mapped).sharedWings, ["existing", "common"]);
 });
 
+test("generated repository wings can be reused in shared wings and project mappings", (t) => {
+	const parent = mkdtempSync(join(tmpdir(), "poly-wing-policy-"));
+	t.after(() => rmSync(parent, { recursive: true, force: true }));
+	const memory = { ...defaultPolicy().memory, identity: "repository" as const };
+	const longest = "a".repeat(101);
+	for (const name of ["123-app", "café", "app.web", "team's", longest + "a", longest]) {
+		const main = join(parent, name);
+		const linked = join(parent, name + "-linked");
+		createWorktrees(main, linked);
+		const project = projectIdentity(main, memory);
+		const expected = name === longest ? longest : project.hashedWing;
+		assert.equal(project.repositoryWing, expected, name);
+		assert.equal(project.wing, expected, name);
+		assert.equal(projectIdentity(linked, memory).wing, expected, name);
+		const mapped = validatePolicy({
+			version: 1,
+			memory: {
+				...memory,
+				sharedWings: [project.repositoryWing],
+				projects: { [project.hashedWing]: { wing: project.repositoryWing } },
+			},
+		});
+		assert.equal(projectIdentity(main, mapped.memory).wing, expected, name);
+	}
+});
+
 test("memory policy rejects malformed identities and project mappings", () => {
 	const key = "pi_" + "1".repeat(20);
 	for (const fields of [

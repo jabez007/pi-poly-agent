@@ -175,7 +175,7 @@ function projectWings({ identity, projects }: Policy["memory"]) {
 	};
 }
 
-function validWingName(value: unknown): boolean {
+export function validWingName(value: unknown): boolean {
 	return typeof value === "string" && /^[a-z][a-z0-9_]{0,100}$/.test(value);
 }
 
