@@ -71,6 +71,11 @@ function completionFixture(t: TestContext, tracked = false) {
 		assistant,
 		user,
 		start: () => handlers.get("agent_start")?.({}, context),
+		incoming: (text: string) =>
+			handlers.get("message_start")?.(
+				{ message: { role: "user", content: [{ type: "text", text }] } },
+				context,
+			),
 		settle: (aborted = false) => handlers.get("agent_settled")({ aborted }, context),
 		readOutcome: () => JSON.parse(readFileSync(outcome, "utf8")),
 	};
@@ -214,6 +219,34 @@ test("ACP tool progress never supplies a delegate answer", async (t) => {
 		if (text === "initial") assert.equal(existsSync(f.result), false);
 	}
 	assert.equal(readFileSync(f.result, "utf8"), "Done");
+});
+
+test("a tracked retry clears the stale outcome only when Pi starts the matching user message", async (t) => {
+	const f = completionFixture(t, true);
+	f.bind();
+	f.user("Task");
+	f.assistant("", "error");
+	await f.settle();
+	// Pi emits agent_start before persisting the new prompt, so the branch still ends in failure.
+	await f.start();
+	await f.incoming("Unrelated");
+	assert.deepEqual(f.readOutcome(), OUTCOMES.error);
+	for (const overrides of [
+		{ piSession: "/other.jsonl" },
+		{ model: "openai-codex/other" },
+		{ submission: "not-sent" },
+	]) {
+		f.bind(overrides);
+		await f.incoming("Task");
+		assert.deepEqual(f.readOutcome(), OUTCOMES.error);
+	}
+	f.bind();
+	await f.incoming("Task");
+	assert.equal(existsSync(f.outcome), false);
+	f.user("Task");
+	f.assistant("Retried answer", "stop");
+	await f.settle();
+	assert.equal(readFileSync(f.result, "utf8"), "Retried answer");
 });
 
 test("only the submitted task in its original Pi session can settle a tracked delegate", async (t) => {

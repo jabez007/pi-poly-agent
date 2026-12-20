@@ -12,7 +12,11 @@ import {
 	mkdirSync,
 } from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	ExtensionContext,
+	MessageStartEvent,
+} from "@earendil-works/pi-coding-agent";
 import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 
 import { specialistToolArgument, specialistTools } from "./specialist-tools.ts";
@@ -188,17 +192,14 @@ export function delegateTaskDigest(id: string, text: string): string {
 function matchesAssignment(
 	record: DelegateRecord,
 	context: ExtensionContext,
-	branch: BranchEntry[],
+	message: MessageStartEvent["message"] | undefined,
 ) {
 	if (record.submission !== "submitted" && record.submission !== "uncertain") return false;
 	if (!record.piSession || record.piSession !== context.sessionManager.getSessionFile())
 		return false;
 	if (record.model !== context.model?.provider + "/" + context.model?.id) return false;
-	const user = branch.findLast(
-		(entry) => entry.type === "message" && entry.message.role === "user",
-	);
-	if (user?.type !== "message" || user.message.role !== "user") return false;
-	const content = user.message.content;
+	if (message?.role !== "user") return false;
+	const content = message.content;
 	const text =
 		typeof content === "string"
 			? content
@@ -221,25 +222,38 @@ export function registerDelegateResult(pi: ExtensionAPI, profile: string): void 
 		const result = checkedDelegatePath(profile, target!);
 		return { result, outcome: checkedDelegatePath(profile, delegateOutcomePath(result)) };
 	};
-	pi.on("agent_start", (_event, context) => {
+	const clearFailure = (context: ExtensionContext, message?: MessageStartEvent["message"]) => {
 		try {
-			const { result, outcome } = paths();
-			// A new attempt is running, so an earlier failure no longer describes the task.
-			if (!tracked && !existsSync(result)) rmSync(outcome, { force: true });
+			const record = tracked ? activeAssignment(profile, id) : undefined;
+			if (record && !matchesAssignment(record, context, message)) return;
+			const { result, outcome } = paths(record?.resultPath);
+			if (!existsSync(result)) rmSync(outcome, { force: true });
 		} catch {
 			context.ui.notify(
 				"Delegate outcome could not be reset in its approved directory.",
 				"warning",
 			);
 		}
-	});
+	};
+	// At agent_start the branch still contains the previous prompt. Pi persists the
+	// incoming user message only after the message_end extension hook.
+	if (tracked) {
+		pi.on("message_start", (event, context) => {
+			if (event.message.role === "user") clearFailure(context, event.message);
+		});
+	} else pi.on("agent_start", (_event, context) => clearFailure(context));
 	pi.on("agent_settled", async (event, context) => {
 		try {
 			const record = tracked ? activeAssignment(profile, id) : undefined;
 			const { result, outcome } = paths(record?.resultPath);
 			if (existsSync(result)) return;
 			const branch = context.sessionManager.getBranch();
-			if (record && !matchesAssignment(record, context, branch)) return;
+			if (record) {
+				const user = branch.findLast(
+					(entry) => entry.type === "message" && entry.message.role === "user",
+				);
+				if (user?.type !== "message" || !matchesAssignment(record, context, user.message)) return;
+			}
 			const settled = settledDelegateTurn(branch, event.aborted);
 			if (!settled) return;
 			if ("answer" in settled) {
