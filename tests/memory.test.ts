@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { validatePolicy, defaultPolicy } from "../src/policy.ts";
-import { rmSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -120,9 +120,15 @@ test("existing MemPalace discovery is read only and never initializes a palace",
 	assert.equal(discoverMemPalace(env)?.palace, join(home, ".config/mempalace/palace"));
 });
 
-function addLinkedWorktree(main: string, linked: string) {
+function createWorktrees(main: string, linked: string, storage?: string) {
+	mkdirSync(main);
 	const git = (...args: string[]) =>
-		execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: main, stdio: "pipe" });
+		execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+			cwd: main,
+			env: { PATH: process.env.PATH },
+			stdio: "pipe",
+		});
+	git("init", "-q", ...(storage ? ["--separate-git-dir", storage] : []));
 	git(
 		"-c",
 		"user.name=Test",
@@ -137,18 +143,37 @@ function addLinkedWorktree(main: string, linked: string) {
 	git("worktree", "add", "--detach", linked);
 }
 
+test("memory fixtures ignore repository and index variables from Git hooks", (t) => {
+	const parent = mkdtempSync(join(tmpdir(), "poly-hook-"));
+	t.after(() => rmSync(parent, { recursive: true, force: true }));
+	const main = join(parent, "fixture");
+	const linked = join(parent, "linked");
+	const gitDir = join(parent, "hook.git");
+	const index = join(parent, "hook-index");
+	const original = process.env;
+	try {
+		process.env = { ...original, GIT_DIR: gitDir, GIT_WORK_TREE: main, GIT_INDEX_FILE: index };
+		createWorktrees(main, linked);
+	} finally {
+		process.env = original;
+	}
+	assert.equal(existsSync(gitDir), false);
+	assert.equal(existsSync(index), false);
+	assert.equal(projectIdentity(main).root, join(main, ".git"));
+	assert.equal(projectIdentity(linked).root, join(main, ".git"));
+});
+
 test("repository identity names the checkout and keeps the separate Git directory as its hash root", async (t) => {
 	const parent = mkdtempSync(join(tmpdir(), "poly-separate-"));
 	t.after(() => rmSync(parent, { recursive: true, force: true }));
 	const main = join(parent, "Separate Project");
 	const storage = join(parent, "git-storage");
-	execFileSync("git", ["init", "-q", "--separate-git-dir", storage, main]);
+	const linked = join(parent, "linked");
+	createWorktrees(main, linked, storage);
 	const nested = join(main, "src");
 	mkdirSync(nested);
 	const policy = { ...defaultPolicy().memory, identity: "repository" as const };
 	const project = projectIdentity(nested, policy);
-	const linked = join(parent, "linked");
-	addLinkedWorktree(main, linked);
 	assert.equal(projectIdentity(linked, policy).wing, project.hashedWing);
 	assert.equal(project.root, storage);
 	assert.equal(project.hashedWing, projectIdentity(main).wing);
@@ -173,8 +198,7 @@ test("a whitespace-only checkout and its linked worktree both use the hashed win
 	t.after(() => rmSync(parent, { recursive: true, force: true }));
 	const main = join(parent, " ");
 	const linked = join(parent, "linked");
-	execFileSync("git", ["init", "-q", main]);
-	addLinkedWorktree(main, linked);
+	createWorktrees(main, linked);
 	const policy = { ...defaultPolicy().memory, identity: "repository" as const };
 	const original = projectIdentity(main).wing;
 	assert.equal(projectIdentity(main, policy).wing, original);
@@ -186,9 +210,7 @@ test("repository identity shares the primary worktree name and isolates legacy r
 	t.after(() => rmSync(parent, { recursive: true, force: true }));
 	const main = join(parent, "Sample Project-Core");
 	const linked = join(parent, "another-name");
-	mkdirSync(main);
-	execFileSync("git", ["init", "-q", main]);
-	addLinkedWorktree(main, linked);
+	createWorktrees(main, linked);
 	const original = projectIdentity(main).wing;
 	const memory = { ...defaultPolicy().memory, identity: "repository" as const };
 	assert.match(original, /^pi_[a-f0-9]{20}$/);
