@@ -22,7 +22,8 @@ Pi models can ask for clarification through `poly_ask`.
 With `context.catchUp` set to `"ask"`, [`/poly-catch-up review`](providers.md#choose-what-to-share-with-an-acp-agent) previews outgoing ACP prompts.
 Poly also previews interactive skill and template expansions before sending them to ACP.
 
-MemPalace remains optional. Use [`/memory-project`](providers.md#choose-a-mempalace-wing) to preview repository names or map a project to an existing wing.
+MemPalace remains optional. Use [`/memory-project`](providers.md#choose-a-mempalace-wing) to see the selected wing, hashed project ID and repository name.
+To use an existing wing, open your profile's `poly.json` and map the hashed ID to the wing under `memory.projects`. Run `/reload` to apply the mapping.
 Existing profiles keep their hashed wing names unless you change the memory settings.
 
 See the [Herdr supervision checks](#herdr-supervision-checks) for the Codex, Claude Code, and Kimi runs.
