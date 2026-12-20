@@ -1,6 +1,6 @@
 # Ecosystem integration record
 
-This document records the source baseline, compatibility evaluation, and decisions for optional ecosystem orchestration.
+This is a historical evaluation of optional orchestration. For current behavior, see the [v0.19.0 changes](roadmap.md#v0190), [specialist definitions](specialists.md), and [delegate lifecycle](delegation-lifecycle.md).
 The baseline is Poly 0.17.3 at `c0910171349849bd67786886fc34cd8b5da3961f`.
 The evaluation began on 2026-12-04. The existing [architecture](architecture.md) remains the source for module ownership.
 Provider setup belongs in [providers](providers.md), resource installation in [native Pi resources](pi-ecosystem.md), and permissions in [security limits](security.md).
@@ -14,7 +14,7 @@ Provider setup belongs in [providers](providers.md), resource installation in [n
 Installed executables and successful package loading do not establish authenticated execution.
 An unavailable provider remains an explicit qualification gap, not a reason to fabricate a successful run.
 
-## Current architecture
+## Architecture at the start of the evaluation
 
 [Poly's extension](../src/extension.ts) registers guarded native providers, ACP providers, reviewed handoffs, optional memory, and Herdr lifecycle reporting in Pi.
 Pi owns model selection, local session history, tools, resources, and the interactive TUI.
@@ -71,13 +71,13 @@ References are immutable source snapshots unless a later experiment records anot
 | ACP parent invoking Pi extensions                   | Missing.                                                      | Investigate supported MCP configuration. An implicit tool registry bridge is insufficient.                                                           |
 | Browser dashboard and centralized scheduler         | Intentionally outside Poly's scope.                           | Retain terminal-native Pi and Herdr.                                                                                                                 |
 
-## Gaps, risks, and debt
+## Gaps and risks at the start of the evaluation
 
 1. Poly's per-tool interactive approval prevents unattended native Pi children from completing ordinary tool work. Do not remove that default globally.
 2. Native external CLI runner profiles do not automatically inherit Poly's activation or billing environment checks. Package availability alone cannot establish safe subscription routing.
 3. In-process ACP provider closures retain parent input and session state. Treat ACP child model selection as unsupported until independently tested, rather than borrowing the parent's session.
 4. ACP has no automatic access to Pi extension tools. A bridge requires a supported explicit mechanism and a narrow authorization contract.
-5. Herdr delegates have stable IDs and atomic text results, but no explicit durable failure or cancellation state. Process disappearance is not successful completion.
+5. The baseline recorded answers but lacked durable failure and cancellation states. [Later versions record outcomes](delegation-lifecycle.md#standalone-poly-delegates). Process disappearance alone still cannot establish completion.
 6. Native modes have different guarantees. Claude Auto and Antigravity Auto cannot be equated to Codex workspace-write. Child ceilings are local policy, not an operating-system sandbox.
 7. Native Pi tool-based checkpoints cannot observe every external edit. Git review and selected-file recovery must stay separate from conversation rollback.
 8. Generic ACP commands inherit the process environment and own their authentication. Poly does not attest their billing path.
@@ -128,7 +128,7 @@ The [pi-subagents compatibility report](subagents-compatibility.md) records the 
 
 ## Final qualification and remaining work
 
-The following limits remain explicit:
+These limits describe the original orchestration evaluation. Later [Herdr checks](roadmap.md#herdr-supervision-checks) cover standalone delegation separately.
 
 - ACP parents cannot automatically invoke Pi extension orchestration tools. No unrestricted MCP proxy is added.
 - `poly exec` supports only fresh read-only Codex ACP. Interactive continuation and native runtime-specific capabilities remain in existing Poly paths.

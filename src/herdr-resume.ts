@@ -12,13 +12,19 @@ import {
 	mkdirSync,
 } from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { dirname, join, relative, resolve, isAbsolute } from "node:path";
+import type {
+	ExtensionAPI,
+	ExtensionContext,
+	MessageStartEvent,
+} from "@earendil-works/pi-coding-agent";
+import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 
+import { specialistToolArgument, specialistTools } from "./specialist-tools.ts";
 import { PROFILE } from "./profile.ts";
 
 export const NO_POLY_LAUNCH = {
 	PI_POLY_LAUNCH: "",
+	PI_POLY_SPECIALIST_TOOLS: "",
 	PI_POLY_DELEGATE_RESULT: "",
 	PI_POLY_EXPLICIT_PROFILE: "",
 	PI_POLY_TRUST_NATIVE_RESOURCES: "",
@@ -27,6 +33,7 @@ export const NO_POLY_LAUNCH = {
 export function launchResumeEnvironment(input: string[], profile: string): NodeJS.ProcessEnv {
 	return {
 		PI_POLY_LAUNCH: String(process.pid),
+		PI_POLY_SPECIALIST_TOOLS: specialistToolArgument(input),
 		PI_POLY_DELEGATE_RESULT: delegateResultArgument(input, profile) || "",
 		// A profile from --profile or PI_POLY_PROFILE must survive restoration in a fresh shell.
 		PI_POLY_EXPLICIT_PROFILE: input.includes("--profile") || profile !== PROFILE ? profile : "",
@@ -60,6 +67,8 @@ export function polyResumeCommand(
 	const argv = ["poly", "launch", "--project", project, "--session", session];
 	if (env.PI_POLY_EXPLICIT_PROFILE) argv.push("--profile", env.PI_POLY_EXPLICIT_PROFILE);
 	if (env.PI_POLY_TRUST_NATIVE_RESOURCES === "1") argv.push("--trust-native-resources");
+	const tools = specialistTools(env);
+	if (tools) argv.push("--specialist-tools", tools.join(","));
 	if (!resumeProblem(argv)) return argv;
 }
 
@@ -95,7 +104,7 @@ export function delegateResultFromLaunch(env: NodeJS.ProcessEnv = process.env): 
 
 export type DelegateOutcome = {
 	status: "failed" | "canceled" | "incomplete";
-	reason: "error" | "aborted" | "length" | "toolUse" | "no-answer" | "empty";
+	reason: "error" | "aborted" | "length" | "toolUse" | "no-answer" | "empty" | "pane-closed";
 };
 
 /** The outcome file sits beside result.txt and reports a settled turn that produced no answer. */
@@ -107,7 +116,7 @@ export function readDelegateOutcome(file: string): DelegateOutcome | undefined {
 	try {
 		const value = JSON.parse(readFileSync(file, "utf8"));
 		const statuses = ["failed", "canceled", "incomplete"];
-		const reasons = ["error", "aborted", "length", "toolUse", "no-answer", "empty"];
+		const reasons = ["error", "aborted", "length", "toolUse", "no-answer", "empty", "pane-closed"];
 		if (statuses.includes(value?.status) && reasons.includes(value?.reason))
 			return { status: value.status, reason: value.reason };
 	} catch {
@@ -172,6 +181,32 @@ function writeDelegateFile(profile: string, file: string, text: string): void {
 	}
 }
 
+export function delegateTaskDigest(id: string, text: string): string {
+	// Match Pi's interactive editor normalization without retaining the prompt.
+	const rendered = text.replace(/\r\n?/g, "\n").replaceAll("\t", "    ").trim();
+	return createHash("sha256")
+		.update(id + "\n" + rendered)
+		.digest("hex");
+}
+
+function matchesAssignment(
+	record: DelegateRecord,
+	context: ExtensionContext,
+	message: MessageStartEvent["message"] | undefined,
+) {
+	if (record.submission !== "submitted" && record.submission !== "uncertain") return false;
+	if (!record.piSession || record.piSession !== context.sessionManager.getSessionFile())
+		return false;
+	if (record.model !== context.model?.provider + "/" + context.model?.id) return false;
+	if (message?.role !== "user") return false;
+	const content = message.content;
+	const text =
+		typeof content === "string"
+			? content
+			: content.map((block) => (block.type === "text" ? block.text : "")).join("");
+	return delegateTaskDigest(record.id, text) === record.taskDigest;
+}
+
 /**
  * The first successful answer belongs to the submitted task; later turns in the child pane do not
  * replace it. Until then, each settled turn without an answer records why, so wait can stop early.
@@ -179,14 +214,19 @@ function writeDelegateFile(profile: string, file: string, text: string): void {
 export function registerDelegateResult(pi: ExtensionAPI, profile: string): void {
 	const requested = delegateResultFromLaunch();
 	if (!requested) return;
-	const paths = () => {
-		const result = checkedDelegatePath(profile, requested);
+	const id = basename(dirname(requested));
+	// Direct --delegate-result paths predate assignment records.
+	const tracked = /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id);
+	if (tracked && requested !== join(profile, "delegates", id, "result.txt")) return;
+	const paths = (target = requested) => {
+		const result = checkedDelegatePath(profile, target!);
 		return { result, outcome: checkedDelegatePath(profile, delegateOutcomePath(result)) };
 	};
-	pi.on("agent_start", (_event, context) => {
+	const clearFailure = (context: ExtensionContext, message?: MessageStartEvent["message"]) => {
 		try {
-			const { result, outcome } = paths();
-			// A new attempt is running, so an earlier failure no longer describes the task.
+			const record = tracked ? activeAssignment(profile, id) : undefined;
+			if (record && !matchesAssignment(record, context, message)) return;
+			const { result, outcome } = paths(record?.resultPath);
 			if (!existsSync(result)) rmSync(outcome, { force: true });
 		} catch {
 			context.ui.notify(
@@ -194,12 +234,27 @@ export function registerDelegateResult(pi: ExtensionAPI, profile: string): void 
 				"warning",
 			);
 		}
-	});
+	};
+	// At agent_start the branch still contains the previous prompt. Pi persists the
+	// incoming user message only after the message_end extension hook.
+	if (tracked) {
+		pi.on("message_start", (event, context) => {
+			if (event.message.role === "user") clearFailure(context, event.message);
+		});
+	} else pi.on("agent_start", (_event, context) => clearFailure(context));
 	pi.on("agent_settled", async (event, context) => {
 		try {
-			const { result, outcome } = paths();
+			const record = tracked ? activeAssignment(profile, id) : undefined;
+			const { result, outcome } = paths(record?.resultPath);
 			if (existsSync(result)) return;
-			const settled = settledDelegateTurn(context.sessionManager.getBranch(), event.aborted);
+			const branch = context.sessionManager.getBranch();
+			if (record) {
+				const user = branch.findLast(
+					(entry) => entry.type === "message" && entry.message.role === "user",
+				);
+				if (user?.type !== "message" || !matchesAssignment(record, context, user.message)) return;
+			}
+			const settled = settledDelegateTurn(branch, event.aborted);
 			if (!settled) return;
 			if ("answer" in settled) {
 				writeDelegateFile(profile, result, settled.answer);
@@ -305,6 +360,13 @@ export function delegateCeilingFromLaunch(): PermissionLevel | undefined {
 	}
 }
 
+function specialistState(pi: ExtensionAPI, ctx: ExtensionContext) {
+	return {
+		model: ctx.model?.provider + "/" + ctx.model?.id,
+		activeTools: specialistTools() ? pi.getActiveTools() : undefined,
+	};
+}
+
 export function registerDelegatePermissions(
 	pi: ExtensionAPI,
 	profile: string,
@@ -315,6 +377,8 @@ export function registerDelegatePermissions(
 	if (!pane) return;
 	let context: ExtensionContext | undefined;
 	let stopped = false;
+	const result = delegateResultFromLaunch();
+	const delegate = result && basename(dirname(result));
 	const modes = new Map<string, string>();
 	const publish = () => {
 		if (stopped || !context) return;
@@ -328,6 +392,9 @@ export function registerDelegatePermissions(
 				temporary,
 				JSON.stringify({
 					pid: process.pid,
+					delegate: delegate || undefined,
+					...(delegate ? specialistState(pi, context) : {}),
+					session: context.sessionManager?.getSessionFile?.(),
 					provider,
 					level: permissionLevel(provider, modes.get(provider) ?? initialMode(provider)),
 				}) + "\n",
@@ -371,6 +438,22 @@ export function registerDelegatePermissions(
 
 export class DelegateError extends Error {}
 export type DelegateRecord = {
+	terminal?: string;
+	session?: string;
+	/** Pi supplies this before Herdr necessarily knows the session path. */
+	piSession?: string;
+	taskDigest?: string;
+	launchId?: string;
+	previous?: string;
+	assignment?: { id: string; kind: "child" | "review" };
+	project?: string;
+	checkout?: string;
+	baseRevision?: string;
+	dirtyAtStart?: boolean;
+	branch?: string;
+	role?: string;
+	specialist?: { name: string; file: string; sha256: string; tools?: string[] };
+	submission?: "not-sent" | "uncertain" | "submitted";
 	parent?: string;
 	startedAt?: string;
 	id: string;
@@ -438,6 +521,8 @@ export function readDelegate(profile: string, id: string): DelegateRecord {
 		)
 			throw new Error("Invalid record");
 		validateDelegateMetadata(record);
+		verifyFollowUpClaim(profile, record);
+		if (record.specialist !== undefined) record.specialist = readSpecialist(record.specialist);
 		// Records from earlier parents remain available for inspection and explicit cancellation.
 		if (typeof record.pane !== "string" || !/^w[0-9]+:p[0-9]+$/.test(record.pane))
 			throw new Error("Invalid pane");
@@ -449,7 +534,102 @@ export function readDelegate(profile: string, id: string): DelegateRecord {
 	}
 }
 
+export function saveSubmission(
+	profile: string,
+	record: DelegateRecord,
+	submission: NonNullable<DelegateRecord["submission"]>,
+): void {
+	validateSubmission(record);
+	const file = checkedWaitPath(
+		profile,
+		join(profile, "delegates", record.id, "record.json"),
+		record.id,
+	);
+	writeDelegateFile(profile, file, JSON.stringify({ ...record, submission }) + "\n");
+}
+
+function validDigest(value: unknown) {
+	return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
+function validateSubmission(record: DelegateRecord): void {
+	if (record.taskDigest !== undefined && !validDigest(record.taskDigest))
+		throw new Error("Invalid task fingerprint");
+	for (const value of [
+		record.terminal,
+		record.piSession,
+		record.session,
+		record.project,
+		record.checkout,
+		record.branch,
+		record.role,
+		record.model,
+		record.startedAt,
+	]) {
+		if (value !== undefined && (typeof value !== "string" || /\p{Cc}/u.test(value)))
+			throw new Error("Invalid delegate metadata");
+	}
+	for (const directory of [record.project, record.checkout]) {
+		if (directory !== undefined && !isAbsolute(directory)) throw new Error("Invalid directory");
+	}
+	if (
+		record.submission !== undefined &&
+		!["not-sent", "uncertain", "submitted"].includes(record.submission)
+	)
+		throw new Error("Invalid submission");
+}
+
+function readSpecialist(value: NonNullable<DelegateRecord["specialist"]>) {
+	const { name, file, sha256, tools } = value;
+	if (typeof name !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(name))
+		throw new Error("Invalid specialist");
+	if (typeof file !== "string" || !/^[\w.-]+\.md$/.test(file))
+		throw new Error("Invalid specialist source");
+	if (typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256))
+		throw new Error("Invalid fingerprint");
+	if (tools !== undefined) {
+		if (
+			!Array.isArray(tools) ||
+			tools.some((tool) => typeof tool !== "string" || tool.includes(","))
+		)
+			throw new Error("Invalid tools");
+		specialistToolArgument(["--specialist-tools", tools.join(",")]);
+	}
+	return { name, file, sha256, tools };
+}
+
+function validateParent(record: DelegateRecord) {
+	if (record.assignment === undefined) return;
+	const { id, kind } = record.assignment;
+	if (
+		typeof id !== "string" ||
+		!/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id) ||
+		id === record.id ||
+		!["child", "review"].includes(kind)
+	)
+		throw new Error("Invalid parent assignment");
+	record.assignment = { id, kind };
+}
+
+function validateAssignmentLinks(record: DelegateRecord) {
+	validateParent(record);
+	if (
+		record.baseRevision !== undefined &&
+		(typeof record.baseRevision !== "string" ||
+			!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(record.baseRevision))
+	)
+		throw new Error("Invalid Git base");
+	if (record.dirtyAtStart !== undefined && typeof record.dirtyAtStart !== "boolean")
+		throw new Error("Invalid Git state");
+	for (const id of [record.launchId, record.previous]) {
+		if (id !== undefined && (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id)))
+			throw new Error("Invalid assignment link");
+	}
+}
+
 function validateDelegateMetadata(record: DelegateRecord): void {
+	validateAssignmentLinks(record);
+	validateSubmission(record);
 	if (record.ceiling !== undefined && !["ask", "edits", "auto", "full"].includes(record.ceiling))
 		throw new Error("Invalid ceiling");
 	if (
@@ -488,6 +668,179 @@ export function delegateRecords(profile: string): DelegateRecord[] {
 	}
 }
 
+/** A restored conversation has a fresh launcher without authority over the old result. */
+export function paneSession(profile: string, pane: string) {
+	try {
+		const state = JSON.parse(readFileSync(paneStatePath(profile, pane), "utf8"));
+		if (
+			!Number.isSafeInteger(state.pid) ||
+			state.pid <= 0 ||
+			typeof state.session !== "string" ||
+			!isAbsolute(state.session)
+		)
+			return;
+		process.kill(state.pid, 0);
+		return { session: state.session as string, delegate: state.delegate as string | undefined };
+	} catch {
+		return;
+	}
+}
+
+function delegatePaneState(profile: string, record: DelegateRecord) {
+	const state = JSON.parse(readFileSync(paneStatePath(profile, record.pane), "utf8"));
+	if (
+		state.delegate !== (record.launchId ?? record.id) ||
+		!Number.isSafeInteger(state.pid) ||
+		state.pid <= 0
+	)
+		throw new DelegateError("The original delegate is unavailable.");
+	process.kill(state.pid, 0);
+	return state;
+}
+
+/** The pane must confirm the exact model and active tool set before receiving task text. */
+export function verifySpecialistTools(profile: string, record: DelegateRecord, tools: string[]) {
+	try {
+		const state = delegatePaneState(profile, record);
+		if (
+			state.model === record.model &&
+			Array.isArray(state.activeTools) &&
+			state.activeTools.length === tools.length &&
+			tools.every((name) => state.activeTools.includes(name))
+		)
+			return;
+	} catch {
+		// Missing state also means this may be an older launcher.
+	}
+	throw new DelegateError(
+		"Cannot verify specialist tool limits in the child pane. No task was sent.",
+	);
+}
+
+export function verifiedChildSession(profile: string, record: DelegateRecord): string {
+	try {
+		const state = delegatePaneState(profile, record);
+		if (
+			state.model === record.model &&
+			typeof state.session === "string" &&
+			isAbsolute(state.session)
+		)
+			return state.session;
+	} catch {
+		// Older launchers cannot confirm the active model.
+	}
+	throw new DelegateError("Cannot verify the delegate model and Pi session. No task was sent.");
+}
+
+export function changedSession(record: DelegateRecord, agent: any) {
+	return Boolean(
+		(record.terminal && record.terminal !== agent?.terminal_id) ||
+			(record.session && record.session !== agent?.agent_session?.value),
+	);
+}
+
+/** Only a matching live launcher may receive control requests for a new delegate. */
+function assertOwner(profile: string, record: DelegateRecord, agent: any): void {
+	try {
+		const state = delegatePaneState(profile, record);
+		if (
+			(record.piSession && state.session !== record.piSession) ||
+			agent?.pane_id !== record.pane ||
+			changedSession(record, agent) ||
+			agent.display_agent !== "poly" ||
+			!["poly", "pi"].includes(agent.agent) ||
+			record.pane === process.env.HERDR_PANE_ID
+		)
+			throw new Error();
+	} catch {
+		throw new DelegateError("Cannot verify the original Poly delegate. Inspect the pane in Herdr.");
+	}
+}
+
+// A follow-up gains control of the pane only when its predecessor names it.
+// This also excludes abandoned attempts left by earlier launches or a crash.
+function verifyFollowUpClaim(profile: string, record: DelegateRecord) {
+	if (!record.previous) return;
+	const link = nextAssignmentPath(profile, { id: record.previous });
+	if (readFileSync(link, "utf8") !== record.id) throw new Error("Unclaimed follow-up");
+}
+
+export function nextAssignmentPath(profile: string, record: Pick<DelegateRecord, "id">) {
+	return checkedWaitPath(profile, join(profile, "delegates", record.id, "next"), record.id);
+}
+
+// Only the last accepted link in this launch can still receive a result.
+function activeAssignment(profile: string, launch: string) {
+	let record = readDelegate(profile, launch);
+	const seen = new Set<string>();
+	while (existsSync(nextAssignmentPath(profile, record))) {
+		if (seen.has(record.id)) throw new Error("Circular assignment");
+		seen.add(record.id);
+		const next = readDelegate(profile, readFileSync(nextAssignmentPath(profile, record), "utf8"));
+		if (
+			next.launchId !== launch ||
+			next.previous !== record.id ||
+			next.piSession !== record.piSession
+		)
+			throw new Error("Invalid continuation");
+		record = next;
+	}
+	return record;
+}
+
+function latestAnswer(profile: string, record: DelegateRecord) {
+	return (
+		record.submission === "submitted" &&
+		record.taskDigest &&
+		existsSync(record.resultPath) &&
+		activeAssignment(profile, record.launchId ?? record.id).id === record.id
+	);
+}
+
+export async function verifyFollowUp(
+	profile: string,
+	record: DelegateRecord,
+	ceiling: PermissionLevel,
+) {
+	if (
+		delegateServer(record) !== "this" ||
+		record.parent !== process.env.HERDR_PANE_ID ||
+		!record.ceiling ||
+		LEVELS.indexOf(ceiling) < LEVELS.indexOf(record.ceiling)
+	)
+		throw new DelegateError("Follow up from the original parent with sufficient permissions.");
+	if (!latestAnswer(profile, record))
+		throw new DelegateError("Follow up only on the latest confirmed answer.");
+	const agent = (await herdr(["agent", "get", record.pane]))?.agent;
+	assertOwner(profile, record, agent);
+	if (agent.agent_status !== "idle" || verifiedChildSession(profile, record) !== record.piSession)
+		throw new DelegateError("The original session must be idle before a follow-up.");
+	const tools = record.specialist?.tools;
+	if (tools) verifySpecialistTools(profile, record, tools);
+}
+
+export async function focusDelegate(profile: string, id: string): Promise<void> {
+	const record = readDelegate(profile, id);
+	if (!herdrEnvironment() || delegateServer(record) !== "this" || !record.submission)
+		throw new DelegateError("Focus requires a delegate launched on this Herdr server.");
+	const agent = (await herdr(["agent", "get", record.pane]))?.agent;
+	assertOwner(profile, record, agent);
+	await herdr(["agent", "focus", record.pane]);
+}
+
+function recordClosure(profile: string, record: DelegateRecord) {
+	try {
+		const file = checkedWaitPath(profile, delegateOutcomePath(record.resultPath), record.id);
+		writeDelegateFile(
+			profile,
+			file,
+			JSON.stringify({ status: "canceled", reason: "pane-closed" }) + "\n",
+		);
+	} catch {
+		throw new DelegateError(`Closed pane ${record.pane}, but could not save its cancellation.`);
+	}
+}
+
 export async function cancelDelegate(profile: string, id: string, timeout = 5000): Promise<string> {
 	const record = readDelegate(profile, id);
 	const finished = () => existsSync(checkedWaitPath(profile, record.resultPath, id));
@@ -514,8 +867,10 @@ export async function cancelDelegate(profile: string, id: string, timeout = 5000
 	if (finished()) {
 		return reportFinished();
 	}
+	if (record.submission) assertOwner(profile, record, agent);
 	// Closing stops a task even while a permission dialog owns Escape; it deletes no checkout.
 	await herdr(["pane", "close", record.pane], false, timeout);
+	if (record.submission) recordClosure(profile, record);
 	return `Delegate ${id} canceled; closed pane ${record.pane}. Records, results and worktrees were kept.`;
 }
 

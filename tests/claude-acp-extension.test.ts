@@ -580,3 +580,71 @@ test("configured ACP remembers a default model when the agent has no model optio
 	assert.equal(f.providers.get("acp-local").models[0].id, "default");
 	assert.equal(f.starts(), 1);
 });
+
+test("Pi expands a local template and skill for review before Claude ACP receives them", async (t) => {
+	const f = await setup(t);
+	const settingsManager = SettingsManager.create(f.root, f.profile);
+	const cwd = f.root;
+	const agentDir = f.profile;
+	mkdirSync(join(agentDir, "prompts"), { recursive: true });
+	mkdirSync(join(agentDir, "skills", "local-review"), { recursive: true });
+	writeFileSync(
+		join(agentDir, "prompts", "commit.md"),
+		"Review staged files for $ARGUMENTS\n\tUse judgment.\n",
+	);
+	writeFileSync(
+		join(agentDir, "skills", "local-review", "SKILL.md"),
+		"---\nname: local-review\ndescription: Local practice\n---\nCheck this diff.",
+	);
+	const resourceLoader = new DefaultResourceLoader({
+		cwd,
+		agentDir,
+		settingsManager,
+		noExtensions: true,
+		noContextFiles: true,
+		extensionFactories: [(pi) => registerClaudeAcp(pi, agentDir, f.factory)],
+	});
+	await resourceLoader.reload();
+	const modelRuntime = await ModelRuntime.create({
+		authPath: join(agentDir, "auth.json"),
+		modelsPath: null,
+		allowModelNetwork: false,
+		refreshOnCreate: false,
+	});
+	const { session } = await createAgentSession({
+		cwd,
+		agentDir,
+		settingsManager,
+		modelRuntime,
+		resourceLoader,
+		sessionManager: SessionManager.inMemory(cwd),
+		noTools: "all",
+	});
+	t.after(() => session.dispose());
+	const previews: string[] = [];
+	await session.bindExtensions({
+		mode: "tui",
+		uiContext: {
+			...session.extensionRunner.getUIContext(),
+			confirm: async () => false,
+			editor: async (_title, text) => {
+				previews.push(text!);
+				return previews.length === 3 ? text + " edited" : text?.replaceAll("\t", "    ").trim();
+			},
+		},
+	});
+	await session.setModel(modelRuntime.getModel("claude-acp", "activation-required")!);
+	await session.prompt("/poly-claude-discover");
+	await modelRuntime.refresh({ allowNetwork: false });
+	await session.setModel(modelRuntime.getModel("claude-acp", "claude-fixture")!);
+	await session.prompt("/commit example");
+	await session.prompt("/skill:local-review try this");
+	await session.prompt("/commit decline");
+	const sent = f.requests
+		.filter((r) => r.method === "session/prompt")
+		.map((r) => r.params.prompt[0].text);
+	assert.match(sent[0], /Review staged files for example/);
+	assert.match(sent[1], /Check this diff\.[\s\S]*try this/);
+	assert.match(previews[2], /Review staged files for decline/);
+	assert.deepEqual(previews.slice(0, 2), sent);
+});

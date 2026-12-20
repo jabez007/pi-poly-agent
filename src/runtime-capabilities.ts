@@ -136,7 +136,10 @@ export function runtimeCapabilities(
 		oneShot: provider === CODEX_ACP_PROVIDER ? "read-only" : false,
 		oneShotEnabled: oneShotEnabled(provider, policy),
 		enabled: enabled(provider, policy),
-		authentication: runtimeAuthentication(provider),
+		authentication:
+			provider === "kimi-coding" && !policy.kimiApiKey
+				? { ...runtimeAuthentication(provider), mechanism: "Kimi coding-plan OAuth" }
+				: runtimeAuthentication(provider),
 		herdrDelegate: !direct && !generic,
 	};
 }

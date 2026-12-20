@@ -12,7 +12,19 @@ Trusted extensions and native runtime helpers retain your user privileges.
 | Test runner                                         | Authorize the particular test command in the owning runtime.                                                                | Tests execute code and can mutate files or use the network. A shell-capable agent is not read-only.                                                   |
 | Interactive developer                               | Continue directly in Pi or the native ACP conversation and select its offered policy.                                       | Native modes differ. User-selected wider permissions are not an unattended child default.                                                             |
 
+## Standalone specialists in Herdr
+
+A [Poly specialist](specialists.md#tool-limits) can require a list of built-in Pi tools.
+Poly checks that list against the running child before sending the task. Each allowed tool still needs approval.
+An ACP agent uses its own tools, so Poly refuses to send it a specialist with mandatory Pi tool limits.
+A role name or a request to avoid edits grants no protection against writes.
+
+The [parent's permission level](herdr.md#check-startup-permissions) limits the initial mode for an ACP delegate.
+Check the child pane before allowing work to continue. A person can change the mode after launch.
+
 ## Native Pi children
+
+The following rules apply to children that the optional pi-subagents package starts.
 
 Pi-subagents owns child tool selection, optional permission rules, and capability ceilings.
 Its published 0.90.0 `capability-ceiling` API intersects allowed tools and agents, suppresses extensions when requested, and carries restrictions to nested and async work.
@@ -35,7 +47,7 @@ Review child extensions and tools before approving the workflow, rather than ass
 
 ## External runtimes
 
-The new bounded Codex command has one fixed policy. Both adapter startup and session selection use `read-only`, regardless of an inherited delegate ceiling.
+`poly exec` has one fixed Codex policy. Both adapter startup and session selection use `read-only`, regardless of an inherited delegate ceiling.
 It denies every approval request and fails the execution when any request occurs.
 It preserves billing guards and native login without accepting arbitrary flags or automatically enabling API-key billing.
 [Tests](https://github.com/jabez007/pi-poly-agent/blob/2b48a464532e194c0317cf944ab2d34e94af96d8/tests/one-shot.test.ts) verify activation, inherited-mode resistance, billing refusal, denial, cancellation, and unavailable models.

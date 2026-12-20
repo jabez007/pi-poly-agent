@@ -1,5 +1,8 @@
 # Migrate to v0.6.0
 
+This guide records the v0.6.0 migration. For a current installation, [upgrade the profile](troubleshooting.md#upgrade-an-existing-poly-profile) first.
+Current versions support [profile specialists](specialists.md) and [delegation through Herdr](herdr.md#hand-a-task-to-another-model).
+
 v0.6.0 removes Poly's workers, task scheduler, Git worktrees, review gates, agent definitions, workflow engine and recipes.
 The `qualify`, `dogfood:offline` and `recipe` npm scripts are removed.
 `/agents`, `/delegate`, `/tasks`, `/task`, `/review`, `/poly-qualify`, `/implement`, `/workflow` and `/workflow-runs` are no longer Poly commands.

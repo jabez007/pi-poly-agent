@@ -15,8 +15,10 @@ process.env.CODEX_HOME = join(root, "codex");
 process.env.MEMPALACE_CONFIG_DIR = join(root, "memory-unavailable");
 process.env.PI_OFFLINE = "1";
 for (const key of Object.keys(process.env)) {
+	// A Git hook can otherwise redirect fixture commits to the caller's index.
+	if (key.startsWith("GIT_")) delete process.env[key];
 	if (
-		/^(HERDR_|PI_POLY_DELEGATE_RESULT|PI_POLY_LAUNCH|PI_POLY_EXPLICIT_PROFILE|PI_POLY_TRUST_NATIVE_RESOURCES)/.test(
+		/^(HERDR_|PI_POLY_SPECIALIST_TOOLS|PI_POLY_DELEGATE_RESULT|PI_POLY_LAUNCH|PI_POLY_EXPLICIT_PROFILE|PI_POLY_TRUST_NATIVE_RESOURCES)/.test(
 			key,
 		)
 	)
@@ -28,4 +30,5 @@ for (const key of Object.keys(process.env)) {
 	)
 		delete process.env[key];
 }
+process.env.GIT_CONFIG_NOSYSTEM = "1";
 process.on("exit", () => rmSync(root, { recursive: true, force: true }));

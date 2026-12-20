@@ -3,7 +3,13 @@ import {
 	registerDelegatePermissions,
 	registerDelegateCleanup,
 } from "./herdr-resume.ts";
-import { registerHerdr } from "./herdr.ts";
+import { registerInteractiveTools } from "./interactive.ts";
+import { runtimeStatus } from "./runtime-status.ts";
+import { specialistTools } from "./specialist-tools.ts";
+import { registerSpecialists } from "./specialist-browser.ts";
+import { registerAgentView } from "./agent-view.ts";
+import { registerDelegateCommand } from "./delegate-command.ts";
+import { confirmPiTool, registerHerdr } from "./herdr.ts";
 import { doctor, formatDoctor } from "./doctor.ts";
 import {
 	draftHandoff,
@@ -68,11 +74,24 @@ export default async function polyExtension(
 			context.ui.notify(formatDoctor(await doctor(profile, context.cwd)), "info"),
 	});
 	const policy = validateProfile(profile);
+	const status = runtimeStatus(pi);
 	registerHerdr(pi);
+	registerAgentView(pi, profile);
+	registerSpecialists(pi, profile);
+	registerDelegateCommand(pi, profile);
 	registerDelegateResult(pi, profile);
 	registerDelegateCleanup(pi, profile);
 	registerDelegatePermissions(pi, profile, initialAcpMode);
 	const memoryEnabled = policy.memory.enabled;
+	const limits = specialistTools();
+	registerInteractiveTools(pi, policy, status, !!limits);
+	if (limits)
+		pi.on("input", (_event, context) => {
+			if (NATIVE_PROVIDERS.some((name) => name === context.model?.provider))
+				return { action: "continue" };
+			context.ui.notify("This specialist requires a native Pi model.", "error");
+			return { action: "handled" };
+		});
 	const input = directPrompts(pi);
 	let ctx: ExtensionContext;
 	let memoryTransport: MemoryTransport | undefined;
@@ -111,11 +130,11 @@ export default async function polyExtension(
 		if (!memoryEnabled) return;
 		try {
 			memoryTransport ??= await connectMemPalace();
-			const project = projectIdentity(context.cwd);
+			const project = projectIdentity(context.cwd, policy.memory);
 			recalled = await new ProjectMemory(
 				memoryTransport,
 				project.wing,
-				policy.memory.sharedWings,
+				project.sharedWings,
 				policy.memory.contextBudget,
 			).recall(query);
 			context.ui.notify(
@@ -152,27 +171,31 @@ export default async function polyExtension(
 		await recall(context);
 	});
 	pi.on("tool_call", async (event, context) => {
+		if (limits && !limits.includes(event.toolName))
+			return { block: true, reason: "Outside specialist tool limits" };
 		if (!context.hasUI || context.mode !== "tui")
 			return { block: true, reason: "Managed tools require interactive approval" };
 		try {
-			if (
-				await context.ui.confirm(
-					`Allow ${event.toolName}?`,
-					"Approve this single Pi tool call? Inspect its arguments in the tool display.",
-				)
-			)
-				return;
+			if (await confirmPiTool(pi, context, event.toolName)) return;
 		} catch {
 			/* Closed or unavailable UI denies. */
 		}
 		return { block: true, reason: "Permission denied" };
 	});
 	pi.registerCommand("poly-status", {
-		description: "Show provider authentication paths and activation state",
+		description: "Show active runtime, permissions, usage and provider configuration",
 		handler: async (_args, context) => {
 			const current = loadPolicy(profile);
+			const active = status(context, current);
 			context.ui.notify(
 				[
+					[
+						active.model,
+						active.execution,
+						active.permissions,
+						active.usage,
+						active.authentication,
+					].join(" · "),
 					...[
 						...NATIVE_PROVIDERS,
 						CODEX_ACP_PROVIDER,
@@ -193,7 +216,7 @@ export default async function polyExtension(
 	): Promise<HandoffReview> {
 		if (!context.hasUI) return { stopped: "canceled" };
 		try {
-			const project = projectIdentity(context.cwd);
+			const project = projectIdentity(context.cwd, policy.memory);
 			const provenance = {
 				session: context.sessionManager.getSessionId(),
 				project: project.wing,
@@ -245,11 +268,41 @@ export default async function polyExtension(
 			);
 		},
 	});
+	pi.registerCommand("memory-project", {
+		description: "Preview MemPalace wing selection without connecting",
+		handler: async (_args, context) => {
+			const project = projectIdentity(context.cwd, policy.memory);
+			context.ui.notify(
+				[
+					"Memory: " + (memoryEnabled ? "enabled" : "disabled"),
+					"Checkpoint wing: " + project.wing,
+					"Additional read wings: " + (project.sharedWings.join(", ") || "none"),
+					"Hashed ID: " + project.hashedWing,
+					"Repository name: " + project.repositoryWing,
+				].join("\n"),
+				"info",
+			);
+		},
+	});
+
+	async function saveCheckpoint(cwd: string, reviewed: Handoff) {
+		const current = loadPolicy(profile).memory;
+		if (!current.enabled || projectIdentity(cwd, current).wing !== reviewed.provenance.project)
+			throw new Error("Memory destination changed");
+		memoryTransport ??= await connectMemPalace();
+		await new ProjectMemory(memoryTransport, reviewed.provenance.project).save(reviewed);
+	}
+
 	pi.registerCommand("memory-save", {
 		description: "Save the reviewed handoff through MemPalace's deduplicated checkpoint",
 		handler: async (_args, context) => {
 			if (!memoryEnabled || !handoff) {
 				context.ui.notify("Enable memory in poly.json and prepare /handoff first.", "warning");
+				return;
+			}
+			const wing = projectIdentity(context.cwd, policy.memory).wing;
+			if (handoff.provenance.project !== wing) {
+				context.ui.notify("Memory wing changed. Review /handoff before saving.", "warning");
 				return;
 			}
 			const digest = checkpointDigest(handoff);
@@ -261,13 +314,12 @@ export default async function polyExtension(
 				!context.hasUI ||
 				!(await context.ui.confirm(
 					"Persist handoff to MemPalace?",
-					"Save this structured checkpoint in this project's wing?",
+					"Save this structured checkpoint in wing " + wing + "?",
 				))
 			)
 				return;
 			try {
-				memoryTransport ??= await connectMemPalace();
-				await new ProjectMemory(memoryTransport, projectIdentity(context.cwd).wing).save(handoff);
+				await saveCheckpoint(context.cwd, handoff);
 				savedDigest = digest;
 				pi.appendEntry("poly-checkpoint", digest);
 				context.ui.notify("Checkpoint saved to MemPalace.", "info");
@@ -297,6 +349,7 @@ export default async function polyExtension(
 	});
 	pi.on("session_before_compact", async (event, context) => {
 		const acp = isAcpProvider(context.model?.provider || "");
+		const wing = memoryEnabled ? projectIdentity(context.cwd, policy.memory).wing : undefined;
 		const { result, reviewed, notice } = await compactWithCurrentHandoff(
 			{
 				manual: event.reason === "manual",
@@ -305,21 +358,22 @@ export default async function polyExtension(
 				interactive: context.hasUI && context.mode === "tui",
 				provider: context.model?.provider || "",
 				memoryEnabled: memoryEnabled && loadPolicy(profile).memory.enabled,
-				handoff,
+				handoff: handoffForWing(handoff, wing),
 			},
+			wing,
 			context.sessionManager.getBranch(),
 			(previous) => reviewHandoff(context, previous),
 			() =>
 				context.ui.confirm(
 					"Checkpoint before compaction?",
-					acp
-						? "Save the reviewed /handoff to MemPalace, then use it to replace older turns in Pi history? The native runtime keeps its context."
-						: "Persist the reviewed /handoff to MemPalace, then allow this manual compaction? Automatic replay stays disabled.",
+					"MemPalace wing " +
+						wing +
+						"\n" +
+						(acp
+							? "Save the reviewed /handoff to MemPalace, then use it to replace older turns in Pi history? The native runtime keeps its context."
+							: "Persist the reviewed /handoff to MemPalace, then allow this manual compaction? Automatic replay stays disabled."),
 				),
-			async (h) => {
-				memoryTransport ??= await connectMemPalace();
-				await new ProjectMemory(memoryTransport, projectIdentity(context.cwd).wing).save(h);
-			},
+			(h) => saveCheckpoint(context.cwd, h),
 		);
 		if (reviewed) keepHandoff(reviewed);
 		if (notice) context.ui.notify(notice, "warning");
@@ -419,8 +473,13 @@ function canceledCompaction(reason: keyof typeof COMPACTION_NOTICES): Compaction
 	return { result: { cancel: true }, reason, notice: COMPACTION_NOTICES[reason] };
 }
 
+function handoffForWing(handoff: Handoff | undefined, wing: string | undefined) {
+	return handoff?.provenance.project === wing ? handoff : undefined;
+}
+
 async function compactWithCurrentHandoff(
 	input: Parameters<typeof compactReviewedHandoff>[0],
+	wing: string | undefined,
 	branch: SessionEntry[],
 	review: (previous?: Handoff) => Promise<HandoffReview>,
 	confirm: () => Promise<boolean>,
@@ -434,7 +493,10 @@ async function compactWithCurrentHandoff(
 		return canceledCompaction("requirements");
 	if (!branch.some((entry) => entry.id === input.preparation.firstKeptEntryId))
 		return canceledCompaction("requirements");
-	const current = reviewedCompactionHandoff(branch, input.preparation.firstKeptEntryId);
+	const current = handoffForWing(
+		reviewedCompactionHandoff(branch, input.preparation.firstKeptEntryId),
+		wing,
+	);
 	const reviewed = current
 		? { handoff: current }
 		: await review(latestReviewedHandoff(branch)?.handoff);

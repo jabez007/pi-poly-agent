@@ -16,8 +16,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { SessionManager, convertToLlm, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+	createEventBus,
+	SessionManager,
+	convertToLlm,
+	type ExtensionAPI,
+} from "@earendil-works/pi-coding-agent";
+import { projectIdentity } from "../src/memory.ts";
 import extension from "../src/extension.ts";
 import { bootstrap, loadPolicy } from "../src/profile.ts";
 import { defaultPolicy } from "../src/policy.ts";
@@ -41,6 +48,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		if (previous === undefined) delete process.env.PI_POLY_PROFILE;
 		else process.env.PI_POLY_PROFILE = previous;
 	});
+	const tools = new Map<string, any>();
 	const providers = new Map<string, any>();
 	const commands = new Map<string, any>();
 	const handlers = new Map<string, any[]>();
@@ -65,6 +73,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 	let promptStop = "end_turn";
 	let startupDelay: Promise<unknown> | undefined;
 	let callbacks: AcpHandlers;
+	let usage: any;
 	const factory = async (h: AcpHandlers) => {
 		starts++;
 		if (startupDelay) await startupDelay;
@@ -97,6 +106,11 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 						],
 					};
 				}
+				if (method === "session/prompt" && usage)
+					callbacks.update({
+						sessionId: nativeId,
+						update: { sessionUpdate: "usage_update", ...usage },
+					});
 				if (method === "session/prompt")
 					callbacks.update({
 						sessionId: nativeId,
@@ -136,7 +150,8 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		},
 	};
 	const pi: any = {
-		events: { on: () => () => {}, emit: () => {} },
+		events: createEventBus(),
+		registerTool: (tool: any) => tools.set(tool.name, tool),
 		on: (name: string, handler: any) =>
 			handlers.set(name, [...(handlers.get(name) || []), handler]),
 		registerCommand: (name: string, value: any) => commands.set(name, value),
@@ -168,7 +183,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		branch.appendMessage({ role: "user", content: question, timestamp: 1 });
 		assistant("openai-codex", answer);
 	};
-	const send = async (text: string, source = "interactive") => {
+	const send = async (text: string, source = "interactive", signal?: AbortSignal) => {
 		const decision = await fire("input", { source, text });
 		if (decision.action === "handled") return;
 		branch.appendMessage({ role: "user", content: text, timestamp: 1 });
@@ -186,6 +201,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 			.streamSimple(
 				model,
 				normalizeContext({ systemPrompt: "PRIVATE_SYSTEM", messages: messages as any }),
+				{ signal },
 			)
 			.result();
 		branch.appendMessage(result);
@@ -200,6 +216,8 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		profile,
 		policy,
 		branch,
+		pi,
+		tools,
 		providers,
 		commands,
 		context,
@@ -222,6 +240,9 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		failNext: (method: string) => {
 			failMethod = method;
 		},
+		setUsage: (value: any) => {
+			usage = value;
+		},
 		setPromptStop: (value: string) => {
 			promptStop = value;
 		},
@@ -234,6 +255,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		reload: async () => {
 			await fire("session_shutdown", { reason: "reload" });
 			handlers.clear();
+			tools.clear();
 			providers.clear();
 			commands.clear();
 			await extension(pi, factory, factory);
@@ -1131,9 +1153,11 @@ async function compactionFixture(t: TestContext, provider: string, layout = "fre
 	process.env.PATH = `${f.root}:${process.env.PATH}`;
 	process.env.MEMPALACE_CONFIG_DIR = config;
 	const saves: any[] = [];
+	const searches: string[] = [];
 	t.mock.method(McpClient.prototype, "connect", async () => {});
 	t.mock.method(McpClient.prototype, "close", async () => {});
 	t.mock.method(McpClient.prototype, "callTool", async (params: any) => {
+		if (params.name === "mempalace_search") searches.push(params.arguments.wing);
 		if (params.name === "mempalace_checkpoint") saves.push(params.arguments);
 		return { content: [{ type: "text", text: "[]" }] };
 	});
@@ -1142,7 +1166,7 @@ async function compactionFixture(t: TestContext, provider: string, layout = "fre
 		f.branch.getBranch(),
 		{
 			session: f.branch.getSessionId(),
-			project: "pi_fixture",
+			project: projectIdentity(f.root).wing,
 			revision: "a".repeat(40),
 			provider,
 			createdAt: "2026-12-02T00:00:00Z",
@@ -1181,7 +1205,7 @@ async function compactionFixture(t: TestContext, provider: string, layout = "fre
 			f.context,
 		);
 	t.after(() => f.fire("session_shutdown"));
-	return { ...f, saves, reviewed, firstKeptEntryId, compact };
+	return { ...f, saves, searches, reviewed, firstKeptEntryId, compact };
 }
 
 test("ACP compaction uses a reviewed handoff after the last replaced message", async (t) => {
@@ -1770,4 +1794,655 @@ test("ACP tree with only an empty branch summary opens the review editor", async
 	assert.equal(f.editors.length, 1);
 	assert.deepEqual(f.saves, []);
 	assert.deepEqual(f.requests, []);
+});
+
+test("a branch choice survives reload until discovery succeeds", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	await f.discover();
+	await f.send("First");
+	const first = f.branch.getLeafId()!;
+	await f.send("Second");
+	await navigate(f, first);
+	await f.reload();
+	const before = f.requests.length;
+	assert.equal(await f.send("On earlier branch"), undefined);
+	assert.equal(f.requests.length, before);
+	f.failNext("session/new");
+	await f.discover("new");
+	await f.reload();
+	assert.equal(await f.send("Still pending"), undefined);
+	await f.discover();
+	await f.reload();
+	assert.equal((await f.send("Chosen session"))?.stopReason, "stop");
+});
+
+test("poly-agents previews a delegate result in the editor without sending it or losing drafts", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	const id = "12345678-1234-4234-8234-123456789abc";
+	const dir = join(f.profile, "delegates", id);
+	mkdirSync(dir, { recursive: true });
+	const resultPath = join(dir, "result.txt");
+	writeFileSync(
+		join(dir, "record.json"),
+		JSON.stringify({
+			id,
+			pane: "w2:p3",
+			model: "codex-acp/mock",
+			project: f.root,
+			checkout: f.root,
+			resultPath,
+			role: "reviewer",
+			specialist: { name: "reviewer", file: "review.md", sha256: "e".repeat(64) },
+			submission: "submitted",
+		}),
+	);
+	writeFileSync(resultPath, "Review evidence");
+	const command = f.commands.get("poly-agents");
+	assert.ok(command);
+	const menus: string[][] = [];
+	f.context.ui.select = async (_title: string, options: string[]) => {
+		menus.push(options);
+		return options.find((x) => x.includes("reviewer") || x.startsWith("Prepare"));
+	};
+	f.context.ui.getEditorText = () => "unsent draft";
+	await command.handler("", f.context);
+	assert.deepEqual(f.editorTexts, []);
+	f.context.ui.getEditorText = () => "";
+	await command.handler("", f.context);
+	assert.match(f.editorTexts[0], /Review evidence/);
+	assert.match(f.editorTexts[0], /codex-acp\/mock/);
+	assert.ok(menus.flat().some((x) => x.includes("offline")));
+	assert.ok(
+		menus
+			.flat()
+			.every(
+				(x) => !x.includes("Review evidence") && !x.includes("Cancel") && !x.includes("Focus"),
+			),
+	);
+	assert.equal(f.starts(), 0);
+	await f.send(f.editorTexts[0]);
+	assert.equal(lastPrompt(f), f.editorTexts[0]);
+	assert.match(lastPrompt(f), /unverified delegate evidence/);
+	assert.doesNotMatch(lastPrompt(f), /review.md|eeeeeeee/);
+});
+
+test("poly-agents keeps a generic focus entry when the recorded launcher changes session", async (t) => {
+	const f = await quitFixture(t);
+	const original = join(f.root, "original.jsonl");
+	const row = f.record({
+		project: f.root,
+		piSession: original,
+		terminal: "term",
+		submission: "submitted",
+	});
+	const pane = join(f.profile, "delegates", "pane-" + row.server + "-w9-p1.json");
+	const agent = {
+		agent: "pi",
+		display_agent: "poly",
+		agent_status: "idle",
+		terminal_id: "term",
+		pane_id: row.pane,
+		cwd: f.root,
+	};
+	writeFileSync(
+		join(f.root, "herdr"),
+		"#!/usr/bin/env node\nconsole.log(" +
+			JSON.stringify(JSON.stringify({ result: { agents: [agent], agent } })) +
+			");\n",
+	);
+	const menus: string[][] = [];
+	f.context.ui.select = async (_title: string, options: string[]) => {
+		menus.push(options);
+		return undefined;
+	};
+	for (const session of [original, join(f.root, "other.jsonl")]) {
+		writeFileSync(pane, JSON.stringify({ session, pid: process.pid, delegate: row.id }));
+		await f.commands.get("poly-agents").handler("", f.context);
+	}
+	const generic = "idle | Herdr | pi | " + row.pane;
+	assert.ok(!menus[0].includes(generic));
+	assert.ok(menus[1].includes(generic));
+	assert.ok(menus[1].some((label) => label.includes(row.id)));
+});
+
+test("poly-agents lists nearby Herdr agents and only focuses the selected terminal", async (t) => {
+	const f = await quitFixture(t);
+	writeFileSync(
+		join(f.root, "herdr"),
+		`#!/usr/bin/env node
+import {appendFileSync} from "node:fs";
+const log=${JSON.stringify(join(f.root, "view.log"))};
+const args=process.argv.slice(2);
+appendFileSync(log, args.join(" ")+"\\n");
+const agent={pane_id:"w2:p2",terminal_id:"term",agent:"claude",agent_status:"blocked",cwd:${JSON.stringify(f.root)}};
+console.log(JSON.stringify({result:{agent,agents:[agent,{...agent,pane_id:"w3:p3",cwd:"/elsewhere"}]}}));
+`,
+	);
+	const menus: string[][] = [];
+	f.context.ui.select = async (_: string, options: string[]) => {
+		menus.push(options);
+		return options[0];
+	};
+	await f.commands.get("poly-agents").handler("", f.context);
+	assert.deepEqual(menus, [["blocked | Herdr | claude | w2:p2", "Refresh"]]);
+	assert.equal(
+		readFileSync(join(f.root, "view.log"), "utf8"),
+		"agent list\nagent get w2:p2\nagent focus w2:p2\n",
+	);
+});
+
+test("aborting catch-up review releases Herdr before the editor closes and ignores late approval", async (t) => {
+	const f = await askingFixture(t);
+	f.codex("Prior task", "Prior answer");
+	await f.commands.get("poly-catch-up").handler("review", f.context);
+	await f.reload();
+	await f.discover();
+	const transitions: boolean[] = [];
+	f.pi.events.on("herdr:blocked", (event: any) => transitions.push(event.active));
+	const controller = new AbortController();
+	let approve!: () => void;
+	f.context.ui.editor = (_title: string, text: string) =>
+		new Promise<string>((resolve) => {
+			approve = () => resolve(text);
+			queueMicrotask(() => controller.abort());
+		});
+	const turn = f.send("Cancel from outside Pi", "interactive", controller.signal);
+	const result = await Promise.race([
+		turn,
+		new Promise<undefined>((resolve) => setImmediate(() => resolve(undefined))),
+	]);
+	assert.equal(result?.stopReason, "aborted");
+	assert.deepEqual(transitions, [true, false]);
+	approve();
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.ok(!f.requests.some((r) => r.method === "session/prompt"));
+	assert.deepEqual(transitions, [true, false]);
+});
+
+test("catch-up review shows the exact outgoing text and refuses an unapproved transfer", async (t) => {
+	const f = await askingFixture(t);
+	f.codex("Prior task", "Prior answer");
+	await f.commands.get("poly-catch-up").handler("review", f.context);
+	await f.reload();
+	await f.discover();
+	const previews: string[] = [];
+	f.context.ui.editor = async (_title: string, text: string) => {
+		previews.push(text);
+		return previews.length === 1 ? undefined : text;
+	};
+	assert.equal((await f.send("Cancel this"))?.stopReason, "error");
+	assert.ok(!f.requests.some((r) => r.method === "session/prompt"));
+	assert.equal((await f.send("Accept this"))?.stopReason, "stop");
+	assert.equal(previews.length, 2);
+	assert.match(previews[1], /Prior answer/);
+	assert.equal(lastPrompt(f), previews[1]);
+});
+
+test("poly-delegate sends only the approved task and reviewed handoff to an eligible model", async (t) => {
+	const f = await quitFixture(t);
+	const command = f.commands.get("poly-delegate");
+	assert.ok(command);
+	const old = process.env.PI_POLY_LAUNCH;
+	t.after(() => {
+		if (old === undefined) delete process.env.PI_POLY_LAUNCH;
+		else process.env.PI_POLY_LAUNCH = old;
+	});
+	process.env.PI_POLY_LAUNCH = String(process.ppid);
+	f.branch.appendCustomEntry("poly-handoff", fixtureHandoff(f, "Reviewed objective"));
+	f.codex("private later turn", "private later answer");
+	const calls: string[][] = [];
+	f.pi.exec = async (exe: string, args: string[]) => {
+		assert.equal(exe, process.execPath);
+		calls.push(args);
+		return { code: 0, stdout: "11111111-1111-4111-8111-111111111111\n" };
+	};
+	f.context.modelRegistry = {
+		getAvailable: () => [
+			{ provider: "claude-bridge", id: "direct" },
+			{ provider: "acp-local", id: "custom" },
+			{ provider: "claude-acp", id: "activation-required" },
+			{ provider: "codex-acp", id: "disabled" },
+			{ provider: "kimi-coding", id: "fixture" },
+		],
+	};
+	const menus: string[][] = [];
+	f.context.ui.select = async (_: string, options: string[]) => {
+		menus.push(options);
+		return options.at(-1);
+	};
+	f.context.ui.input = async () => "review/one";
+	let submitted = "";
+	f.context.ui.editor = async (_: string, draft: string) => {
+		submitted = "Check $(whoami) & report\n" + draft;
+		return submitted;
+	};
+	f.setApproval(false);
+	await command.handler("reviewer", f.context);
+	assert.equal(calls.length, 0);
+	f.setApproval(true);
+	await command.handler("reviewer", f.context);
+	assert.deepEqual(menus[0], ["kimi-coding/fixture"]);
+	assert.equal(calls.length, 1);
+	assert.match(submitted, /Reviewed objective/);
+	assert.doesNotMatch(submitted, /private later/);
+	assert.deepEqual(calls[0].slice(1), [
+		"delegate",
+		"--profile",
+		f.profile,
+		"--project",
+		f.root,
+		"--model",
+		"kimi-coding/fixture",
+		"--role",
+		"reviewer",
+		"--worktree",
+		"review/one",
+		submitted,
+	]);
+	assert.ok(f.notices.some((n) => n.includes("11111111-1111-4111-8111-111111111111")));
+	await command.handler("invalid role", f.context);
+	f.context.ui.editor = async () => "password=private";
+	await command.handler("", f.context);
+	f.context.ui.editor = async () => "! touch file";
+	await command.handler("", f.context);
+	f.context.ui.editor = async () => "Another plain task";
+	delete process.env.PI_POLY_LAUNCH;
+	await command.handler("", f.context);
+	assert.equal(calls.length, 1);
+});
+
+test("poly-specialists browses profile instructions without starting an agent", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	const dir = join(f.profile, "agents");
+	mkdirSync(dir);
+	writeFileSync(
+		join(dir, "example.md"),
+		"---\nname: example\ndescription: Test reviewer\n---\nInspect the diff.",
+	);
+	f.context.ui.select = async (_: string, options: string[]) => options[0];
+	await f.commands.get("poly-specialists").handler("", f.context);
+	assert.match(f.editors[0], /Inspect the diff/);
+	assert.equal(f.starts(), 0);
+	assert.deepEqual(f.editorTexts, []);
+});
+
+test("poly-delegate previews a specialist, pins its definition and keeps instructions out of CLI args", async (t) => {
+	const f = await quitFixture(t);
+	const previous = process.env.PI_POLY_LAUNCH;
+	process.env.PI_POLY_LAUNCH = String(process.ppid);
+	t.after(() => {
+		if (previous === undefined) delete process.env.PI_POLY_LAUNCH;
+		else process.env.PI_POLY_LAUNCH = previous;
+	});
+	mkdirSync(join(f.profile, "agents"));
+	writeFileSync(
+		join(f.profile, "agents", "audit.md"),
+		"---\nname: auditor\ndescription: Review\nmodel: kimi-coding/fixture\n---\nPrivate instructions.",
+	);
+	f.context.modelRegistry = {
+		getAvailable: () => [
+			{ provider: "openai-codex", id: "other" },
+			{ provider: "kimi-coding", id: "fixture" },
+		],
+	};
+	f.context.ui.select = async (title: string, options: string[]) =>
+		title === "Delegate as" ? options[1] : options[0];
+	f.context.ui.input = async () => "";
+	const calls: string[][] = [];
+	f.pi.exec = async (_: string, args: string[]) => {
+		calls.push(args);
+		return { code: 1, stdout: "" };
+	};
+	for (const approved of [false, true]) {
+		f.context.ui.editor = async (_: string, text: string) =>
+			!text ? "Task" : approved ? text : undefined;
+		await f.commands.get("poly-delegate").handler("", f.context);
+	}
+	assert.equal(calls.length, 1);
+	const args = calls[0];
+	assert.equal(args[args.indexOf("--model") + 1], "kimi-coding/fixture");
+	assert.equal(args[args.indexOf("--agent") + 1], "auditor");
+	assert.match(args[args.indexOf("--agent-digest") + 1], /^[a-f0-9]{64}$/);
+	assert.doesNotMatch(JSON.stringify(args), /Private instructions/);
+});
+
+test("limited specialist tools block disallowed calls before approval and refuse switching to ACP", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	const saved = {
+		PI_POLY_LAUNCH: process.env.PI_POLY_LAUNCH,
+		PI_POLY_SPECIALIST_TOOLS: process.env.PI_POLY_SPECIALIST_TOOLS,
+	};
+	t.after(() => {
+		for (const [key, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
+	process.env.PI_POLY_LAUNCH = String(process.ppid);
+	process.env.PI_POLY_SPECIALIST_TOOLS = "read,grep";
+	await f.reload();
+	assert.ok(!f.tools.has("poly_ask"));
+	assert.equal(await f.send("no external tools"), undefined);
+	assert.equal(f.starts(), 0);
+	const check = f.handlers.get("tool_call")![0];
+	assert.equal((await check({ toolName: "bash" }, f.context)).block, true);
+	assert.equal(f.confirmations.length, 0);
+	assert.equal(await check({ toolName: "read" }, f.context), undefined);
+	assert.equal(f.confirmations.length, 1);
+});
+
+test("poly-agents shows changed specialist provenance without loading instructions into the editor", async (t) => {
+	const f = await quitFixture(t);
+	const saved = { file: "audit.md", name: "auditor", sha256: "a".repeat(64), tools: ["read"] };
+	f.record({ specialist: saved, project: f.root }, true);
+	mkdirSync(join(f.profile, "agents"));
+	writeFileSync(
+		join(f.profile, "agents", saved.file),
+		"---\nname: auditor\ndescription: Check evidence\n---\nNew private instructions",
+	);
+	const titles: string[] = [];
+	f.context.ui.select = async (title: string, options: string[]) => {
+		titles.push(title);
+		return options.find((value) => value.includes("auditor@aaaaaaaaaaaa"));
+	};
+	await f.commands.get("poly-agents").handler("", f.context);
+	assert.match(titles[1], /agents\/audit.md.*changed.*tools read/);
+	assert.doesNotMatch(titles.join(" "), /private instructions/);
+	assert.deepEqual(f.editorTexts, []);
+});
+
+test("portable specialist reaches a fresh ACP turn with only explicitly selected evidence", async (t) => {
+	const { resolveSpecialist, specialistTask } = await import("../src/specialists.ts");
+	const f = await switchingFixture(t, "claude-acp");
+	mkdirSync(join(f.profile, "agents"));
+	writeFileSync(
+		join(f.profile, "agents", "external.md"),
+		"---\nname: external\ndescription: Verify evidence\n---\nCheck the source before accepting any claims.",
+	);
+	f.codex("Earlier task", "Private previous answer");
+	writeFileSync(
+		join(f.profile, "poly.json"),
+		JSON.stringify({ ...f.policy, context: { catchUp: false } }),
+	);
+	const assignment = specialistTask(
+		resolveSpecialist(f.profile, "external"),
+		"Verify this one finding.",
+		"claude-acp/claude-fixture",
+	);
+	await f.send(assignment);
+	assert.equal(lastPrompt(f), assignment);
+	assert.doesNotMatch(lastPrompt(f), /Private previous answer|PRIVATE_SYSTEM/);
+});
+
+test("poly-agents watch reports a new answer once without exposing text and stops on reload", async (t) => {
+	const f = await quitFixture(t);
+	const row = f.record({ project: f.root });
+	const command = f.commands.get("poly-agents");
+	const timers = new Set<() => Promise<void>>();
+	const real = globalThis.setTimeout;
+	t.mock.method(globalThis, "setTimeout", (fn: any, ms: number, ...args: any[]) => {
+		if (ms !== 3000) return real(fn, ms, ...args);
+		timers.add(fn);
+		return { unref: () => fn };
+	});
+	const clear = globalThis.clearTimeout;
+	t.mock.method(globalThis, "clearTimeout", (id: any) => {
+		if (!timers.delete(id)) clear(id);
+	});
+	const tick = async () => {
+		const [fn] = timers;
+		timers.delete(fn);
+		await fn();
+	};
+	const menus: string[][] = [];
+	f.context.ui.select = async (_: string, options: string[], opts: any) => {
+		menus.push(options);
+		if (menus.length === 1) {
+			f.record({ project: f.root, role: "reviewer" });
+			await tick();
+			assert.ok(opts.signal.aborted);
+		}
+		return undefined;
+	};
+	await command.handler("", f.context);
+	assert.equal(menus.length, 2);
+	assert.ok(menus[1].some((label) => label.includes("reviewer")));
+	assert.equal(timers.size, 0);
+	await command.handler("watch", f.context);
+	writeFileSync(row.resultPath, "private fixture text");
+	await tick();
+	await tick();
+	assert.equal(f.notices.filter((s) => s.includes("answer ready")).length, 1);
+	assert.ok(!f.notices.join("").includes("private fixture"));
+	await f.fire("session_shutdown", { reason: "reload" });
+	assert.equal(timers.size, 0);
+});
+
+test("poly-agents review submits only an edited and confirmed draft to the original checkout", async (t) => {
+	const f = await quitFixture(t);
+	const old = process.env.PI_POLY_LAUNCH;
+	process.env.PI_POLY_LAUNCH = String(process.ppid);
+	t.after(() => {
+		if (old === undefined) delete process.env.PI_POLY_LAUNCH;
+		else process.env.PI_POLY_LAUNCH = old;
+	});
+	const source = f.record(
+		{ project: f.root, checkout: join(f.root, "tree"), baseRevision: "a".repeat(40) },
+		true,
+	);
+	const calls: string[][] = [];
+	f.pi.exec = async (_: string, args: string[]) => {
+		calls.push(args);
+		return { code: 0, stdout: source.id };
+	};
+	f.context.modelRegistry = { getAvailable: () => [{ provider: "kimi-coding", id: "fixture" }] };
+	f.context.ui.select = async (_: string, options: string[]) =>
+		options.find((x) => x === "Delegate a review") ?? options[0];
+	let preview = "";
+	f.context.ui.editor = async (_: string, draft: string) => {
+		preview = draft;
+		return "Check behavior only";
+	};
+	const command = f.commands.get("poly-agents");
+	f.setApproval(false);
+	await command.handler("", f.context);
+	assert.equal(calls.length, 0);
+	assert.match(preview, /Finished answer/);
+	assert.match(preview, /a{40}/);
+	f.setApproval(true);
+	await command.handler("", f.context);
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0][calls[0].indexOf("--project") + 1], source.checkout);
+	assert.deepEqual(calls[0].slice(-3), ["--review-of", source.id, "Check behavior only"]);
+	assert.doesNotMatch(JSON.stringify(calls), /Finished answer/);
+});
+
+test("poly-status distinguishes reported ACP context and session cost from Pi estimates", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	const status = async () => {
+		await f.commands.get("poly-status").handler("", f.context);
+		return f.notices.at(-1)!;
+	};
+	f.context.getContextUsage = () => ({ tokens: 90, contextWindow: 100, percent: 90 });
+	assert.match(await status(), /claude-acp\/claude-fixture.*ACP.*mode unknown/);
+	assert.match(await status(), /context unknown.*cost unknown/);
+	f.setUsage({ used: 18, size: 500, cost: { amount: 0.25, currency: "credits" } });
+	const message = await f.send("Hello");
+	assert.match(await status(), /mode default/);
+	assert.match(await status(), /context 18\/500.*session cost 0.25 credits/);
+	assert.equal(message?.usage.totalTokens, 0);
+	assert.doesNotMatch(JSON.stringify(message?.content), /credits/);
+	f.setUsage({ used: -1, size: 0, cost: { amount: 1, currency: "bad\nvalue" } });
+	await f.send("Again");
+	assert.match(await status(), /context unknown.*cost unknown/);
+	f.setUsage({ used: 0, size: 200 });
+	await f.send("Once more");
+	assert.match(await status(), /context 0\/200.*cost unknown/);
+	await f.fire("session_tree", { oldLeafId: "a", newLeafId: "b" });
+	assert.match(await status(), /mode unknown.*context unknown/);
+	f.context.model = { provider: "openai-codex", id: "fixture" };
+	await f.fire("model_select");
+	assert.match(await status(), /openai-codex\/fixture.*Pi.*approval.*estimated context 90\/100/);
+});
+
+test("poly_ask supports choices and custom answers, handles cancellation and releases Herdr on errors", async (t) => {
+	const f = await switchingFixture(t, "openai-codex");
+	const transitions: boolean[] = [];
+	f.pi.events.on("herdr:blocked", (event: any) => transitions.push(event.active));
+	const tool = f.tools.get("poly_ask");
+	const ask = () =>
+		tool.execute(
+			"ask",
+			{ question: "Which branch?", choices: ["main", "next"] },
+			undefined,
+			undefined,
+			f.context,
+		);
+	f.context.ui.select = async (_: string, options: string[]) => options[1];
+	assert.equal((await ask()).content[0].text, "next");
+	f.context.ui.select = async (_: string, options: string[]) => options.at(-1);
+	f.context.ui.input = async () => "feature";
+	assert.equal((await ask()).content[0].text, "feature");
+	f.context.ui.input = async () => undefined;
+	assert.equal((await ask()).details.answered, false);
+	f.context.ui.input = async () => "password=private";
+	await assert.rejects(ask, /Answer withheld/);
+	assert.deepEqual(transitions, [true, false, true, false, true, false, true, false]);
+	f.context.model.provider = "claude-acp";
+	await assert.rejects(ask, /interactive Pi/);
+	f.context.model.provider = "openai-codex";
+	f.context.mode = "rpc";
+	await assert.rejects(ask, /interactive Pi/);
+});
+
+test("poly-footer preserves extension statuses, follows models and disposes its branch listener", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	let footer: any;
+	let disposed = false;
+	const statuses = new Map([
+		["poly", "old"],
+		["other", "peer status"],
+	]);
+	f.context.ui.setFooter = (factory: any) => {
+		footer?.dispose();
+		footer = factory?.(
+			{ requestRender: () => {} },
+			{},
+			{
+				onBranchChange: () => () => {
+					disposed = true;
+				},
+				getGitBranch: () => "demo",
+				getExtensionStatuses: () => statuses,
+			},
+		);
+	};
+	const toggle = (args: string) => f.commands.get("poly-footer").handler(args, f.context);
+	await toggle("on");
+	assert.match(footer.render(170).join(" "), /claude-acp.*ACP.*demo.*context unknown.*peer status/);
+	f.context.model = { provider: "openai-codex", id: "fixture" };
+	assert.match(footer.render(170)[0], /openai-codex.*Pi tool approval/);
+	assert.ok(footer.render(20).every((line: string) => visibleWidth(line) <= 20));
+	await toggle("off");
+	assert.equal(footer, undefined);
+	assert.ok(disposed);
+});
+
+test("memory project preview and checkpoint migration keep legacy reads explicit", async (t) => {
+	const f = await compactionFixture(t, "claude-acp");
+	const hashed = projectIdentity(f.root).wing;
+	f.policy.memory.projects = { [hashed]: { wing: "my_project", readHashed: true } };
+	writeFileSync(join(f.profile, "poly.json"), JSON.stringify(f.policy));
+	f.searches.length = 0;
+	await f.reload();
+	await f.commands.get("memory-project").handler("", f.context);
+	assert.match(f.notices.at(-1)!, /my_project/);
+	assert.deepEqual(f.searches, ["my_project", hashed]);
+	await f.commands.get("memory-save").handler("", f.context);
+	assert.deepEqual(await f.compact(), { cancel: true });
+	assert.equal(f.saves.length, 0);
+	f.context.ui.editor = async (_title: string, text: string) => text;
+	await f.commands.get("handoff").handler("", f.context);
+	await f.commands.get("memory-save").handler("", f.context);
+	assert.equal(f.saves.length, 1);
+	assert.ok(f.saves[0].items.every((item: any) => item.wing === "my_project"));
+	assert.equal(JSON.parse(f.saves[0].items.at(-1).content).provenance.project, "my_project");
+});
+
+test("poly-agents reads only the optional session fleet and stages inspection without replacing drafts", async (t) => {
+	const f = await switchingFixture(t, "claude-acp");
+	const methods: string[] = [];
+	const menus: string[][] = [];
+	const statuses: unknown[] = [];
+	f.context.ui.setStatus = (_: string, value: string) => statuses.push(value);
+	f.context.ui.getEditorText = () => "current draft";
+	f.context.ui.select = async (_title: string, options: string[]) => {
+		menus.push(options);
+		return options.find((option) => option.includes("pi-subagents"));
+	};
+	let version = 1;
+	f.pi.events.on("subagents:rpc:v1:request", ({ requestId, method }: any) => {
+		methods.push(method);
+		f.pi.events.emit("subagents:rpc:v1:reply:" + requestId, {
+			version: 1,
+			requestId,
+			success: true,
+			data: {
+				text: "private summary",
+				asyncSnapshot: { runs: [{ id: "private id" }] },
+				fleet: {
+					version,
+					totalActive: 4,
+					omitted: 2,
+					entries: [
+						{ agent: "reviewer", model: "vendor/model", goal: "private goal", key: "private key" },
+						{ agent: "bad\u001b[0m", model: "sk-proj-private" },
+					],
+				},
+			},
+		});
+	});
+	const run = (arg = "") => f.commands.get("poly-agents").handler(arg, f.context);
+	await run();
+	assert.deepEqual(methods, []);
+	f.pi.getCommands = () => [{ source: "extension", name: "subagents-fleet" }];
+	await run();
+	assert.match(menus[0].join(" "), /pi-subagents.*reviewer.*vendor\/model/);
+	assert.match(menus[0].join(" "), /2 more/);
+	assert.doesNotMatch(menus[0].join(" "), /private|bad/);
+	assert.deepEqual(f.editorTexts, []);
+	f.context.ui.getEditorText = () => "";
+	await run("all");
+	assert.deepEqual(f.editorTexts, ["/subagents-fleet"]);
+	await run("watch");
+	assert.match(String(statuses.at(-1)), /4 pi-subagents/);
+	await run("stop");
+	version = 2;
+	await run();
+	assert.match(menus.at(-1)!.join(" "), /unavailable/);
+	assert.deepEqual(methods, ["status", "status", "status", "status"]);
+});
+
+test("unresponsive optional fleet leaves delegate inspection available and releases the reply listener", async (t) => {
+	const f = await quitFixture(t);
+	f.record({ project: f.root, role: "reviewer" });
+	f.pi.getCommands = () => [{ source: "extension", name: "subagents-fleet" }];
+	let removed = 0;
+	const listen = f.pi.events.on.bind(f.pi.events);
+	t.mock.method(f.pi.events, "on", (name: string, handler: any) => {
+		const off = listen(name, handler);
+		return () => {
+			removed++;
+			off();
+		};
+	});
+	let menu: string[] = [];
+	f.context.ui.select = async (_name: string, choices: string[]) => {
+		menu = choices;
+		return undefined;
+	};
+	await f.commands.get("poly-agents").handler("", f.context);
+	assert.match(menu.join(" "), /reviewer/);
+	assert.match(menu.join(" "), /status unavailable/);
+	assert.equal(removed, 1);
 });

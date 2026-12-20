@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,10 +7,11 @@ import { test, type TestContext } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { registerDelegateResult } from "../src/herdr-resume.ts";
 
-function completionFixture(t: TestContext) {
+function completionFixture(t: TestContext, tracked = false) {
 	const root = mkdtempSync(join(tmpdir(), "poly-completion-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
-	const dir = join(root, "delegates", "fixture");
+	const id = tracked ? randomUUID() : "fixture";
+	const dir = join(root, "delegates", id);
 	mkdirSync(dir, { recursive: true });
 	const result = join(dir, "result.txt");
 	const outcome = join(dir, "outcome.json");
@@ -34,7 +36,11 @@ function completionFixture(t: TestContext) {
 		root,
 	);
 	const branch: any[] = [];
-	const context = { sessionManager: { getBranch: () => branch }, ui: { notify: () => {} } };
+	const context = {
+		model: { provider: "openai-codex", id: "fixture" },
+		sessionManager: { getSessionFile: () => "/pi.jsonl", getBranch: () => branch },
+		ui: { notify: () => {} },
+	};
 	const assistant = (text: string, stopReason: string) =>
 		branch.push({
 			type: "message",
@@ -43,12 +49,33 @@ function completionFixture(t: TestContext) {
 	const user = (text: string) =>
 		branch.push({ type: "message", message: { role: "user", content: text } });
 	return {
+		bind: (overrides: object = {}) =>
+			writeFileSync(
+				join(dir, "record.json"),
+				JSON.stringify({
+					id,
+					model: "openai-codex/fixture",
+					pane: "w1:p1",
+					resultPath: result,
+					submission: "submitted",
+					piSession: "/pi.jsonl",
+					taskDigest: createHash("sha256")
+						.update(id + "\nTask")
+						.digest("hex"),
+					...overrides,
+				}),
+			),
 		branch,
 		result,
 		outcome,
 		assistant,
 		user,
 		start: () => handlers.get("agent_start")?.({}, context),
+		incoming: (text: string) =>
+			handlers.get("message_start")?.(
+				{ message: { role: "user", content: [{ type: "text", text }] } },
+				context,
+			),
 		settle: (aborted = false) => handlers.get("agent_settled")({ aborted }, context),
 		readOutcome: () => JSON.parse(readFileSync(outcome, "utf8")),
 	};
@@ -162,4 +189,91 @@ test("delegate completion success removes an earlier unreadable outcome file", a
 	await f.settle();
 	assert.equal(readFileSync(f.result, "utf8"), "Answer");
 	assert.ok(!existsSync(f.outcome), "a success removes any earlier outcome file");
+});
+
+test("ACP tool progress never supplies a delegate answer", async (t) => {
+	const f = completionFixture(t);
+	const { acpStream } = await import("../src/providers/stream.ts");
+	const session = {
+		prompt: async (_model: string, text: string, _signal: unknown, send: any) => {
+			send({ update: { sessionUpdate: "tool_call", title: "Read fixture" } });
+			send({ update: { sessionUpdate: "tool_call_update", status: "completed" } });
+			if (text === "retry")
+				send({
+					update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done" } },
+				});
+			return "end_turn";
+		},
+	};
+	for (const text of ["initial", "retry"]) {
+		f.user(text);
+		const message = await acpStream(
+			session as any,
+			{ provider: "claude-acp", id: "mock" } as any,
+			{ messages: [] } as any,
+			undefined,
+			text,
+		).result();
+		f.branch.push({ type: "message", message });
+		await f.settle();
+		if (text === "initial") assert.equal(existsSync(f.result), false);
+	}
+	assert.equal(readFileSync(f.result, "utf8"), "Done");
+});
+
+test("a tracked retry clears the stale outcome only when Pi starts the matching user message", async (t) => {
+	const f = completionFixture(t, true);
+	f.bind();
+	f.user("Task");
+	f.assistant("", "error");
+	await f.settle();
+	// Pi emits agent_start before persisting the new prompt, so the branch still ends in failure.
+	await f.start();
+	await f.incoming("Unrelated");
+	assert.deepEqual(f.readOutcome(), OUTCOMES.error);
+	for (const overrides of [
+		{ piSession: "/other.jsonl" },
+		{ model: "openai-codex/other" },
+		{ submission: "not-sent" },
+	]) {
+		f.bind(overrides);
+		await f.incoming("Task");
+		assert.deepEqual(f.readOutcome(), OUTCOMES.error);
+	}
+	f.bind();
+	await f.incoming("Task");
+	assert.equal(existsSync(f.outcome), false);
+	f.user("Task");
+	f.assistant("Retried answer", "stop");
+	await f.settle();
+	assert.equal(readFileSync(f.result, "utf8"), "Retried answer");
+});
+
+test("only the submitted task in its original Pi session can settle a tracked delegate", async (t) => {
+	const f = completionFixture(t, true);
+	f.user("Task");
+	f.assistant("Answer", "stop");
+	for (const overrides of [
+		{ submission: "not-sent" },
+		{ piSession: "/other.jsonl" },
+		{ model: "openai-codex/other" },
+	]) {
+		f.bind(overrides);
+		await f.settle();
+		assert.ok(!existsSync(f.result));
+	}
+	f.bind();
+	f.user("Task");
+	f.assistant("", "error");
+	await f.settle();
+	await f.start();
+	f.user("Something unrelated");
+	f.assistant("Other answer", "stop");
+	await f.settle();
+	assert.ok(!existsSync(f.result));
+	assert.deepEqual(f.readOutcome(), OUTCOMES.error);
+	f.user("Task");
+	f.assistant("Right answer", "stop");
+	await f.settle();
+	assert.equal(readFileSync(f.result, "utf8"), "Right answer");
 });

@@ -1,16 +1,30 @@
+import { checkoutBase, delegateChanges, formatChanges } from "../src/delegate-changes.ts";
 import {
 	DelegateError,
 	herdr,
 	checkedWaitPath,
+	verifyFollowUp,
+	nextAssignmentPath,
+	verifiedChildSession,
+	delegateTaskDigest,
+	verifySpecialistTools,
 	readDelegate,
-	delegateRecords,
+	saveSubmission,
 	cancelDelegate,
+	focusDelegate,
 	delegateOutcomePath,
 	readDelegateOutcome,
-	delegateServer,
 	herdrServerId,
 	type DelegateRecord,
 } from "../src/herdr-resume.ts";
+import { specialistLaunch } from "../src/specialist-tools.ts";
+import {
+	DELEGATE_ROLE,
+	validateTask,
+	delegateState,
+	delegateSummaries,
+	focusRestored,
+} from "../src/delegates.ts";
 import { randomUUID } from "node:crypto";
 import {
 	DEPENDENCY_PINS as VERSIONS,
@@ -76,6 +90,8 @@ export function validateDependencies(): void {
 }
 
 export function launchArguments(args: string[]): string[] {
+	const specialist = specialistLaunch(args);
+	args = specialist.args;
 	const result = args.indexOf("--delegate-result");
 	if (result >= 0) args = args.filter((_arg, index) => index !== result && index !== result + 1);
 	const accepted: string[] = [];
@@ -114,7 +130,7 @@ export function launchArguments(args: string[]): string[] {
 			"Managed launch accepts session, model and native resource flags. Enter prompts inside Pi; automation modes are disabled.",
 		);
 	}
-	return ["--offline", "-e", join(ROOT, "src/extension.ts"), ...accepted];
+	return ["--offline", "-e", join(ROOT, "src/extension.ts"), ...accepted, ...specialist.flags];
 }
 
 export function assertProjectConfiguration(cwd: string): void {
@@ -203,7 +219,7 @@ export async function main(input: string[]): Promise<void> {
 	if (reportConfiguration(command, policy)) return;
 	if (command !== "launch")
 		throw new Error(
-			"Commands: doctor, bootstrap, validate, runtimes, exec, launch, pi install/remove/list/config",
+			"Commands: doctor, bootstrap, validate, runtimes, specialists, exec, launch, pi install/remove/list/config",
 		);
 	assertProjectConfiguration(project);
 	if (!process.stdin.isTTY || !process.stdout.isTTY)
@@ -226,6 +242,9 @@ async function setupCommand(
 		console.log(
 			`Isolated profile ready at ${profile}. Next: run doctor, then launch. No login or provider requests were made.`,
 		);
+	} else if (command === "specialists") {
+		const { specialistCommand } = await import("../src/specialist-browser.ts");
+		specialistCommand(profile, args.slice(1));
 	} else if (command === "pi") await runNativePi(args.slice(1), profile, project);
 	else return false;
 	return true;
@@ -280,7 +299,10 @@ async function spawnPi(
 	});
 }
 
-const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] "<task>"
+const DELEGATE_HELP = `poly delegate --model <provider/model> [--worktree <branch>] [--role <label>] "<task>"
+poly delegate --agent <name> [--model <provider/model>] [--worktree <branch>] "<task>"
+Use --parent <id> for a related assignment or --review-of <id> to review an answered assignment in its checkout. Neither flag copies text.
+An agent loads profile instructions. An explicit model overrides the profile preference.
 Creates a new Herdr pane, launches Poly and sends the task after native Pi is idle.
 Targets: openai-codex, kimi-coding, zai, codex-acp, antigravity-acp, claude-acp; their existing policy checks apply.
 Parent permission ceilings cap ACP startup modes. Native targets always ask before each Pi tool call.
@@ -291,8 +313,17 @@ Waits for a settled answer file, not just an idle pane. Default timeout: 540 sec
 From Claude Code, request a Bash timeout of 600000 ms for wait, or pass --timeout below the Bash timeout you use.
 Timeout exits with code 2 and reports Herdr state; run wait again with the same ID.
 A child turn that ends without an answer (error, cancel, limit or empty reply) exits with code 3.
-poly delegate list
-Lists validated records with parent, start time, answer availability and live Herdr state.
+poly delegate changes <id> [--json]
+Compare the current checkout with the Git revision at assignment start.
+poly delegate list [--json]
+Lists submission, checkout, role, answer availability and live Herdr state. List and wait work offline.
+A role labels a record only. It does not load instructions or change permissions.
+poly delegate follow <id> "<task>"
+Send a follow-up to the same idle session after its latest answer. Prints a new ID.
+poly delegate recover <id>
+Focus the unique restored Pi conversation without sending a task or changing ownership.
+poly delegate focus <id>
+Focus the original delegate pane through Herdr without sending input.
 poly delegate cancel <id>
 Closes an unfinished recorded pi/poly pane. Keeps records, results and worktrees; finished children are left alone.
 Children cannot delegate. Run inside Herdr with the calling Poly profile in PI_POLY_PROFILE.
@@ -305,29 +336,43 @@ async function delegateCommand(args: string[], profile: string, project: string)
 	}
 	assertNode();
 	validateDependencies();
-	if (!herdrEnvironment())
+	if (!["wait", "list", "changes"].includes(args[0]) && !herdrEnvironment())
 		throw new DelegateError("Delegation requires a Herdr pane and its environment.");
 	if (process.env.PI_POLY_DELEGATE_RESULT)
 		throw new DelegateError("A delegated child cannot start more children.");
 	assertSafeProfile(profile);
-	if (args[0] === "list") {
-		if (args.length !== 1) throw new DelegateError("Usage: poly delegate list");
-		await listDelegates(profile);
-		return;
-	}
-	if (args[0] === "cancel") {
-		if (args.length !== 2) throw new DelegateError("Usage: poly delegate cancel <id>");
-		console.log(await cancelDelegate(profile, args[1]));
+	const inspect = new Map([
+		["changes", showChanges],
+		["list", listDelegates],
+	]).get(args[0]);
+	if (inspect) return inspect(profile, args.slice(1));
+	const control = new Map<string, (profile: string, id: string) => Promise<string | void>>([
+		["recover", focusRestored],
+		["focus", focusDelegate],
+		["cancel", cancelDelegate],
+	]).get(args[0]);
+	if (control) {
+		if (args.length !== 2) throw new DelegateError("Usage: poly delegate " + args[0] + " <id>");
+		const message = await control(profile, args[1]);
+		if (message) console.log(message);
 		return;
 	}
 	if (args[0] === "wait") {
 		await waitDelegate(args.slice(1), profile);
 		return;
 	}
+	if (args[0] === "follow") return followDelegate(args, profile);
 	await startDelegate(args, profile, project);
 }
 
-function delegateInput(args: string[]): { model: string; branch?: string; task: string } {
+async function showChanges(profile: string, args: string[]) {
+	if (args.length !== 1 && !(args.length === 2 && args[1] === "--json"))
+		throw new DelegateError("Usage: poly delegate changes <id> [--json]");
+	const changes = await delegateChanges(readDelegate(profile, args[0]));
+	console.log(args.length === 2 ? JSON.stringify(changes) : formatChanges(changes));
+}
+
+function delegateInput(args: string[]) {
 	const rest = [...args];
 	const take = (flag: string) => {
 		const at = rest.indexOf(flag);
@@ -338,15 +383,54 @@ function delegateInput(args: string[]): { model: string; branch?: string; task: 
 	};
 	const model = take("--model");
 	const branch = take("--worktree");
-	if (!model || rest.length !== 1 || !rest[0].trim() || rest[0].startsWith("--"))
+	const role = take("--role");
+	const agent = take("--agent");
+	const digest = take("--agent-digest");
+	const parent = take("--parent");
+	const review = take("--review-of");
+	if (role && !DELEGATE_ROLE.test(role))
+		throw new DelegateError("Supply a short lowercase role label.");
+	if ((!model && !agent) || rest.length !== 1 || !rest[0].trim() || rest[0].startsWith("--"))
 		throw new DelegateError(
-			'Usage: poly delegate --model <provider/model> [--worktree <branch>] "<task>"',
+			'Usage: poly delegate --model <provider/model> [--worktree <branch>] [--role <label>] "<task>"',
 		);
-	return { model, branch, task: rest[0] };
+	return { model, branch, role, agent, digest, parent, review, task: rest[0] };
+}
+
+async function prepareDelegate(args: string[], profile: string) {
+	const { agent, digest, model, ...task } = delegateInput(args);
+	if ((agent && task.role) || (digest && !agent))
+		throw new DelegateError("Choose either --agent or --role.");
+	if (!agent) return { ...task, model: model!, specialist: undefined };
+	const { resolveSpecialist, specialistDigest, specialistTask, SpecialistError } = await import(
+		"../src/specialists.ts"
+	);
+	try {
+		const specialist = resolveSpecialist(profile, agent);
+		if (digest && specialistDigest(specialist) !== digest)
+			throw new DelegateError("Specialist changed since preview. Review it again.");
+		const target = model ?? specialist.model;
+		if (!target) throw new DelegateError("Choose --model or configure a specialist model.");
+		return {
+			...task,
+			model: target,
+			role: specialist.name,
+			specialist: {
+				name: specialist.name,
+				file: specialist.file,
+				sha256: specialistDigest(specialist),
+				tools: specialist.tools,
+			},
+			task: specialistTask(specialist, task.task, target),
+		};
+	} catch (error) {
+		if (error instanceof SpecialistError) throw new DelegateError(error.message);
+		throw error;
+	}
 }
 
 function validateDelegate(
-	input: ReturnType<typeof delegateInput>,
+	input: Pick<Awaited<ReturnType<typeof prepareDelegate>>, "model" | "branch">,
 	profile: string,
 	project: string,
 ): void {
@@ -422,7 +506,23 @@ async function createDelegatePane(
 function newDelegateRecord(
 	profile: string,
 	pane: string,
-	model: string,
+	metadata: Pick<
+		DelegateRecord,
+		| "model"
+		| "project"
+		| "checkout"
+		| "branch"
+		| "role"
+		| "specialist"
+		| "baseRevision"
+		| "dirtyAtStart"
+		| "assignment"
+		| "terminal"
+		| "session"
+		| "piSession"
+		| "launchId"
+		| "previous"
+	>,
 	ceiling: PermissionLevel,
 ): DelegateRecord {
 	const id = randomUUID();
@@ -433,7 +533,8 @@ function newDelegateRecord(
 	const record = {
 		id,
 		pane,
-		model,
+		...metadata,
+		submission: "not-sent" as const,
 		ceiling,
 		parent: process.env.HERDR_PANE_ID!,
 		startedAt: new Date().toISOString(),
@@ -447,9 +548,33 @@ function newDelegateRecord(
 	return record;
 }
 
+function relatedTask(
+	profile: string,
+	project: string,
+	input: Pick<ReturnType<typeof delegateInput>, "parent" | "review" | "branch">,
+) {
+	const { parent, review, branch } = input;
+	const id = parent ?? review;
+	if (!id) return { project, checkout: project, assignment: undefined };
+	if (review && [parent, branch].some(Boolean))
+		throw new DelegateError("A review uses the original checkout. Omit --parent and --worktree.");
+	const source = readDelegate(profile, id);
+	if (!source.project || !source.checkout || ![source.checkout, source.project].includes(project))
+		throw new DelegateError("Select the original project or checkout.");
+	if (review && !existsSync(source.resultPath))
+		throw new DelegateError("A review requires a completed answer.");
+	return {
+		project: source.project,
+		checkout: review ? source.checkout : project,
+		assignment: { id, kind: review ? ("review" as const) : ("child" as const) },
+	};
+}
+
 async function startDelegate(args: string[], profile: string, project: string): Promise<void> {
-	const input = delegateInput(args);
-	validateDelegate(input, profile, project);
+	const input = await prepareDelegate(args, profile);
+	const related = relatedTask(profile, project, input);
+	const checkout = related.checkout;
+	validateDelegate(input, profile, checkout);
 	let ceiling: PermissionLevel;
 	try {
 		const callerProfile = process.env.PI_POLY_PROFILE || process.env.PI_CODING_AGENT_DIR || profile;
@@ -461,8 +586,22 @@ async function startDelegate(args: string[], profile: string, project: string): 
 	} catch (error) {
 		throw new DelegateError((error as Error).message);
 	}
-	const child = await createDelegatePane(project, input.branch);
-	const record = newDelegateRecord(profile, child.pane, input.model, ceiling);
+	const child = await createDelegatePane(checkout, input.branch);
+	const record = newDelegateRecord(
+		profile,
+		child.pane,
+		{
+			model: input.model,
+			project: related.project,
+			assignment: related.assignment,
+			checkout: child.project,
+			...(await checkoutBase(child.project)),
+			branch: input.branch,
+			role: input.role,
+			specialist: input.specialist,
+		},
+		ceiling,
+	);
 	const launch = [
 		"poly",
 		"launch",
@@ -473,13 +612,87 @@ async function startDelegate(args: string[], profile: string, project: string): 
 		"--delegate-result",
 		record.resultPath,
 	];
+	const tools = input.specialist?.tools;
+	if (tools) launch.push("--specialist-tools", tools.join(","));
 	if (resolve(profile) !== PROFILE) launch.push("--profile", profile);
 	// pane run types a shell command; agent prompt receives the task as a separate argv value.
 	const shell = launch.map((arg) => "'" + arg.replaceAll("'", "'\\''") + "'").join(" ");
 	await herdr(["pane", "run", record.pane, shell]);
 	await awaitDelegateIdle(record);
-	await herdr(["agent", "prompt", record.pane, input.task]);
+	if (tools) verifySpecialistTools(profile, record, tools);
+	record.piSession = verifiedChildSession(profile, record);
+	await submitAssignment(profile, record, input.task);
+}
+
+async function followDelegate(args: string[], profile: string) {
+	const task = args[2];
+	if (args.length !== 3 || !task.trim() || task.trimStart().startsWith("-"))
+		throw new DelegateError("Supply one plain text follow-up.");
+	validateTask(task);
+	const prior = readDelegate(profile, args[1]);
+	const caller = process.env.PI_POLY_PROFILE || process.env.PI_CODING_AGENT_DIR || profile;
+	const ceiling = parentPermissionLevel(
+		caller,
+		process.env.HERDR_PANE_ID!,
+		!!process.env.PI_POLY_LAUNCH,
+	);
+	const { model, project, checkout, branch, role, specialist, terminal, session, piSession } =
+		prior;
+	if (!checkout) throw new DelegateError("Missing original checkout.");
+	validateDelegate({ model, branch: undefined }, profile, checkout);
+	const base = await checkoutBase(checkout);
+	await verifyFollowUp(profile, prior, ceiling);
+	const next = newDelegateRecord(
+		profile,
+		prior.pane,
+		{
+			model,
+			project,
+			checkout,
+			branch,
+			role,
+			specialist,
+			assignment: prior.assignment,
+			...base,
+			terminal,
+			session,
+			piSession,
+			launchId: prior.launchId ?? prior.id,
+			previous: prior.id,
+		},
+		prior.ceiling!,
+	);
+	// Claim exactly one successor even if two operators act on the same snapshot.
+	try {
+		writeFileSync(nextAssignmentPath(profile, prior), next.id, { flag: "wx", mode: 0o600 });
+	} catch {
+		throw new DelegateError("Could not claim this follow-up. Inspect the latest assignment.");
+	}
+	await submitAssignment(profile, next, task);
+}
+
+async function submitAssignment(profile: string, record: DelegateRecord, task: string) {
+	record.taskDigest = delegateTaskDigest(record.id, task);
+	// After dispatch begins even a timeout can mean Herdr delivered the task.
+	saveSubmission(profile, record, "uncertain");
+	try {
+		await herdr(["agent", "prompt", record.pane, task]);
+		saveSubmission(profile, record, "submitted");
+	} catch {
+		throw new DelegateError(
+			`Delegate ${record.id} delivery is uncertain. Inspect pane ${record.pane} before retrying.`,
+		);
+	}
 	console.log(record.id);
+}
+
+function captureHerdrIdentity(
+	record: DelegateRecord,
+	agent: { terminal_id?: string; agent_session?: { value?: string } },
+) {
+	if (typeof agent.terminal_id === "string") record.terminal = agent.terminal_id;
+	const session = agent.agent_session?.value;
+	if (typeof session === "string" && isAbsolute(session)) record.session = session;
 }
 
 async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
@@ -501,8 +714,10 @@ async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 			["pi", "poly"].includes(agent?.agent) &&
 			agent.display_agent === "poly" &&
 			agent.agent_status === "idle"
-		)
+		) {
+			captureHerdrIdentity(record, agent);
 			return;
+		}
 		await delay(Math.min(200, Math.max(0, deadline - Date.now())));
 	}
 	throw new DelegateError(
@@ -510,37 +725,21 @@ async function awaitDelegateIdle(record: DelegateRecord): Promise<void> {
 	);
 }
 
-async function delegateState(record: DelegateRecord): Promise<string> {
-	// This server's pane with the same ID would report an unrelated agent.
-	if (delegateServer(record) === "other") return "another Herdr server";
-	try {
-		return String(
-			(await herdr(["agent", "get", record.pane]))?.agent?.agent_status || "unavailable",
-		);
-	} catch {
-		return "unavailable";
+function recoveryLabel(row: { recovery?: string; restoredPane?: string }) {
+	return row.recovery ? " | " + [row.recovery, row.restoredPane].filter(Boolean).join(" ") : "";
+}
+
+async function listDelegates(profile: string, args: string[]) {
+	if (args.length && (args.length !== 1 || args[0] !== "--json"))
+		throw new DelegateError("Usage: poly delegate list [--json]");
+	const delegates = await delegateSummaries(profile);
+	if (args.length) {
+		console.log(JSON.stringify({ version: 1, delegates }, null, 2));
+		return;
 	}
-}
-
-/** "yes" for an answer, the outcome status for a settled turn without one, otherwise "no". */
-function delegateResultState(profile: string, record: DelegateRecord): string {
-	if (existsSync(checkedWaitPath(profile, record.resultPath, record.id))) return "yes";
-	const outcome = checkedWaitPath(profile, delegateOutcomePath(record.resultPath), record.id);
-	return readDelegateOutcome(outcome)?.status ?? "no";
-}
-
-async function listDelegates(profile: string): Promise<void> {
-	for (const record of delegateRecords(profile)) {
-		let result: string;
-		try {
-			result = delegateResultState(profile, record);
-		} catch {
-			// Like an unsafe record, an unsafe result or outcome path hides only its own delegate.
-			continue;
-		}
-		const state = await delegateState(record);
+	for (const r of delegates) {
 		console.log(
-			`Delegate ${record.id} | ${record.model} | ${record.pane} | parent ${record.parent || "unknown"} | started ${record.startedAt || "unknown"} | result ${result} | ${state}`,
+			`Delegate ${r.id} | ${r.model} | ${r.pane} | parent ${r.parent || "unknown"} | started ${r.startedAt || "unknown"} | result ${r.result} | ${r.state} | ${r.submission} | ${r.specialist ? r.specialist.name + "@" + r.specialist.sha256.slice(0, 12) : r.role || "unassigned"} | ${r.checkout || "unknown"}${recoveryLabel(r)}${r.assignment ? " | " + r.assignment.kind + " of " + r.assignment.id : ""}`,
 		);
 	}
 }
@@ -568,8 +767,12 @@ async function waitDelegate(args: string[], profile: string): Promise<void> {
 			checkedWaitPath(profile, delegateOutcomePath(record.resultPath), record.id),
 		);
 		if (outcome) {
+			const advice =
+				outcome.reason === "pane-closed"
+					? "The pane was closed. Inspect the retained checkout."
+					: "Inspect the pane; if you continue the task there, run wait again with this ID.";
 			console.error(
-				`${label}: stopped without a successful answer (${outcome.status}: ${outcome.reason}). Inspect the pane; if you continue the task there, run wait again with this ID.`,
+				`${label}: stopped without a successful answer (${outcome.status}: ${outcome.reason}). ${advice}`,
 			);
 			process.exitCode = 3;
 			return;

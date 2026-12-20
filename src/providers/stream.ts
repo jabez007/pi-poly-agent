@@ -16,10 +16,27 @@ export function acpStream(
 	context: TranscriptContext,
 	options: SimpleStreamOptions | undefined,
 	prompt: string,
-	catchUp: { enabled?: boolean; report?: (message: string) => void } = {},
+	catchUp: {
+		enabled?: boolean;
+		report?: (message: string) => void;
+		review?: (text: string) => Promise<boolean>;
+		usage?: (reading?: {
+			used: number;
+			size: number;
+			cost?: { amount: number; currency: string } | null;
+		}) => void;
+		activity?: (status: string | undefined) => void;
+	} = {},
 ) {
 	const stream = createAssistantMessageEventStream();
 	const prepared = prepareCatchUp(session, model.provider, context, prompt, catchUp.enabled);
+	const approve = async () => {
+		if (!catchUp.review) return;
+		if (!(await catchUp.review(prepared.text)))
+			throw new AcpRuntimeError("Prompt review canceled or unavailable. Nothing sent to ACP.");
+		options?.signal?.throwIfAborted();
+	};
+	const reportActivity = catchUp.activity ?? (() => {});
 	const message: AssistantMessage = {
 		role: "assistant",
 		api: model.api,
@@ -92,6 +109,7 @@ export function acpStream(
 		try {
 			// Pi request hooks run for observability. They cannot rewrite the direct human prompt.
 			await options?.onPayload?.({ transport: "official-acp", model: model.id }, model);
+			await approve();
 			const reason = await session.prompt(
 				model.id,
 				prepared.text,
@@ -103,11 +121,14 @@ export function acpStream(
 						update.content.type === "text"
 					)
 						add(update.content.text, update.sessionUpdate === "agent_thought_chunk");
-					if (update.sessionUpdate === "tool_call") add(`\n[ACP tool: ${update.title}]\n`);
-					if (update.sessionUpdate === "tool_call_update" && update.status)
-						add(`\n[ACP tool ${update.status}]\n`);
+					if (update.sessionUpdate === "usage_update")
+						catchUp.usage?.({ used: update.used, size: update.size, cost: update.cost });
+					// Activity must never become an answer, a handoff fact or a catch-up message.
+					if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update")
+						reportActivity(`ACP tool: ${update.status ?? "active"}`);
 				},
 				() => {
+					catchUp.usage?.();
 					if (prepared.notice) catchUp.report?.(prepared.notice);
 				},
 			);
@@ -127,6 +148,7 @@ export function acpStream(
 			stream.push({ type: "error", reason: message.stopReason, error: message });
 		} finally {
 			stream.end();
+			reportActivity(undefined);
 		}
 	})();
 	return stream;

@@ -9,10 +9,10 @@ import {
 } from "./memory-context.ts";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { directOnlyProvider } from "./policy.ts";
+import { directOnlyProvider, validWingName, type Policy } from "./policy.ts";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -108,18 +108,52 @@ function git(cwd: string, args: string[]): string {
 				timeout: 10000,
 				maxBuffer: 65536,
 			},
-		).trim();
+		).replace(/\n$/, "");
 	} catch {
 		return "unknown";
 	}
 }
 
-export function projectIdentity(cwd: string): { root: string; wing: string; revision: string } {
+function repositoryPaths(cwd: string) {
 	const common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-	const root = common === "unknown" ? realpathSync(cwd) : common;
+	if (common === "unknown") {
+		const root = realpathSync(cwd);
+		return { root, checkout: root };
+	}
+	// Preserve the historical hash input, but compare and name the actual paths.
+	const root = common.trim();
+	if (git(cwd, ["rev-parse", "--absolute-git-dir"]) === common) {
+		const top = git(cwd, ["rev-parse", "--show-toplevel"]);
+		return { root, checkout: top === "unknown" ? "" : top };
+	}
+	// A linked worktree has no path back to a separate primary checkout.
+	return { root, checkout: basename(common) === ".git" ? dirname(common) : "" };
+}
+
+function repositoryName(path: string): string {
+	const slug = basename(path)
+		.toLowerCase()
+		.replace(/[ -]/g, "_")
+		.replace(/[^\p{L}\p{N}_.']+/gu, "_")
+		.replace(/^[_.']+|[_.']+$/g, "");
+	return validWingName(slug) ? slug : "";
+}
+
+export function projectIdentity(cwd: string, memory?: Policy["memory"]) {
+	const { root, checkout } = repositoryPaths(cwd);
+	const hashedWing = `pi_${createHash("sha256").update(root).digest("hex").slice(0, 20)}`;
+	const repositoryWing = repositoryName(checkout) || hashedWing;
+	const mapping = memory?.projects?.[hashedWing];
+	const wing = mapping?.wing ?? (memory?.identity === "repository" ? repositoryWing : hashedWing);
+	const shared = new Set(memory?.sharedWings);
+	if (mapping?.readHashed) shared.add(hashedWing);
+	shared.delete(wing);
 	return {
 		root,
-		wing: `pi_${createHash("sha256").update(root).digest("hex").slice(0, 20)}`,
+		wing,
+		hashedWing,
+		repositoryWing,
+		sharedWings: [...shared],
 		revision: git(cwd, ["rev-parse", "HEAD"]),
 	};
 }

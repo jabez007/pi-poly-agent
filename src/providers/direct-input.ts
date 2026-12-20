@@ -8,7 +8,7 @@ import { directOnlyProvider } from "../policy.ts";
 
 /** Track prompt text and startup. Direct-only runtimes additionally require the interactive editor. */
 export function directPrompts(pi: ExtensionAPI) {
-	let pending: { provider: string; text: string } | undefined;
+	let pending: { provider: string; text: string; slash: boolean; expanded?: string } | undefined;
 	let generation = 0;
 	const preparations = new Map<string, (context: ExtensionContext) => boolean | Promise<boolean>>();
 	const clear = () => {
@@ -25,10 +25,20 @@ export function directPrompts(pi: ExtensionAPI) {
 		const started = generation;
 		const complete = (ready: boolean): InputEventResult => {
 			if (!ready || generation !== started) return { action: "handled" };
-			pending = { provider, text: event.text };
+			pending = {
+				provider,
+				text: event.text,
+				slash: !direct && event.source === "interactive" && event.text.startsWith("/"),
+			};
 			return { action: "continue" };
 		};
 		return prepareInput(preparation, context, complete);
+	});
+	// Pi expands skills and templates *after* input. Keep the original for every other source.
+	pi.on("before_agent_start", (event, ctx) => {
+		if (event.messageType !== "user" || !pending?.slash) return;
+		if (pending.provider === ctx.model?.provider && event.prompt !== pending.text)
+			pending.expanded = event.prompt;
 	});
 	pi.on("agent_settled", clear);
 	pi.on("model_select", clear);
@@ -48,6 +58,9 @@ export function directPrompts(pi: ExtensionAPI) {
 		require,
 		prepare(provider: string, start: (context: ExtensionContext) => boolean | Promise<boolean>) {
 			preparations.set(provider, start);
+		},
+		expansion(provider: string) {
+			return pending?.provider === provider ? pending.expanded : undefined;
 		},
 		consume(provider: string): string {
 			const text = require(provider);

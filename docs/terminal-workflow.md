@@ -7,6 +7,8 @@ Use [Herdr's existing setup](herdr.md), [optional orchestration](optional-orches
 
 ## Inspect changes where they happen
 
+For a Poly delegate, start with [`poly delegate changes <id>`](herdr.md#inspect-an-assignments-checkout) or **Inspect Git changes** in `/poly-agents`.
+That summary compares current files with the assignment's starting commit and may include other writers' changes.
 Run `git status --short`, `git diff`, and `git diff --cached` in the agent's actual worktree.
 LazyGit and Neovim can inspect that same Git state regardless of which runtime wrote the files.
 For an unmodified Neovim buffer, `:checktime` notices external changes. Coordinate before allowing an agent to edit a buffer with unsaved local changes.
@@ -68,18 +70,17 @@ Keep those operations independent of selected-file Git recovery. A MemPalace che
 
 ## Compose existing ecosystem tools
 
-| Need                            | Existing route                                                                                                                              | Qualification                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Diff inspection                 | Git, LazyGit, or pinned `pi-git-diff`.                                                                                                      | Actual extension and external-edit regression. LazyGit command availability only.     |
-| Background agent monitoring     | pi-subagents FleetView, inspector, completion notices, and process artifacts.                                                               | Published source and local runner tested. Full combined Herdr TUI remains unverified. |
-| Visible interactive specialists | Herdr panes and standalone Poly delegation.                                                                                                 | Existing fake-CLI regressions and historical smoke evidence.                          |
-| Context management              | Pi sessions, bounded reviewed handoffs, optional wing-scoped MemPalace retrieval.                                                           | Existing deterministic coverage. Native runtime private context remains separate.     |
-| Codebase exploration            | Native Pi read, grep, find, and ls, plus explicitly configured native MCP or extension tools.                                               | Existing Pi tools. ACP parents do not inherit the Pi tool registry.                   |
-| Interactive clarification       | Pi's UI and pinned SDK `question.ts` or `questionnaire.ts` examples. Ben Davis's separate `ask-user` extension is another source reference. | Source inspected. No new automatic installation or ACP tool-access claim.             |
-| Long-running shell work         | Herdr terminal or a separately reviewed background-terminal package. Ben Davis's background-terminal module is a composable reference.      | Source inspected. Poly adds no competing terminal process manager.                    |
+| Need                            | Existing route                                                                                                                                                   | Qualification                                                                                       |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Diff inspection                 | Git, LazyGit, or pinned `pi-git-diff`.                                                                                                                           | Actual extension and external-edit regression. LazyGit command availability only.                   |
+| Background agent monitoring     | [`/poly-agents watch`](herdr.md#inspect-and-focus-agents) reports delegate changes and the optional pi-subagents count. Use `/subagents-fleet` for package jobs. | The published package reported a running local child. Combined interactive use needs owner testing. |
+| Visible interactive specialists | [Poly delegation in Herdr](herdr.md#hand-a-task-to-another-model).                                                                                               | [Live checks](roadmap.md#herdr-supervision-checks) covered Codex, Claude Code, and Kimi.            |
+| Context management              | Pi sessions, bounded reviewed handoffs, optional wing-scoped MemPalace retrieval.                                                                                | Existing deterministic coverage. Native runtime private context remains separate.                   |
+| Codebase exploration            | Native Pi read, grep, find, and ls, plus explicitly configured native MCP or extension tools.                                                                    | Existing Pi tools. ACP parents do not inherit the Pi tool registry.                                 |
+| Interactive clarification       | [`poly_ask`](pi-ecosystem.md#use-the-poly-footer-and-clarification-tool) offers choices or a typed response in the Pi TUI.                                       | A live Kimi check covered approval and the selected answer. ACP agents do not receive this tool.    |
+| Long-running shell work         | Herdr terminal or a separately reviewed background-terminal package. Ben Davis's background-terminal module is a composable reference.                           | Source inspected. Poly adds no competing terminal process manager.                                  |
 
 Ben Davis reference paths use the [evaluated snapshot](https://github.com/davis7dotsh/my-pi-setup/tree/5a0863f442402aa35cb0830805d67639957c7172).
-Do not import its workflow or runtime manager merely to obtain a clarification or terminal tool.
 Herdr's official Pi reporter should stay removed from the Poly profile to avoid competing state reporters.
 Pi-subagents' metadata bridge and Poly's resume reporter have different responsibilities, but their complete interactive combination still needs owner testing.
 

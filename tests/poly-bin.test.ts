@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { test, type TestContext } from "node:test";
 import timers from "node:timers/promises";
@@ -115,21 +115,39 @@ async function delegateFixture(t: TestContext) {
 	writeFileSync(
 		fake,
 		`#!/usr/bin/env node
-import {appendFileSync,readFileSync} from 'node:fs';
+import {appendFileSync,readFileSync,writeFileSync} from 'node:fs';
 const a=process.argv.slice(2); appendFileSync(process.env.FAKE_LOG,JSON.stringify(a)+'\\n');
 const c=JSON.parse(readFileSync(process.env.FAKE_CONFIG,'utf8'));
 const command=a.slice(0,2).join(' ');
 const id=command==='pane run'?'cli:request':'cli:'+a.slice(0,2).join(':');
 const fail=code=>{console.error(JSON.stringify({id,error:{code,message:'Fixture refusal'}}));process.exit(1);};
 if(c.fail===command)fail('fixture_error');
-if(c.empty===command||command==='pane run')process.exit(0);
+if(c.empty===command)process.exit(0);
 if(command==='agent get'&&c.byPane?.[a[2]]){const p=c.byPane[a[2]];if(p.fail)fail('fixture_unavailable');c.state=p.state;c.agent=p.agent;}
 if(command==='agent get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found')fail('agent_not_found');}
 const polls=command==='agent get'?readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length:0;
+// Both follow-ups have checked the same answer before either can claim it.
+if(command==='agent get'&&c.barrier){
+ appendFileSync(c.barrier,'x');
+ const deadline=Date.now()+4000;
+ while(readFileSync(c.barrier,'utf8').length<2){
+  if(Date.now()>deadline)fail('barrier_timeout');
+  await new Promise(resolve=>setTimeout(resolve,10));
+ }
+}
 let result={};
+if(command==='agent list')result={agents:c.agents||(c.state?[{agent:c.agent||'pi',terminal_id:"t1",agent_session:{value:"/tmp/session.jsonl"},pane_id:c.pane||"w2:p3",agent_status:c.state,display_agent:"poly"}]:[])};
 if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:c.pane||'w2:p3'}};
 if(a[0]==='worktree'&&a[1]==='create')result={root_pane:{pane_id:'w8:p4'},worktree:{path:c.checkout}};
-if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:c.agent||'pi',pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
+if(a[0]==='agent'&&a[1]==='get')result={agent:{agent:c.agent||'pi',terminal_id:"t1",agent_session:c.paneState?undefined:{value:"/tmp/session.jsonl"},pane_id:a[2],agent_status:c.state,display_agent:polls>=(c.reportAfter||1)?'poly':undefined}};
+if(command==='pane run'){
+ const root=a[3].split("'--delegate-result' '")[1].split('/delegates/')[0]+'/delegates/';
+ const delegate=a[3].split('/delegates/')[1].split('/')[0];
+ const record=JSON.parse(readFileSync(root+delegate+'/record.json','utf8'));
+ const pane='pane-'+record.server+'-'+a[2].replace(':','-')+'.json';
+ writeFileSync(root+pane, JSON.stringify({delegate,pid:${process.pid},model:c.model||record.model,session:c.session||"/tmp/session.jsonl"}));
+ process.exit(0);
+}
 console.log(JSON.stringify({id,result}));
 `,
 	);
@@ -861,4 +879,379 @@ test("generic ACP delegation is refused before records or Herdr commands", async
 	assert.match(result.stderr, /Generic ACP agents are not delegate targets/);
 	assert.deepEqual(f.calls(), []);
 	assert.equal(existsSync(join(f.profile, "delegates")), false);
+});
+
+test("delegate JSON distinguishes an accepted worktree task from an unsubmitted task offline", async (t) => {
+	const f = await delegateFixture(t);
+	const result = await f.run([
+		"--model",
+		"openai-codex/fixture",
+		"--worktree",
+		"fix/task",
+		"--role",
+		"journeyman",
+		"Private task",
+	]);
+	assert.equal(result.code, 0, result.stderr);
+	const id = result.stdout.trim();
+	const dir = join(f.profile, "delegates", id);
+	writeFileSync(join(dir, "result.txt"), "Private answer");
+	writeFileSync(f.config, JSON.stringify({ state: "blocked" }));
+	const blocked = await f.run(["--model", "openai-codex/fixture", "Another private task"]);
+	assert.equal(blocked.code, 1);
+	const calls = f.calls();
+	delete f.env.HERDR_SOCKET_PATH;
+	const listed = await f.run(["list", "--json"]);
+	assert.equal(listed.code, 0, listed.stderr);
+	const view = JSON.parse(listed.stdout);
+	assert.equal(view.version, 1);
+	assert.equal(view.delegates.length, 2);
+	const accepted = view.delegates.find((item: any) => item.id === id);
+	assert.equal(accepted.session, "/tmp/session.jsonl");
+	assert.equal(accepted.role, "journeyman");
+	assert.equal(accepted.project, f.root);
+	assert.equal(accepted.checkout, f.checkout);
+	assert.equal(accepted.branch, "fix/task");
+	assert.equal(accepted.submission, "submitted");
+	assert.equal(accepted.result, "yes");
+	assert.equal(accepted.state, "offline");
+	assert.equal(view.delegates.find((item: any) => item.id !== id).submission, "not-sent");
+	assert.doesNotMatch(listed.stdout, /private|api\.sock|result\.txt/i);
+	const answer = await f.run(["wait", id]);
+	assert.match(answer.stdout, /Private answer/);
+	assert.deepEqual(f.calls(), calls);
+});
+
+test("delegate preserves ambiguous delivery on Herdr prompt failure without retrying", async (t) => {
+	const f = await delegateFixture(t);
+	writeFileSync(f.config, JSON.stringify({ state: "idle", fail: "agent prompt" }));
+	const result = await f.run(["--model", "openai-codex/fixture", "Secret"]);
+	assert.equal(result.code, 1);
+	assert.match(result.stderr, /delivery is uncertain/i);
+	const listed = await f.run(["list", "--json"]);
+	const [entry] = JSON.parse(listed.stdout).delegates;
+	assert.equal(entry.submission, "uncertain");
+	assert.ok(result.stderr.includes(entry.id));
+	assert.equal(f.calls().filter(([a, b]) => a === "agent" && b === "prompt").length, 1);
+});
+
+test("delegate focus needs the original Poly delegate in this server's pane", async (t) => {
+	const f = await delegateFixture(t);
+	const server = serverId(f.env.HERDR_SOCKET_PATH);
+	fixtureRecord(f.profile, CANCEL_ID, "w2:p1", { server, submission: "submitted" });
+	const args = ["focus", CANCEL_ID];
+	const state = join(f.profile, "delegates", `pane-${server}-w2-p1.json`);
+	for (const delegate of ["different", CANCEL_ID]) {
+		writeFileSync(state, JSON.stringify({ pid: process.pid, delegate }));
+		const result = await f.run(args);
+		assert.equal(result.code, delegate === CANCEL_ID ? 0 : 1, result.stderr);
+	}
+	assert.deepEqual(
+		f.calls().filter((a: string[]) => a[1] === "focus"),
+		[["agent", "focus", "w2:p1"]],
+	);
+	assert.ok(!f.calls().some((a: string[]) => a[1] === "prompt" || a[1] === "close"));
+});
+
+test("cancel refuses a replaced session and wait reports a confirmed close", async (t) => {
+	const f = await delegateFixture(t);
+	const server = serverId(f.env.HERDR_SOCKET_PATH);
+	const record = fixtureRecord(f.profile, CANCEL_ID, "w2:p1", {
+		server,
+		submission: "submitted",
+		terminal: "t1",
+		session: "/tmp/previous.jsonl",
+	});
+	const state = join(f.profile, "delegates", `pane-${server}-w2-p1.json`);
+	writeFileSync(state, JSON.stringify({ pid: process.pid, delegate: CANCEL_ID }));
+	assert.equal((await f.run(["cancel", CANCEL_ID])).code, 1);
+	assert.deepEqual(f.calls(), [GET]);
+	writeFileSync(
+		join(dirname(record.resultPath), "record.json"),
+		JSON.stringify({ ...record, session: "/tmp/session.jsonl" }),
+	);
+	assert.equal((await f.run(["cancel", CANCEL_ID])).code, 0);
+	const wait = await f.run(["wait", CANCEL_ID, "--timeout", "0.1"]);
+	assert.equal(wait.code, 3);
+	assert.match(wait.stderr, /canceled: pane-closed/);
+	assert.deepEqual(f.calls(), [GET, GET, ["pane", "close", "w2:p1"]]);
+});
+
+test("delegate retains the child Pi session when Herdr omits it at startup", async (t) => {
+	const f = await delegateFixture(t);
+	const paneState = `pane-${serverId(f.env.HERDR_SOCKET_PATH)}-w2-p3.json`;
+	const session = join(f.profile, "sessions", "task.jsonl");
+	writeFileSync(f.config, JSON.stringify({ state: "idle", paneState, session }));
+	const result = await f.run(["--model", "openai-codex/fixture", "Test"]);
+	assert.equal(result.code, 0, result.stderr);
+	const id = result.stdout.trim();
+	assert.equal((await f.run(["focus", id])).code, 0);
+	const path = join(f.profile, "delegates", paneState);
+	writeFileSync(path, JSON.stringify({ delegate: id, pid: process.pid, session: "/other.jsonl" }));
+	assert.equal((await f.run(["cancel", id])).code, 1);
+	rmSync(path);
+	delete f.env.HERDR_SOCKET_PATH;
+	const listed = await f.run(["list", "--json"]);
+	assert.equal(JSON.parse(listed.stdout).delegates[0].session, session);
+});
+
+test("delegate agent resolves a model preference and submits the role as task text only", async (t) => {
+	const f = await delegateFixture(t);
+	mkdirSync(join(f.profile, "agents"));
+	writeFileSync(
+		join(f.profile, "agents", "audit.md"),
+		"---\nname: auditor\ndescription: Read evidence\nmodel: openai-codex/fixture\n---\nCheck $(false) literally.",
+	);
+	const args = ["--agent", "auditor", "Explain findings."];
+	const changed = await f.run(["--agent-digest", "bad", ...args]);
+	assert.equal(changed.code, 1);
+	assert.deepEqual(f.calls(), []);
+	const r = await f.run(args);
+	assert.equal(r.code, 0, r.stderr);
+	const submitted = f.calls().at(-1);
+	assert.deepEqual(submitted.slice(0, 3), ["agent", "prompt", "w2:p3"]);
+	assert.match(
+		submitted[3],
+		/auditor[\s\S]*Check \$\(false\) literally\.[\s\S]*Explain findings\./,
+	);
+	assert.doesNotMatch(f.calls()[1][3], /Check|Explain/);
+	const record = readFileSync(join(f.profile, "delegates", r.stdout.trim(), "record.json"), "utf8");
+	assert.equal(JSON.parse(record).model, "openai-codex/fixture");
+	assert.doesNotMatch(record, /Check|Explain/);
+	const data = JSON.parse(record);
+	assert.equal(data.specialist.name, "auditor");
+	assert.equal(data.specialist.file, "audit.md");
+	assert.match(data.specialist.sha256, /^[a-f0-9]{64}$/);
+	rmSync(join(f.profile, "agents", "audit.md"));
+	delete f.env.HERDR_SOCKET_PATH;
+	const list = await f.run(["list", "--json"]);
+	assert.deepEqual(JSON.parse(list.stdout).delegates[0].specialist, data.specialist);
+	assert.doesNotMatch(list.stdout, /Check|Explain/);
+});
+
+test("delegate refuses incompatible specialist policy before dispatch and checks the native child", async (t) => {
+	const f = await delegateFixture(t);
+	mkdirSync(join(f.profile, "agents"));
+	const file = join(f.profile, "agents", "auditor.md");
+	const set = (fields: string) =>
+		writeFileSync(
+			file,
+			"---\nname: auditor\ndescription: Inspect changes\n" + fields + "\n---\nInspect evidence.",
+		);
+	const run = (target: string) => f.run(["--agent", "auditor", "--model", target, "Review."]);
+	set("tools: read, grep");
+	assert.match((await run("claude-acp/test")).stderr, /native Pi/);
+	set("runner:\n  type: external-cli\n  command: ignored");
+	assert.match((await run("openai-codex/fixture")).stderr, /pi-subagents/);
+	set("tools: unknown");
+	assert.equal((await run("openai-codex/fixture")).code, 1);
+	assert.deepEqual(f.calls(), []);
+	set("tools: read, grep");
+	const r = await run("openai-codex/fixture");
+	assert.equal(r.code, 1);
+	assert.match(r.stderr, /tool limits/);
+	assert.match(f.calls()[1][3], /--specialist-tools' 'read,grep'/);
+	assert.ok(!f.calls().some((a) => a[1] === "prompt"));
+});
+
+test("a different active model prevents dispatch even without tool restrictions", async (t) => {
+	const f = await delegateFixture(t);
+	writeFileSync(f.config, JSON.stringify({ state: "idle", model: "openai-codex/other" }));
+	const r = await f.run(["--model", "openai-codex/fixture", "Private task"]);
+	assert.equal(r.code, 1);
+	assert.match(r.stderr, /verify the delegate model/);
+	assert.ok(!f.calls().some((a) => a[1] === "prompt"));
+});
+
+test("recovery locates one restored session without transferring result or cancellation authority", async (t) => {
+	const f = await delegateFixture(t);
+	const server = serverId(f.env.HERDR_SOCKET_PATH);
+	const session = join(f.profile, "session.jsonl");
+	writeFileSync(session, "{}");
+	const record = fixtureRecord(f.profile, CANCEL_ID, "w2:p1", {
+		server,
+		submission: "submitted",
+		piSession: session,
+	});
+	const list = async () => JSON.parse((await f.run(["list", "--json"])).stdout).delegates[0];
+	assert.equal((await list()).recovery, "session-saved");
+	const publish = (pane_id: string) => {
+		writeFileSync(
+			join(f.profile, "delegates", "pane-" + server + "-" + pane_id.replace(":", "-") + ".json"),
+			JSON.stringify({ session, pid: process.pid }),
+		);
+		return { pane_id, terminal_id: "t1", agent: "pi", display_agent: "poly", agent_status: "idle" };
+	};
+	const restored = publish("w4:p5");
+	writeFileSync(f.config, JSON.stringify({ agents: [restored], paneState: true }));
+	const row = await list();
+	assert.equal(row.recovery, "restored");
+	assert.equal(row.restoredPane, "w4:p5");
+	assert.equal((await f.run(["recover", CANCEL_ID])).code, 0);
+	assert.deepEqual(f.calls().at(-1), ["agent", "focus", "w4:p5"]);
+	writeFileSync(
+		f.config,
+		JSON.stringify({ agents: [restored, publish("w5:p6")], paneState: true }),
+	);
+	assert.equal((await list()).recovery, "ambiguous");
+	assert.equal((await f.run(["recover", CANCEL_ID])).code, 1);
+	assert.equal(existsSync(record.resultPath), false);
+	assert.ok(!f.calls().some((a) => ["prompt", "close", "run"].includes(a[1])));
+});
+
+test("follow requires a confirmed answer and idle original pane and claims one successor", async (t) => {
+	const f = await delegateFixture(t);
+	const original = await f.run(["--model", "openai-codex/fixture", "Initial"]);
+	assert.equal(original.code, 0, original.stderr);
+	const id = original.stdout.trim();
+	const follow = (task = "Explain the decision") => f.run(["follow", id, task]);
+	assert.equal((await follow()).code, 1);
+	const path = join(f.profile, "delegates", id, "result.txt");
+	writeFileSync(path, "Initial response");
+	for (const task of ["!touch something", "/reload", "api_key=fixture"]) {
+		assert.equal((await follow(task)).code, 1);
+	}
+	writeFileSync(f.config, JSON.stringify({ state: "working" }));
+	assert.equal((await follow()).code, 1);
+	writeFileSync(f.config, JSON.stringify({ state: "idle" }));
+	const response = await follow();
+	assert.equal(response.code, 0, response.stderr);
+	assert.equal((await follow()).code, 1);
+	const successor = JSON.parse(
+		readFileSync(join(f.profile, "delegates", response.stdout.trim(), "record.json"), "utf8"),
+	);
+	assert.equal(successor.previous, id);
+	assert.equal(successor.launchId, id);
+	assert.equal(successor.submission, "submitted");
+	assert.equal(readFileSync(path, "utf8"), "Initial response");
+	assert.deepEqual(
+		f
+			.calls()
+			.filter((a) => a[1] === "prompt")
+			.map((a) => a[3]),
+		["Initial", "Explain the decision"],
+	);
+});
+
+test("concurrent follow-ups expose only the claimed assignment to list and cancel", async (t) => {
+	const f = await delegateFixture(t);
+	const original = await f.run(["--model", "openai-codex/fixture", "Initial"]);
+	assert.equal(original.code, 0, original.stderr);
+	const id = original.stdout.trim();
+	const root = join(f.profile, "delegates");
+	writeFileSync(join(root, id, "result.txt"), "Initial answer");
+	writeFileSync(f.config, JSON.stringify({ state: "idle", barrier: join(f.root, "ready") }));
+	const attempts = await Promise.all(
+		["First", "Second"].map((task) => f.run(["follow", id, task])),
+	);
+	assert.deepEqual(attempts.map((r) => r.code).sort(), [0, 1]);
+	assert.match(attempts.find((r) => r.code === 1)!.stderr, /Could not claim/);
+	const winner = attempts.find((r) => r.code === 0)!.stdout.trim();
+	assert.equal(readFileSync(join(root, id, "next"), "utf8"), winner);
+	const listed = JSON.parse((await f.run(["list", "--json"])).stdout).delegates;
+	assert.deepEqual(listed.map((r: any) => r.id).sort(), [id, winner].sort());
+	for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+		if (entry.isDirectory() && ![id, winner].includes(entry.name))
+			assert.equal((await f.run(["cancel", entry.name])).code, 1);
+	}
+	assert.equal(f.calls().filter((a) => a[1] === "prompt").length, 2);
+	assert.ok(!f.calls().some((a) => a[1] === "close"));
+});
+
+test("delegate changes preserves trailing spaces in the checkout name", async (t) => {
+	const f = await delegateFixture(t);
+	const checkout = f.checkout + " ";
+	mkdirSync(checkout);
+	const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout, encoding: "utf8" });
+	git("init", "-q");
+	git(
+		"-c",
+		"user.name=Fixture",
+		"-c",
+		"user.email=test@example.invalid",
+		"commit",
+		"--allow-empty",
+		"--no-gpg-sign",
+		"-qm",
+		"base",
+	);
+	fixtureRecord(f.profile, CANCEL_ID, "w2:p3", {
+		checkout,
+		baseRevision: git("rev-parse", "HEAD").trim(),
+	});
+	writeFileSync(join(checkout, "correct.txt"), "");
+	const result = await f.run(["changes", CANCEL_ID, "--json"]);
+	assert.equal(result.code, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout).untracked, ["correct.txt"]);
+});
+
+test("delegate changes compares the real checkout to its recorded base offline without exposing contents", async (t) => {
+	const f = await delegateFixture(t);
+	const git = (...args: string[]) => {
+		const r = spawnSync(
+			"git",
+			["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", ...args],
+			{ cwd: f.checkout, encoding: "utf8" },
+		);
+		assert.equal(r.status, 0, r.stderr);
+		return r.stdout.trim();
+	};
+	git("init", "-q");
+	const file = join(f.checkout, "tracked.txt");
+	writeFileSync(file, "old\n");
+	git("add", "tracked.txt");
+	git("commit", "-qm", "initial");
+	const base = git("rev-parse", "HEAD");
+	writeFileSync(join(f.checkout, "existing"), "preexisting");
+	const started = await f.run([
+		"--model",
+		"openai-codex/fixture",
+		"--worktree",
+		"feature",
+		"Inspect",
+	]);
+	assert.equal(started.code, 0, started.stderr);
+	const id = started.stdout.trim();
+	writeFileSync(file, "secret contents\n");
+	git("add", "tracked.txt");
+	writeFileSync(file, "secret contents\nmore\n");
+	writeFileSync(join(f.checkout, "new\nfile"), "private");
+	delete f.env.HERDR_SOCKET_PATH;
+	const changes = await f.run(["changes", id, "--json"]);
+	assert.equal(changes.code, 0, changes.stderr);
+	assert.deepEqual(JSON.parse(changes.stdout), {
+		baseRevision: base,
+		dirtyAtStart: true,
+		files: [{ path: "tracked.txt", added: 2, deleted: 1 }],
+		untracked: ["existing", "new\nfile"],
+	});
+	const summary = await f.run(["changes", id]);
+	assert.match(summary.stdout, /already had changes/);
+	assert.match(summary.stdout, /new\\nfile/);
+	assert.doesNotMatch(summary.stdout, /secret contents|private/);
+});
+
+test("review links an answered assignment and uses its checkout without forwarding private text", async (t) => {
+	const f = await delegateFixture(t);
+	const source = fixtureRecord(f.profile, CANCEL_ID, "w2:p1", {
+		project: f.root,
+		checkout: f.checkout,
+	});
+	const run = (...flags: string[]) =>
+		f.run(["--model", "openai-codex/fixture", ...flags, "Inspect changes"]);
+	assert.equal((await run("--review-of", source.id)).code, 1);
+	writeFileSync(source.resultPath, "Private response");
+	assert.equal((await run("--review-of", source.id, "--worktree", "other")).code, 1);
+	assert.deepEqual(f.calls(), []);
+	const review = await run("--review-of", source.id);
+	assert.equal(review.code, 0, review.stderr);
+	assert.equal(f.calls()[0].at(-1), f.checkout);
+	assert.doesNotMatch(JSON.stringify(f.calls()), /Private response/);
+	const child = await run("--parent", review.stdout.trim());
+	assert.equal(child.code, 0, child.stderr);
+	delete f.env.HERDR_SOCKET_PATH;
+	const rows = JSON.parse((await f.run(["list", "--json"])).stdout).delegates;
+	const link = (id: string) => rows.find((r: any) => r.id === id.trim()).assignment;
+	assert.deepEqual(link(review.stdout), { id: source.id, kind: "review" });
+	assert.deepEqual(link(child.stdout), { id: review.stdout.trim(), kind: "child" });
 });

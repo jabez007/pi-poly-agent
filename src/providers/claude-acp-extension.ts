@@ -31,7 +31,7 @@ import { CLAUDE_ACP_RUNTIME } from "./claude-acp.ts";
 import { CODEX_ACP_RUNTIME } from "./codex-acp.ts";
 import { directPrompts } from "./direct-input.ts";
 import { acpStream } from "./stream.ts";
-import { catchUpAllowed } from "../catch-up.ts";
+import { catchUpAllowed, type CatchUpChoice } from "../catch-up.ts";
 
 export function registerClaudeAcp(
 	pi: ExtensionAPI,
@@ -116,6 +116,38 @@ export function acpRuntimeName(provider: string): string {
 	return BUILTIN_ACP[provider as keyof typeof BUILTIN_ACP]?.name ?? provider.replace(/^acp-/, "");
 }
 
+function promptReview(
+	pi: ExtensionAPI,
+	ctx: ExtensionContext | undefined,
+	name: string,
+	signal?: AbortSignal,
+) {
+	return async (text: string) => {
+		if (!ctx?.hasUI || ctx.mode !== "tui" || signal?.aborted) return false;
+		// Pi's editor has no signal option. Stop waiting and ignore any later submission.
+		let cancel!: () => void;
+		const canceled = new Promise<void>((resolve) => {
+			cancel = () => resolve();
+		});
+		signal?.addEventListener("abort", cancel, { once: true });
+		pi.events.emit("herdr:blocked", { active: true, label: "ACP prompt review" });
+		try {
+			const editor = ctx.ui.editor(
+				`Send to ${name}? Submit unchanged to approve. Escape or changes cancel.`,
+				text,
+			);
+			const reviewed = await Promise.race([editor, canceled]);
+			// Pi's editor normalizes line endings and tabs on load and trims on submit.
+			// Approve only that rendering or the exact text. Send the original in either case.
+			const rendered = text.replace(/\r\n?/g, "\n").replaceAll("\t", "    ").trim();
+			return reviewed === text || reviewed === rendered;
+		} finally {
+			signal?.removeEventListener("abort", cancel);
+			pi.events.emit("herdr:blocked", { active: false });
+		}
+	};
+}
+
 // Native runtimes share Pi's prompt tracking and saved-binding path.
 function registerAcp(
 	pi: ExtensionAPI,
@@ -145,9 +177,10 @@ function registerAcp(
 	let context: ExtensionContext | undefined;
 	let binding: { sessionId: string; cwd: string } | undefined;
 	// Set after tree navigation while a saved native conversation exists on the new branch.
+	const choiceType = `${bindingType}:pending-choice`;
 	let diverged = false;
 	// Decided while preparing each prompt, then used once by the stream that sends it.
-	let shareHistory = false;
+	let shareHistory: CatchUpChoice = false;
 	let models = rememberedAcpModels(profile, provider);
 	const placeholder = [{ id: "activation-required", name: `${name} ACP [off or undiscovered]` }];
 	const check = (ctx: ExtensionContext) =>
@@ -168,13 +201,20 @@ function registerAcp(
 		streamSimple: (model, transcript, options) => {
 			assertInvocationEnvironment(provider, options);
 			assertRequest(provider, loadPolicy(profile), true);
+			const expanded = input.expansion(provider);
 			const prompt = input.consume(provider);
 			const enabled = shareHistory;
 			shareHistory = false;
 			if (!session) throw new Error(`Run /${runtime.discoveryCommand} first`);
-			return acpStream(session, model, transcript, options, prompt, {
-				enabled,
+			return acpStream(session, model, transcript, options, expanded ?? prompt, {
+				enabled: !!enabled,
+				review:
+					expanded !== undefined || enabled === "review"
+						? promptReview(pi, context, name, options?.signal)
+						: undefined,
 				report: (message) => context?.ui.notify(message, "info"),
+				usage: (usage) => pi.events?.emit("poly:acp-usage", { provider, usage }),
+				activity: (status) => context?.ui.setStatus?.("poly-acp-tool", status),
 			});
 		},
 	});
@@ -236,8 +276,9 @@ function registerAcp(
 			models = found;
 			if (!models.length) throw new Error("No models discovered");
 			// Only a started session settles the branch choice; a failed start must keep refusing prompts.
-			diverged = false;
 			pi.registerProvider(provider, configure(models));
+			if (diverged) pi.appendEntry(choiceType, false);
+			diverged = false;
 			if (!rememberAcpModels(profile, provider, models))
 				ctx.ui.notify("Models discovered but could not be remembered in this profile.", "warning");
 			return models;
@@ -295,7 +336,7 @@ function registerAcp(
 		if (!ready) return false;
 		const setting = loadPolicy(profile).context?.catchUp ?? "ask";
 		const share = catchUpAllowed(pi, ctx, provider, name, setting);
-		if (typeof share === "boolean") {
+		if (typeof share !== "object") {
 			shareHistory = share;
 			return true;
 		}
@@ -316,10 +357,11 @@ function registerAcp(
 		context = ctx;
 		session?.close();
 		session = undefined;
-		binding = undefined;
-		for (const entry of ctx.sessionManager.getBranch())
-			if (entry.type === "custom" && entry.customType === bindingType)
-				binding = entry.data as typeof binding;
+		binding = savedBinding(ctx, bindingType);
+		const choice = ctx.sessionManager
+			.getBranch()
+			.findLast((entry) => entry.type === "custom" && entry.customType === choiceType);
+		diverged = choice?.type === "custom" && choice.data === true;
 	});
 	// The native runtime cannot rewind, so the old conversation must not silently continue here.
 	pi.on("session_tree", (event, ctx) => {
@@ -329,6 +371,7 @@ function registerAcp(
 		session = undefined;
 		binding = savedBinding(ctx, bindingType);
 		diverged = !!binding;
+		if (diverged) pi.appendEntry(choiceType, true);
 	});
 	pi.on("session_shutdown", () => session?.close());
 	return { check, session: () => session, start };
