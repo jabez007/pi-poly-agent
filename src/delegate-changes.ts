@@ -63,7 +63,7 @@ export async function delegateChanges(record: DelegateRecord) {
 	if (!checkout || !baseRevision || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseRevision))
 		throw new DelegateError("No Git base was recorded for this assignment.");
 	try {
-		const root = (await git(checkout, ["rev-parse", "--show-toplevel"])).trimEnd();
+		const root = (await git(checkout, ["rev-parse", "--show-toplevel"])).replace(/\n$/, "");
 		const diff = await git(root, [
 			"diff",
 			"--no-ext-diff",

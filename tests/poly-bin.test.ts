@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { test, type TestContext } from "node:test";
 import timers from "node:timers/promises";
@@ -1156,6 +1156,33 @@ test("concurrent follow-ups expose only the claimed assignment to list and cance
 	}
 	assert.equal(f.calls().filter((a) => a[1] === "prompt").length, 2);
 	assert.ok(!f.calls().some((a) => a[1] === "close"));
+});
+
+test("delegate changes preserves trailing spaces in the checkout name", async (t) => {
+	const f = await delegateFixture(t);
+	const checkout = f.checkout + " ";
+	mkdirSync(checkout);
+	const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout, encoding: "utf8" });
+	git("init", "-q");
+	git(
+		"-c",
+		"user.name=Fixture",
+		"-c",
+		"user.email=test@example.invalid",
+		"commit",
+		"--allow-empty",
+		"--no-gpg-sign",
+		"-qm",
+		"base",
+	);
+	fixtureRecord(f.profile, CANCEL_ID, "w2:p3", {
+		checkout,
+		baseRevision: git("rev-parse", "HEAD").trim(),
+	});
+	writeFileSync(join(checkout, "correct.txt"), "");
+	const result = await f.run(["changes", CANCEL_ID, "--json"]);
+	assert.equal(result.code, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout).untracked, ["correct.txt"]);
 });
 
 test("delegate changes compares the real checkout to its recorded base offline without exposing contents", async (t) => {
