@@ -183,7 +183,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 		branch.appendMessage({ role: "user", content: question, timestamp: 1 });
 		assistant("openai-codex", answer);
 	};
-	const send = async (text: string, source = "interactive") => {
+	const send = async (text: string, source = "interactive", signal?: AbortSignal) => {
 		const decision = await fire("input", { source, text });
 		if (decision.action === "handled") return;
 		branch.appendMessage({ role: "user", content: text, timestamp: 1 });
@@ -201,6 +201,7 @@ async function switchingFixture(t: TestContext, provider: string, remembered = f
 			.streamSimple(
 				model,
 				normalizeContext({ systemPrompt: "PRIVATE_SYSTEM", messages: messages as any }),
+				{ signal },
 			)
 			.result();
 		branch.appendMessage(result);
@@ -1928,6 +1929,34 @@ console.log(JSON.stringify({result:{agent,agents:[agent,{...agent,pane_id:"w3:p3
 		readFileSync(join(f.root, "view.log"), "utf8"),
 		"agent list\nagent get w2:p2\nagent focus w2:p2\n",
 	);
+});
+
+test("aborting catch-up review releases Herdr before the editor closes and ignores late approval", async (t) => {
+	const f = await askingFixture(t);
+	f.codex("Prior task", "Prior answer");
+	await f.commands.get("poly-catch-up").handler("review", f.context);
+	await f.reload();
+	await f.discover();
+	const transitions: boolean[] = [];
+	f.pi.events.on("herdr:blocked", (event: any) => transitions.push(event.active));
+	const controller = new AbortController();
+	let approve!: () => void;
+	f.context.ui.editor = (_title: string, text: string) =>
+		new Promise<string>((resolve) => {
+			approve = () => resolve(text);
+			queueMicrotask(() => controller.abort());
+		});
+	const turn = f.send("Cancel from outside Pi", "interactive", controller.signal);
+	const result = await Promise.race([
+		turn,
+		new Promise<undefined>((resolve) => setImmediate(() => resolve(undefined))),
+	]);
+	assert.equal(result?.stopReason, "aborted");
+	assert.deepEqual(transitions, [true, false]);
+	approve();
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.ok(!f.requests.some((r) => r.method === "session/prompt"));
+	assert.deepEqual(transitions, [true, false]);
 });
 
 test("catch-up review shows the exact outgoing text and refuses an unapproved transfer", async (t) => {

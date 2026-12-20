@@ -116,20 +116,33 @@ export function acpRuntimeName(provider: string): string {
 	return BUILTIN_ACP[provider as keyof typeof BUILTIN_ACP]?.name ?? provider.replace(/^acp-/, "");
 }
 
-function promptReview(pi: ExtensionAPI, ctx: ExtensionContext | undefined, name: string) {
+function promptReview(
+	pi: ExtensionAPI,
+	ctx: ExtensionContext | undefined,
+	name: string,
+	signal?: AbortSignal,
+) {
 	return async (text: string) => {
-		if (!ctx?.hasUI || ctx.mode !== "tui") return false;
+		if (!ctx?.hasUI || ctx.mode !== "tui" || signal?.aborted) return false;
+		// Pi's editor has no signal option. Stop waiting and ignore any later submission.
+		let cancel!: () => void;
+		const canceled = new Promise<void>((resolve) => {
+			cancel = () => resolve();
+		});
+		signal?.addEventListener("abort", cancel, { once: true });
 		pi.events.emit("herdr:blocked", { active: true, label: "ACP prompt review" });
 		try {
-			const reviewed = await ctx.ui.editor(
+			const editor = ctx.ui.editor(
 				`Send to ${name}? Submit unchanged to approve. Escape or changes cancel.`,
 				text,
 			);
+			const reviewed = await Promise.race([editor, canceled]);
 			// Pi's editor normalizes line endings and tabs on load and trims on submit.
 			// Approve only that rendering or the exact text. Send the original in either case.
 			const rendered = text.replace(/\r\n?/g, "\n").replaceAll("\t", "    ").trim();
 			return reviewed === text || reviewed === rendered;
 		} finally {
+			signal?.removeEventListener("abort", cancel);
 			pi.events.emit("herdr:blocked", { active: false });
 		}
 	};
@@ -197,7 +210,7 @@ function registerAcp(
 				enabled: !!enabled,
 				review:
 					expanded !== undefined || enabled === "review"
-						? promptReview(pi, context, name)
+						? promptReview(pi, context, name, options?.signal)
 						: undefined,
 				report: (message) => context?.ui.notify(message, "info"),
 				usage: (usage) => pi.events?.emit("poly:acp-usage", { provider, usage }),
