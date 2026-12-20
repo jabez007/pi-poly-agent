@@ -507,6 +507,7 @@ export function readDelegate(profile: string, id: string): DelegateRecord {
 		)
 			throw new Error("Invalid record");
 		validateDelegateMetadata(record);
+		verifyFollowUpClaim(profile, record);
 		if (record.specialist !== undefined) record.specialist = readSpecialist(record.specialist);
 		// Records from earlier parents remain available for inspection and explicit cancellation.
 		if (typeof record.pane !== "string" || !/^w[0-9]+:p[0-9]+$/.test(record.pane))
@@ -742,8 +743,16 @@ function assertOwner(profile: string, record: DelegateRecord, agent: any): void 
 	}
 }
 
-export function nextAssignmentPath(profile: string, record: DelegateRecord) {
-	return checkedWaitPath(profile, join(dirname(record.resultPath), "next"), record.id);
+// A follow-up gains control of the pane only when its predecessor names it.
+// This also excludes abandoned attempts left by earlier launches or a crash.
+function verifyFollowUpClaim(profile: string, record: DelegateRecord) {
+	if (!record.previous) return;
+	const link = nextAssignmentPath(profile, { id: record.previous });
+	if (readFileSync(link, "utf8") !== record.id) throw new Error("Unclaimed follow-up");
+}
+
+export function nextAssignmentPath(profile: string, record: Pick<DelegateRecord, "id">) {
+	return checkedWaitPath(profile, join(profile, "delegates", record.id, "next"), record.id);
 }
 
 // Only the last accepted link in this launch can still receive a result.

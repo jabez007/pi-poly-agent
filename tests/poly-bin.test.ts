@@ -126,6 +126,15 @@ if(c.empty===command)process.exit(0);
 if(command==='agent get'&&c.byPane?.[a[2]]){const p=c.byPane[a[2]];if(p.fail)fail('fixture_unavailable');c.state=p.state;c.agent=p.agent;}
 if(command==='agent get'&&c.states){const n=readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length; c.state=c.states[Math.min(n-1,c.states.length-1)]; if(c.state==='not-found')fail('agent_not_found');}
 const polls=command==='agent get'?readFileSync(process.env.FAKE_LOG,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='agent'&&x[1]==='get').length:0;
+// Both follow-ups have checked the same answer before either can claim it.
+if(command==='agent get'&&c.barrier){
+ appendFileSync(c.barrier,'x');
+ const deadline=Date.now()+4000;
+ while(readFileSync(c.barrier,'utf8').length<2){
+  if(Date.now()>deadline)fail('barrier_timeout');
+  await new Promise(resolve=>setTimeout(resolve,10));
+ }
+}
 let result={};
 if(command==='agent list')result={agents:c.agents||(c.state?[{agent:c.agent||'pi',terminal_id:"t1",agent_session:{value:"/tmp/session.jsonl"},pane_id:c.pane||"w2:p3",agent_status:c.state,display_agent:"poly"}]:[])};
 if(a[0]==='pane'&&a[1]==='split')result={pane:{pane_id:c.pane||'w2:p3'}};
@@ -1122,6 +1131,31 @@ test("follow requires a confirmed answer and idle original pane and claims one s
 			.map((a) => a[3]),
 		["Initial", "Explain the decision"],
 	);
+});
+
+test("concurrent follow-ups expose only the claimed assignment to list and cancel", async (t) => {
+	const f = await delegateFixture(t);
+	const original = await f.run(["--model", "openai-codex/fixture", "Initial"]);
+	assert.equal(original.code, 0, original.stderr);
+	const id = original.stdout.trim();
+	const root = join(f.profile, "delegates");
+	writeFileSync(join(root, id, "result.txt"), "Initial answer");
+	writeFileSync(f.config, JSON.stringify({ state: "idle", barrier: join(f.root, "ready") }));
+	const attempts = await Promise.all(
+		["First", "Second"].map((task) => f.run(["follow", id, task])),
+	);
+	assert.deepEqual(attempts.map((r) => r.code).sort(), [0, 1]);
+	assert.match(attempts.find((r) => r.code === 1)!.stderr, /Could not claim/);
+	const winner = attempts.find((r) => r.code === 0)!.stdout.trim();
+	assert.equal(readFileSync(join(root, id, "next"), "utf8"), winner);
+	const listed = JSON.parse((await f.run(["list", "--json"])).stdout).delegates;
+	assert.deepEqual(listed.map((r: any) => r.id).sort(), [id, winner].sort());
+	for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+		if (entry.isDirectory() && ![id, winner].includes(entry.name))
+			assert.equal((await f.run(["cancel", entry.name])).code, 1);
+	}
+	assert.equal(f.calls().filter((a) => a[1] === "prompt").length, 2);
+	assert.ok(!f.calls().some((a) => a[1] === "close"));
 });
 
 test("delegate changes compares the real checkout to its recorded base offline without exposing contents", async (t) => {

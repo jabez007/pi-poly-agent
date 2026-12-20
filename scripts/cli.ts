@@ -517,6 +517,11 @@ function newDelegateRecord(
 		| "baseRevision"
 		| "dirtyAtStart"
 		| "assignment"
+		| "terminal"
+		| "session"
+		| "piSession"
+		| "launchId"
+		| "previous"
 	>,
 	ceiling: PermissionLevel,
 ): DelegateRecord {
@@ -640,17 +645,23 @@ async function followDelegate(args: string[], profile: string) {
 	const next = newDelegateRecord(
 		profile,
 		prior.pane,
-		{ model, project, checkout, branch, role, specialist, assignment: prior.assignment, ...base },
+		{
+			model,
+			project,
+			checkout,
+			branch,
+			role,
+			specialist,
+			assignment: prior.assignment,
+			...base,
+			terminal,
+			session,
+			piSession,
+			launchId: prior.launchId ?? prior.id,
+			previous: prior.id,
+		},
 		prior.ceiling!,
 	);
-	Object.assign(next, {
-		terminal,
-		session,
-		piSession,
-		launchId: prior.launchId ?? prior.id,
-		previous: prior.id,
-	});
-	saveSubmission(profile, next, "not-sent");
 	// Claim exactly one successor even if two operators act on the same snapshot.
 	try {
 		writeFileSync(nextAssignmentPath(profile, prior), next.id, { flag: "wx", mode: 0o600 });
