@@ -120,15 +120,9 @@ test("existing MemPalace discovery is read only and never initializes a palace",
 	assert.equal(discoverMemPalace(env)?.palace, join(home, ".config/mempalace/palace"));
 });
 
-test("repository identity shares the primary worktree name and isolates legacy reads", (t) => {
-	const parent = mkdtempSync(join(tmpdir(), "poly-wings-"));
-	t.after(() => rmSync(parent, { recursive: true, force: true }));
-	const main = join(parent, "Sample Project-Core");
-	const linked = join(parent, "another-name");
-	mkdirSync(main);
+function addLinkedWorktree(main: string, linked: string) {
 	const git = (...args: string[]) =>
 		execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: main, stdio: "pipe" });
-	git("init");
 	git(
 		"-c",
 		"user.name=Test",
@@ -141,6 +135,47 @@ test("repository identity shares the primary worktree name and isolates legacy r
 		"initial",
 	);
 	git("worktree", "add", "--detach", linked);
+}
+
+test("repository identity names the checkout and keeps the separate Git directory as its hash root", async (t) => {
+	const parent = mkdtempSync(join(tmpdir(), "poly-separate-"));
+	t.after(() => rmSync(parent, { recursive: true, force: true }));
+	const main = join(parent, "Separate Project");
+	const storage = join(parent, "git-storage");
+	execFileSync("git", ["init", "-q", "--separate-git-dir", storage, main]);
+	const nested = join(main, "src");
+	mkdirSync(nested);
+	const policy = { ...defaultPolicy().memory, identity: "repository" as const };
+	const project = projectIdentity(nested, policy);
+	const linked = join(parent, "linked");
+	addLinkedWorktree(main, linked);
+	assert.equal(projectIdentity(linked, policy).wing, project.hashedWing);
+	assert.equal(project.root, storage);
+	assert.equal(project.hashedWing, projectIdentity(main).wing);
+	assert.equal(project.wing, "separate_project");
+	const memory = new ProjectMemory(
+		{
+			call: async (_name, args: any) => {
+				assert.equal(args.items[0].wing, "separate_project");
+				return { added: ["fixture"], errors: [] };
+			},
+			close: async () => {},
+		},
+		project.wing,
+	);
+	const handoff = fixtureHandoff();
+	handoff.provenance.project = project.wing;
+	await memory.save(handoff);
+});
+
+test("repository identity shares the primary worktree name and isolates legacy reads", (t) => {
+	const parent = mkdtempSync(join(tmpdir(), "poly-wings-"));
+	t.after(() => rmSync(parent, { recursive: true, force: true }));
+	const main = join(parent, "Sample Project-Core");
+	const linked = join(parent, "another-name");
+	mkdirSync(main);
+	execFileSync("git", ["init", "-q", main]);
+	addLinkedWorktree(main, linked);
 	const original = projectIdentity(main).wing;
 	const memory = { ...defaultPolicy().memory, identity: "repository" as const };
 	assert.match(original, /^pi_[a-f0-9]{20}$/);

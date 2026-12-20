@@ -114,9 +114,21 @@ function git(cwd: string, args: string[]): string {
 	}
 }
 
-function repositoryName(root: string, gitRepository: boolean): string {
-	// Linked worktrees share the primary checkout's .git directory.
-	const path = gitRepository && basename(root) === ".git" ? dirname(root) : root;
+function repositoryPaths(cwd: string) {
+	const common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+	if (common === "unknown") {
+		const root = realpathSync(cwd);
+		return { root, checkout: root };
+	}
+	if (git(cwd, ["rev-parse", "--absolute-git-dir"]) === common) {
+		const top = git(cwd, ["rev-parse", "--show-toplevel"]);
+		return { root: common, checkout: top === "unknown" ? "" : top };
+	}
+	// A linked worktree has no path back to a separate primary checkout.
+	return { root: common, checkout: basename(common) === ".git" ? dirname(common) : "" };
+}
+
+function repositoryName(path: string): string {
 	const slug = basename(path)
 		.toLowerCase()
 		.replace(/[ -]/g, "_")
@@ -129,10 +141,9 @@ function repositoryName(root: string, gitRepository: boolean): string {
 }
 
 export function projectIdentity(cwd: string, memory?: Policy["memory"]) {
-	const common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-	const root = common === "unknown" ? realpathSync(cwd) : common;
+	const { root, checkout } = repositoryPaths(cwd);
 	const hashedWing = `pi_${createHash("sha256").update(root).digest("hex").slice(0, 20)}`;
-	const repositoryWing = repositoryName(root, common !== "unknown") || hashedWing;
+	const repositoryWing = repositoryName(checkout) || hashedWing;
 	const mapping = memory?.projects?.[hashedWing];
 	const wing = mapping?.wing ?? (memory?.identity === "repository" ? repositoryWing : hashedWing);
 	const shared = new Set(memory?.sharedWings);

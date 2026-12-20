@@ -188,6 +188,7 @@ The preview works with memory disabled and makes no MemPalace requests.
 By default Poly hashes the absolute common Git directory, so linked worktrees share a wing.
 Set `memory.identity` to `"repository"` to use the primary checkout's directory name across a profile.
 Poly lowercases the name and replaces spaces and hyphens with underscores, so `pi-poly-agent` becomes `pi_poly_agent`.
+With `git init --separate-git-dir`, the primary checkout uses its own name. From a linked worktree, Git may expose only the metadata directory. Poly then falls back to the hash. Use the mapping below to give both checkouts the same wing.
 Outside Git, Poly uses the current directory. An empty normalized name falls back to the hash.
 Repositories with the same normalized name will share memory.
 
