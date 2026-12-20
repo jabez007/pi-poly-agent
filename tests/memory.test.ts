@@ -125,7 +125,7 @@ function createWorktrees(main: string, linked: string, storage?: string) {
 	const git = (...args: string[]) =>
 		execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
 			cwd: main,
-			env: { PATH: process.env.PATH },
+			env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1" },
 			stdio: "pipe",
 		});
 	git("init", "-q", ...(storage ? ["--separate-git-dir", storage] : []));
@@ -142,6 +142,24 @@ function createWorktrees(main: string, linked: string, storage?: string) {
 	);
 	git("worktree", "add", "--detach", linked);
 }
+
+test("the test preload clears inherited Git paths and disables system configuration", () => {
+	const setup = new URL("./isolate.mjs", import.meta.url).href;
+	const output = execFileSync(
+		process.execPath,
+		[
+			"--import",
+			setup,
+			"-e",
+			'console.log(JSON.stringify(Object.entries(process.env).filter(([key]) => key.startsWith("GIT_"))))',
+		],
+		{
+			encoding: "utf8",
+			env: { GIT_DIR: "hook.git", GIT_INDEX_FILE: "hook-index", GIT_CONFIG_NOSYSTEM: "1" },
+		},
+	);
+	assert.deepEqual(JSON.parse(output), [["GIT_CONFIG_NOSYSTEM", "1"]]);
+});
 
 test("memory fixtures ignore repository and index variables from Git hooks", (t) => {
 	const parent = mkdtempSync(join(tmpdir(), "poly-hook-"));

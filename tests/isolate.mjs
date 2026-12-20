@@ -30,4 +30,5 @@ for (const key of Object.keys(process.env)) {
 	)
 		delete process.env[key];
 }
+process.env.GIT_CONFIG_NOSYSTEM = "1";
 process.on("exit", () => rmSync(root, { recursive: true, force: true }));
