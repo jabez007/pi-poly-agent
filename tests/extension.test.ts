@@ -1865,6 +1865,45 @@ test("poly-agents previews a delegate result in the editor without sending it or
 	assert.doesNotMatch(lastPrompt(f), /review.md|eeeeeeee/);
 });
 
+test("poly-agents keeps a generic focus entry when the recorded launcher changes session", async (t) => {
+	const f = await quitFixture(t);
+	const original = join(f.root, "original.jsonl");
+	const row = f.record({
+		project: f.root,
+		piSession: original,
+		terminal: "term",
+		submission: "submitted",
+	});
+	const pane = join(f.profile, "delegates", "pane-" + row.server + "-w9-p1.json");
+	const agent = {
+		agent: "pi",
+		display_agent: "poly",
+		agent_status: "idle",
+		terminal_id: "term",
+		pane_id: row.pane,
+		cwd: f.root,
+	};
+	writeFileSync(
+		join(f.root, "herdr"),
+		"#!/usr/bin/env node\nconsole.log(" +
+			JSON.stringify(JSON.stringify({ result: { agents: [agent], agent } })) +
+			");\n",
+	);
+	const menus: string[][] = [];
+	f.context.ui.select = async (_title: string, options: string[]) => {
+		menus.push(options);
+		return undefined;
+	};
+	for (const session of [original, join(f.root, "other.jsonl")]) {
+		writeFileSync(pane, JSON.stringify({ session, pid: process.pid, delegate: row.id }));
+		await f.commands.get("poly-agents").handler("", f.context);
+	}
+	const generic = "idle | Herdr | pi | " + row.pane;
+	assert.ok(!menus[0].includes(generic));
+	assert.ok(menus[1].includes(generic));
+	assert.ok(menus[1].some((label) => label.includes(row.id)));
+});
+
 test("poly-agents lists nearby Herdr agents and only focuses the selected terminal", async (t) => {
 	const f = await quitFixture(t);
 	writeFileSync(

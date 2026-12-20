@@ -207,11 +207,7 @@ async function snapshot(pi: ExtensionAPI, profile: string, ctx: ExtensionContext
 			(b.startedAt ?? "").localeCompare(a.startedAt ?? ""),
 	);
 	const owned = new Set(
-		entries
-			.filter(
-				(row) => row.server === "this" && row.state !== "replaced" && row.state !== "unavailable",
-			)
-			.map((row) => row.pane),
+		entries.filter((row) => row.recovery === "original").map((row) => row.pane),
 	);
 	const others = [...live.values()].filter(
 		(agent) =>
