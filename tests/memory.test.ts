@@ -168,6 +168,19 @@ test("repository identity names the checkout and keeps the separate Git director
 	await memory.save(handoff);
 });
 
+test("a whitespace-only checkout and its linked worktree both use the hashed wing", (t) => {
+	const parent = mkdtempSync(join(tmpdir(), "poly-whitespace-"));
+	t.after(() => rmSync(parent, { recursive: true, force: true }));
+	const main = join(parent, " ");
+	const linked = join(parent, "linked");
+	execFileSync("git", ["init", "-q", main]);
+	addLinkedWorktree(main, linked);
+	const policy = { ...defaultPolicy().memory, identity: "repository" as const };
+	const original = projectIdentity(main).wing;
+	assert.equal(projectIdentity(main, policy).wing, original);
+	assert.equal(projectIdentity(linked, policy).wing, original);
+});
+
 test("repository identity shares the primary worktree name and isolates legacy reads", (t) => {
 	const parent = mkdtempSync(join(tmpdir(), "poly-wings-"));
 	t.after(() => rmSync(parent, { recursive: true, force: true }));

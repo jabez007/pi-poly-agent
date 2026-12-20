@@ -108,7 +108,7 @@ function git(cwd: string, args: string[]): string {
 				timeout: 10000,
 				maxBuffer: 65536,
 			},
-		).trim();
+		).replace(/\n$/, "");
 	} catch {
 		return "unknown";
 	}
@@ -120,12 +120,14 @@ function repositoryPaths(cwd: string) {
 		const root = realpathSync(cwd);
 		return { root, checkout: root };
 	}
+	// Preserve the historical hash input, but compare and name the actual paths.
+	const root = common.trim();
 	if (git(cwd, ["rev-parse", "--absolute-git-dir"]) === common) {
 		const top = git(cwd, ["rev-parse", "--show-toplevel"]);
-		return { root: common, checkout: top === "unknown" ? "" : top };
+		return { root, checkout: top === "unknown" ? "" : top };
 	}
 	// A linked worktree has no path back to a separate primary checkout.
-	return { root: common, checkout: basename(common) === ".git" ? dirname(common) : "" };
+	return { root, checkout: basename(common) === ".git" ? dirname(common) : "" };
 }
 
 function repositoryName(path: string): string {
